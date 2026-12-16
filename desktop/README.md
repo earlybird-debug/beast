@@ -1,4 +1,4 @@
-# beast desktop (Tauri)
+# beast desktop 
 
 A Windows desktop wrapper around the same local `server.js` and `public/` UI. It starts the bundled Node executable on a free `127.0.0.1` port, stores data under `%LOCALAPPDATA%\com.beast.desktop\data`, and opens the app in a native window titled `beast`.
 
