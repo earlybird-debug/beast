@@ -120,4 +120,5 @@ The updater plugin exits the process directly after it starts the Windows instal
 - Public key: configured in `desktop/src-tauri/tauri.conf.json`.
 - Release endpoint: configured to the GitHub Releases URL above.
 - Private key: generated and stored encrypted with DPAPI at `%LOCALAPPDATA%\beast-updater\beast.key.dpapi`.
-- Release: **not yet published** to GitHub (GitHub authentication was not available on this machine). Until `v0.2.0` and `latest.json` are published, **Check for updates** reports that the release feed could not be reached; the app does not claim an update is available.
+- Release: **v0.2.0 is published** at <https://github.com/earlybird-debug/beast/releases/tag/v0.2.0> with the installer, signature, `latest.json`, and checksums. The public `latest.json` feed was verified reachable and matches the staged manifest. An end-to-end update from an older installed build has not been exercised yet.
+- Offline key backup: still recommended before relying on future releases; run `scripts/backup-updater-key.ps1` to a removable drive or password manager and keep it outside this machine.
