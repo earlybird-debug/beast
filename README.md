@@ -4,11 +4,11 @@ beast is a calm, local-first home for links, images, and passing thoughts. It ke
 
 > **Status:** version 0.2.0. The desktop installer is unsigned, so Windows SmartScreen may show a warning on first launch. See [Known limitations](#known-limitations).
 
-## What it does
+## What it does (for now)
 
 - **Capture** links, thoughts, and images. Paste a screenshot or copied image with `Ctrl+V` in the Image tab.
 - **Opening shelves and collections** organize what you save. Five customizable shelves sit on Home and open a collection view with a large image and its items.
-- **Search and discovery** find items in your library by title, note, tag, source, or URL. Discovery suggests related images from Safebooru and Openverse, with optional Pinterest and Unsplash support.
+- **Search and discovery** find items in your library by title, note, tag, source, or URL. Discovery suggests related images from Safebooru and Openverse, with optional Pinterest and Unsplash support soon.
 - **Reminders and timers** let you create a dated reminder or a countdown timer, optionally linked to a saved item, shelf, or game. On Windows desktop, a toast notification offers **Snooze**, **Done**, and **Open**. Reminders are saved in `reminders.json` and keep running while beast is hidden in the tray; **Quit** stops them. Lists show upcoming, completed, and dismissed reminders.
 - **Games & Apps hub** is a visual catalog of games and programs. Add a shortcut, executable, or common launcher link; choose cover art and a small icon; categorize, favorite, and launch entries. **Find installed games** scans limited local places (Start Menu shortcuts and Steam and Epic library records) and shows unchecked suggestions you choose from. beast only stores the catalog — it never moves, installs, or modifies your programs, and scanning never uploads paths or launches anything.
 - **Welcome page** is a short, personal first look with the **WELCOME** header, the supplied welcome copy, and a theme-tinted symbol (`public/welcome-symbol.png`). Reopen it from Help. The taskbar and app icon are not changed by the welcome update.
