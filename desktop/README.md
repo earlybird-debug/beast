@@ -7,11 +7,17 @@ By default, closing the window hides beast in the Windows system tray and leaves
 ## What the desktop wrapper adds
 
 - **Native window and title bar:** dark DWM title bar with `#000505` caption/border and warm off-white title text on Windows 11. Windows 10 keeps the system dark title bar.
+
 - **Taskbar icon consistency:** the selected icon is applied with Win32 `WM_SETICON` for `ICON_SMALL`, `ICON_SMALL2`, and `ICON_BIG`, plus the window class icons. Tauri's own `set_icon` only sets the small icon on Windows, which is why the taskbar kept showing the old icon.
+
 - **Saved icon and shortcuts:** a custom icon is saved as `data/app-icon.png` and `data/app-icon.ico`. On launch it is re-applied to the window. Existing Start Menu, desktop, and taskbar shortcuts that point to `beast-desktop.exe` are updated to use the generated `.ico`, and `SHChangeNotify` asks Explorer to refresh icons. The executable's embedded icon and the installer icon are not rewritten at runtime.
+
 - **Reminders and notifications:** a local scheduler polls the embedded server's reminders API (about 750 ms) while the app is alive, including when hidden in the tray. Due reminders show a Windows toast under the `com.beast.desktop` app identifier with **Snooze** (10 minutes), **Done**, and **Open** actions (Open opens the linked capture, thought, shelf, or game). The server records `notifiedForDueAt` so a reminder is not shown repeatedly. **Quit** stops the scheduler; a reminder that becomes due while beast is closed is handled at the next launch. Toast display and action buttons depend on Windows notification and Focus Assist settings; the installed Start Menu shortcut supplies the app identifier.
+
 - **Local game scanning:** `scan_installed_games` (cancellable through `cancel_games_scan`) reads Start Menu shortcuts in the user and common Programs folders (depth 3, capped at 80, excluding system/uninstaller/runtime entries), Steam library roots plus `libraryfolders.vdf` and `appmanifest_*.acf`, and Epic manifest `.item` files. Up to 160 unique suggestions are returned with name, launch target, source, and an icon extracted locally with the Windows shell/GDI APIs (PNG data URL, when available). It skips Steam redistributables/Proton/runtime entries, never scans the whole disk, never uploads paths, and never changes, moves, installs, or launches games. Choosing a suggestion in the UI only uploads its icon copy and adds the catalog entry.
+
 - **Games & Apps launching:** `pick_launcher_target` opens a native file picker for `.exe`, `.lnk`, `.bat`, `.cmd`, `.url`, and `.appref-ms` files. `launch_target` validates the target and starts it with `ShellExecuteW`. Common launcher links (`steam:`, `com.epicgames.launcher:`, `uplay:`, `origin:`, `goggalaxy:`, `battlenet:`, `minecraft:`, `roblox:`, `discord:`, `ms-windows-store:`, `http(s)://`) are opened directly. beast never moves, installs, or modifies the target program.
+
 - **Secure updater:** `tauri-plugin-updater` checks the configured GitHub Releases endpoint and verifies signed packages with the public key in `tauri.conf.json`. Custom commands expose status, check, install, progress, restart, and post-restart completion confirmation. Before install runs, the bundled Node server is stopped and fully exited so runtime files are not locked. If the installer cannot start, the server restarts on the same local port so the app stays usable. See [../docs/UPDATER.md](../docs/UPDATER.md).
 
 ## Ready-to-run copies
