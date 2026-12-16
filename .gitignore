@@ -1,0 +1,29 @@
+# Local library data, uploads, backups, tokens, and custom icons
+data/
+
+# Review notes, screenshots, backups, and release staging
+review/
+
+# Dependencies and build output
+node_modules/
+desktop/node_modules/
+desktop/dist/
+desktop/src-tauri/target/
+desktop/src-tauri/runtime/
+desktop/src-tauri/gen/
+desktop/src-tauri/frontend/
+
+# Local environment and secrets
+.env
+.env.*
+*.key
+*.key.dpapi
+*.pem
+*.pfx
+*.p12
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log

@@ -1,0 +1,321 @@
+/* Appearance, colour, layout, and collection-palette controls for Settings. */
+
+import {
+  state,
+  api,
+  openConfirm,
+  showToast,
+  normalizeAppSettings,
+  applyAppPreferences,
+  markSettingsWrite,
+  SHELF_DEFAULTS,
+  COLOR_PRESETS,
+} from './core.js';
+import { esc, icon, safeColor, readableInk } from './utils.js';
+import { refreshAfterWrite } from './views.js';
+import { labelFontById } from './fonts.js';
+
+let lastAppearance = null;
+
+function colorField({ id, label, value, help = '' }) {
+  return `<div class="appearance-color-row">
+    <div><span class="field-label">${esc(label)}</span>${help ? `<p class="field-help">${esc(help)}</p>` : ''}</div>
+    <div class="color-custom">
+      <label class="color-picker" for="${id}-picker"><input id="${id}-picker" type="color" value="${esc(value)}" aria-label="${esc(label)}" /><span>Choose</span></label>
+      <label class="color-hex" for="${id}-hex"><span class="sr-only">${esc(label)} hex value</span><input id="${id}-hex" type="text" maxlength="7" value="${esc(value)}" autocomplete="off" spellcheck="false" /></label>
+      <button type="button" class="link-btn link-btn--muted" data-reset-color="${id}">Reset</button>
+    </div>
+  </div>`;
+}
+
+export function appearanceSettingsMarkup(settings) {
+  const current = normalizeAppSettings(settings);
+  const collections = state.library.collections || [];
+  return `<section class="settings-section" id="settings-appearance" aria-labelledby="settings-appearance-title">
+    <div class="settings-section-head"><div><p class="eyebrow">02 <span class="eyebrow-slash">/</span> Appearance &amp; colour</p><h3 id="settings-appearance-title">Accent, backgrounds, and palettes</h3></div><button type="button" class="btn btn-quiet btn-small" id="settings-appearance-undo" disabled>Undo last appearance change</button></div>
+    <p class="settings-lede">The main canvas stays #000505. These controls change the accent and the fallback colour for captures without a photo; they do not recolour the whole app.</p>
+    <div class="appearance-preview" aria-label="Appearance preview">
+      <span class="appearance-preview-card" style="--preview-bg:${esc(current.captureBg)};--preview-ink:${esc(readableInk(current.captureBg))}"><b>Capture without a photo</b><span>Theme background</span></span>
+      <span class="appearance-preview-accent" style="--preview-accent:${esc(current.accent)}">Accent action</span>
+    </div>
+    ${colorField({ id: 'settings-accent', label: 'Accent colour', value: current.accent, help: 'Used for primary actions, selection, and focus rings.' })}
+    ${colorField({ id: 'settings-capture-bg', label: 'Default capture background', value: current.captureBg, help: 'Used when a capture has no photo and no colour of its own.' })}
+    <div class="appearance-presets">
+      <div class="settings-subhead"><h4>Saved colour presets</h4><button type="button" class="link-btn" id="settings-add-preset">Add current background</button></div>
+      <div class="color-presets">${current.colorPresets.map((hex) => `<span class="color-preset-wrap"><button type="button" class="color-preset" data-use-preset="${esc(hex)}" style="--swatch:${esc(hex)}" aria-label="Use ${esc(hex)}"></button><button type="button" class="preset-remove" data-remove-preset="${esc(hex)}" aria-label="Remove ${esc(hex)}">×</button></span>`).join('')}</div>
+    </div>
+    <div class="settings-subsection">
+      <div class="settings-subhead"><h4>Collection palettes</h4><span class="fine">Used for collection headers, tags, and captures without photos</span></div>
+      ${collections.length ? `<div class="collection-palette-list">${collections.map((collection) => `<div class="collection-palette-row" data-collection-palette="${esc(collection.id)}"><span class="collection-palette-name"><i style="background:${esc(safeColor(collection.color))}"></i>${esc(collection.name)}</span><label class="color-picker"><input type="color" value="${esc(safeColor(collection.color))}" data-collection-color="${esc(collection.id)}" aria-label="Colour for ${esc(collection.name)}" /><span>Colour</span></label><button type="button" class="link-btn link-btn--muted" data-reset-collection="${esc(collection.id)}">Reset</button></div>`).join('')}</div>` : '<p class="field-help">No collections yet.</p>'}
+    </div>
+    <div class="appearance-reset-row"><button type="button" class="btn btn-outline btn-small" id="settings-reset-appearance">Reset all appearance settings</button><span class="fine">Shows a preview before applying.</span></div>
+  </section>
+
+  <section class="settings-section" id="settings-layout" aria-labelledby="settings-layout-title">
+    <div class="settings-section-head"><div><p class="eyebrow">05 <span class="eyebrow-slash">/</span> Shelf &amp; card layout</p><h3 id="settings-layout-title">Density and image fit</h3></div><button type="button" class="btn btn-quiet btn-small" id="settings-reset-layout">Reset layout</button></div>
+    <div class="layout-choices">
+      <fieldset class="layout-group"><legend class="field-label">Card density</legend><label class="layout-option"><input type="radio" name="settings-density" value="comfortable" ${current.cardDensity === 'comfortable' ? 'checked' : ''} /><span><b>Comfortable</b><small>Larger cards and more breathing room.</small></span></label><label class="layout-option"><input type="radio" name="settings-density" value="compact" ${current.cardDensity === 'compact' ? 'checked' : ''} /><span><b>Compact</b><small>More cards visible at once.</small></span></label></fieldset>
+      <fieldset class="layout-group"><legend class="field-label">Image fit</legend><label class="layout-option"><input type="radio" name="settings-image-fit" value="cover" ${current.imageFit === 'cover' ? 'checked' : ''} /><span><b>Fill the card</b><small>Cropped to cover the card.</small></span></label><label class="layout-option"><input type="radio" name="settings-image-fit" value="contain" ${current.imageFit === 'contain' ? 'checked' : ''} /><span><b>Show the whole image</b><small>Adds a dark border around the image.</small></span></label></fieldset>
+    </div>
+    <div class="layout-preview" aria-label="Layout preview"><span class="layout-preview-card"></span><span class="layout-preview-card"></span><span class="layout-preview-card"></span></div>
+  </section>`;
+}
+
+function remember(current) {
+  lastAppearance = {
+    accent: current.accent,
+    captureBg: current.captureBg,
+    cardDensity: current.cardDensity,
+    imageFit: current.imageFit,
+    labelFont: current.labelFont,
+    colorPresets: [...current.colorPresets],
+  };
+}
+
+function normalizeHex(value) {
+  let hex = String(value || '').trim().toLowerCase();
+  if (hex && !hex.startsWith('#')) hex = `#${hex}`;
+  return /^#[0-9a-f]{6}$/.test(hex) ? hex : '';
+}
+
+export function bindAppearanceSettings(layer, signal, active) {
+  const undoButton = layer.querySelector('#settings-appearance-undo');
+  const syncUndo = () => {
+    if (undoButton) undoButton.disabled = !lastAppearance;
+  };
+  syncUndo();
+
+  const syncAppearanceControls = () => {
+    const current = normalizeAppSettings(state.library.settings);
+    const setColor = (id, value) => {
+      const picker = layer.querySelector(`#${id}-picker`);
+      const hex = layer.querySelector(`#${id}-hex`);
+      if (picker) picker.value = value;
+      if (hex) hex.value = value;
+    };
+    setColor('settings-accent', current.accent);
+    setColor('settings-capture-bg', current.captureBg);
+    layer.querySelectorAll('input[name="settings-density"]').forEach((input) => {
+      input.checked = input.value === current.cardDensity;
+    });
+    layer.querySelectorAll('input[name="settings-image-fit"]').forEach((input) => {
+      input.checked = input.value === current.imageFit;
+    });
+    layer.querySelectorAll('input[name="settings-label-font"]').forEach((input) => {
+      input.checked = input.value === current.labelFont;
+    });
+    const fontCurrent = layer.querySelector('#settings-font-current');
+    if (fontCurrent) fontCurrent.textContent = labelFontById(current.labelFont).name;
+    const previewCard = layer.querySelector('.appearance-preview-card');
+    if (previewCard) {
+      previewCard.style.setProperty('--preview-bg', current.captureBg);
+      previewCard.style.setProperty('--preview-ink', readableInk(current.captureBg));
+    }
+    layer.querySelector('.appearance-preview-accent')?.style.setProperty('--preview-accent', current.accent);
+    const presetWrap = layer.querySelector('.color-presets');
+    if (presetWrap) {
+      presetWrap.innerHTML = current.colorPresets
+        .map((hex) => `<span class="color-preset-wrap"><button type="button" class="color-preset" data-use-preset="${esc(hex)}" style="--swatch:${esc(hex)}" aria-label="Use ${esc(hex)}"></button><button type="button" class="preset-remove" data-remove-preset="${esc(hex)}" aria-label="Remove ${esc(hex)}">×</button></span>`)
+        .join('');
+    }
+  };
+
+  let writeQueue = Promise.resolve();
+  const persist = (patch, message = '', rememberChange = true) => {
+    const run = async () => {
+      const current = normalizeAppSettings(state.library.settings);
+      if (rememberChange) remember(current);
+      markSettingsWrite();
+      try {
+        const data = await api('/api/settings', { method: 'PATCH', body: patch });
+        state.library.settings = normalizeAppSettings(data.settings);
+        markSettingsWrite();
+        applyAppPreferences();
+        syncAppearanceControls();
+        syncUndo();
+        if (message) showToast(message);
+        return true;
+      } catch (error) {
+        showToast(error?.message || 'Could not save that appearance setting.');
+        await refreshAfterWrite();
+        return false;
+      }
+    };
+    writeQueue = writeQueue.then(run, run);
+    return writeQueue;
+  };
+
+  const bindColor = (id, key) => {
+    const picker = layer.querySelector(`#${id}-picker`);
+    const hex = layer.querySelector(`#${id}-hex`);
+    const reset = layer.querySelector(`[data-reset-color="${id}"]`);
+    const sync = (value, { pick = true, field = true } = {}) => {
+      if (pick && picker) picker.value = value;
+      if (field && hex) hex.value = value;
+      const preview = layer.querySelector('.appearance-preview');
+      if (preview && key === 'captureBg') {
+        preview.querySelector('.appearance-preview-card')?.style.setProperty('--preview-bg', value);
+        preview.querySelector('.appearance-preview-card')?.style.setProperty('--preview-ink', readableInk(value));
+      }
+      if (preview && key === 'accent') {
+        preview.querySelector('.appearance-preview-accent')?.style.setProperty('--preview-accent', value);
+      }
+    };
+    picker?.addEventListener('input', () => {
+      remember(normalizeAppSettings(state.library.settings));
+      syncUndo();
+      sync(picker.value, { pick: false });
+      state.library.settings[key] = picker.value;
+      applyAppPreferences();
+    }, { signal });
+    picker?.addEventListener('change', () => persist({ [key]: picker.value }, '', false), { signal });
+    hex?.addEventListener('input', () => {
+      const value = normalizeHex(hex.value);
+      if (!value) return;
+      remember(normalizeAppSettings(state.library.settings));
+      syncUndo();
+      sync(value, { field: false });
+      state.library.settings[key] = value;
+      applyAppPreferences();
+    }, { signal });
+    hex?.addEventListener('change', () => {
+      const value = normalizeHex(hex.value);
+      if (value) persist({ [key]: value }, '', false);
+    }, { signal });
+    reset?.addEventListener('click', () => {
+      const value = SHELF_DEFAULTS[key];
+      remember(normalizeAppSettings(state.library.settings));
+      syncUndo();
+      sync(value);
+      persist({ [key]: value }, 'Reset to default.', false);
+    }, { signal });
+  };
+  bindColor('settings-accent', 'accent');
+  bindColor('settings-capture-bg', 'captureBg');
+
+  layer.querySelector('#settings-add-preset')?.addEventListener('click', () => {
+    const current = normalizeAppSettings(state.library.settings);
+    const value = current.captureBg;
+    if (current.colorPresets.includes(value)) {
+      showToast('That colour is already saved.');
+      return;
+    }
+    remember(current);
+    syncUndo();
+    persist({ colorPresets: [...current.colorPresets, value].slice(0, 8) }, 'Colour preset added.', false);
+  }, { signal });
+
+  layer.addEventListener('click', (event) => {
+    const remove = event.target.closest?.('[data-remove-preset]');
+    if (remove) {
+      const current = normalizeAppSettings(state.library.settings);
+      const next = current.colorPresets.filter((hex) => hex !== remove.dataset.removePreset);
+      remember(current);
+      syncUndo();
+      persist({ colorPresets: next.length ? next : [...COLOR_PRESETS] }, 'Colour preset removed.', false);
+      return;
+    }
+    const use = event.target.closest?.('[data-use-preset]');
+    if (use) {
+      const value = use.dataset.usePreset;
+      const picker = layer.querySelector('#settings-capture-bg-picker');
+      const hex = layer.querySelector('#settings-capture-bg-hex');
+      if (picker) picker.value = value;
+      if (hex) hex.value = value;
+      remember(normalizeAppSettings(state.library.settings));
+      syncUndo();
+      persist({ captureBg: value }, 'Background preset applied.', false);
+    }
+  }, { signal });
+
+  layer.querySelectorAll('[data-collection-color]').forEach((input) => {
+    input.addEventListener('change', async () => {
+      const id = input.dataset.collectionColor;
+      try {
+        await api(`/api/collections/${encodeURIComponent(id)}`, { method: 'PATCH', body: { color: input.value } });
+        await refreshAfterWrite();
+        showToast('Collection palette saved.');
+      } catch (error) {
+        showToast(error?.message || 'Could not save that collection colour.');
+      }
+    }, { signal });
+  });
+  layer.querySelectorAll('[data-reset-collection]').forEach((button) => {
+    button.addEventListener('click', async () => {
+      const id = button.dataset.resetCollection;
+      try {
+        await api(`/api/collections/${encodeURIComponent(id)}`, { method: 'PATCH', body: { color: COLOR_PRESETS[0] } });
+        await refreshAfterWrite();
+        showToast('Collection palette reset.');
+      } catch (error) {
+        showToast(error?.message || 'Could not reset that collection colour.');
+      }
+    }, { signal });
+  });
+
+  layer.querySelectorAll('input[name="settings-density"]').forEach((input) => {
+    input.addEventListener('change', () => {
+      if (!input.checked) return;
+      remember(normalizeAppSettings(state.library.settings));
+      syncUndo();
+      state.library.settings.cardDensity = input.value;
+      applyAppPreferences();
+      persist({ cardDensity: input.value, imageFit: normalizeAppSettings(state.library.settings).imageFit }, 'Card density saved.', false);
+    }, { signal });
+  });
+  layer.querySelectorAll('input[name="settings-image-fit"]').forEach((input) => {
+    input.addEventListener('change', () => {
+      if (!input.checked) return;
+      remember(normalizeAppSettings(state.library.settings));
+      syncUndo();
+      state.library.settings.imageFit = input.value;
+      applyAppPreferences();
+      persist({ cardDensity: normalizeAppSettings(state.library.settings).cardDensity, imageFit: input.value }, 'Image fit saved.', false);
+    }, { signal });
+  });
+
+  layer.querySelector('#settings-reset-layout')?.addEventListener('click', () => {
+    remember(normalizeAppSettings(state.library.settings));
+    syncUndo();
+    persist({ cardDensity: SHELF_DEFAULTS.cardDensity, imageFit: SHELF_DEFAULTS.imageFit }, 'Layout reset.', false);
+  }, { signal });
+
+  undoButton?.addEventListener('click', async () => {
+    if (!lastAppearance) return;
+    const previous = lastAppearance;
+    lastAppearance = null;
+    syncUndo();
+    await persist(previous, 'Last appearance change undone.', false);
+  }, { signal });
+
+  layer.querySelector('#settings-reset-appearance')?.addEventListener('click', () => {
+    const current = normalizeAppSettings(state.library.settings);
+    openConfirm({
+      eyebrow: 'Reset appearance',
+      title: 'Reset all appearance settings?',
+      bodyHtml: `<p>This will reset the accent, default capture background, saved colour presets, card density, image fit, and label font. Collection palettes and the #000505 canvas stay unchanged.</p><div class="reset-preview"><span style="background:${esc(SHELF_DEFAULTS.accent)}"></span><span style="background:${esc(SHELF_DEFAULTS.captureBg)}"></span><span>Default accent and capture background</span></div>`,
+      confirmLabel: 'Reset appearance',
+      danger: false,
+      onConfirm: async () => {
+        remember(current);
+        const data = await api('/api/settings', {
+          method: 'PATCH',
+          body: {
+            accent: SHELF_DEFAULTS.accent,
+            captureBg: SHELF_DEFAULTS.captureBg,
+            cardDensity: SHELF_DEFAULTS.cardDensity,
+            imageFit: SHELF_DEFAULTS.imageFit,
+            colorPresets: SHELF_DEFAULTS.colorPresets,
+            labelFont: SHELF_DEFAULTS.labelFont,
+          },
+        });
+        state.library.settings = normalizeAppSettings(data.settings);
+        markSettingsWrite();
+        applyAppPreferences();
+        syncAppearanceControls();
+        syncUndo();
+        showToast('Appearance reset.');
+      },
+    });
+  }, { signal });
+}

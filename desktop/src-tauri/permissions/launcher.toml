@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "allow-launcher"
+description = "Allows the Games & Apps hub to pick a shortcut or program and launch it."
+commands.allow = ["pick_launcher_target", "launch_target"]

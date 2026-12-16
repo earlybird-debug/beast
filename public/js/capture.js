@@ -1,0 +1,839 @@
+/* Capture flow: Link, Thought, or Image. New captures always go to the Inbox. */
+
+import {
+  state,
+  api,
+  openBaseModal,
+  closeBaseModal,
+  collectionById,
+  showToast,
+} from './core.js';
+import { esc, icon, normalizeUserUrl, hostOf, debounce } from './utils.js';
+import { suggestFor, hasSuggestions } from './suggest.js';
+import { hydrateImages } from './covers.js';
+import { previewCardMarkup } from './cards.js';
+import { createTagEditor } from './tageditor.js';
+import { refreshAfterWrite } from './views.js';
+import { openInspector } from './inspector.js';
+import {
+  captureShellMarkup,
+  captureFieldsMarkup,
+  captureImageActionsMarkup,
+  prepareImageFile,
+} from './capture-fields.js';
+
+function newCaptureDraft(type = 'link') {
+  return {
+    type,
+    url: '',
+    title: '',
+    note: '',
+    source: '',
+    tags: [],
+    collectionId: '',
+    image: null,
+    imageAlt: '',
+    backgroundColor: '',
+    pendingImage: null,
+    pendingImageUrl: '',
+    imageTouched: false,
+    titleTouched: false,
+    sourceTouched: false,
+    noteTouched: false,
+    fetchState: 'idle',
+    fetchMessage: '',
+    fetchedFor: '',
+    fetchedTitle: '',
+    fetchedSource: '',
+    fetchedDescription: '',
+    fetchedImage: null,
+    fetchedImageAlt: '',
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Field syncing                                                       */
+/* ------------------------------------------------------------------ */
+
+function syncCaptureFields(modal) {
+  const layer = modal.layer;
+  const draft = modal.capture.draft;
+  const read = (selector) => {
+    const element = layer.querySelector(selector);
+    return element ? element.value : null;
+  };
+  let value;
+  if ((value = read('#cap-title')) !== null) draft.title = value;
+  if ((value = read('#cap-note')) !== null) draft.note = value;
+  if ((value = read('#cap-source')) !== null) draft.source = value;
+  if ((value = read('#cap-url')) !== null) draft.url = value;
+  else if ((value = read('#cap-image-url')) !== null) draft.url = value;
+  if ((value = read('#cap-collection')) !== null) draft.collectionId = value;
+  if ((value = read('#cap-bg-color')) !== null) draft.backgroundColor = value;
+}
+
+function setCaptureError(modal, message) {
+  const element = modal.layer.querySelector('#capture-error');
+  if (!element) return;
+  if (!message) {
+    element.hidden = true;
+    element.textContent = '';
+    return;
+  }
+  element.textContent = message;
+  element.hidden = false;
+}
+
+function updateCaptureFetchStatus(modal) {
+  const draft = modal.capture.draft;
+  const layer = modal.layer;
+  const status = layer.querySelector('#cap-url-status');
+  const button = layer.querySelector('[data-cap-fetch]');
+  if (status) {
+    const fallback = 'Paste a link. We’ll try to find a title and preview, but the URL is always kept.';
+    status.textContent = draft.fetchMessage || fallback;
+    const stateClass =
+      draft.fetchState === 'success'
+        ? ' is-ok'
+        : draft.fetchState === 'error'
+          ? ' is-warn'
+          : draft.fetchState === 'loading'
+            ? ' is-loading'
+            : '';
+    status.className = `field-status${stateClass}`;
+  }
+  if (button) {
+    button.disabled = draft.fetchState === 'loading';
+    button.textContent = draft.fetchState === 'loading' ? 'Looking…' : 'Fetch preview';
+  }
+}
+
+function updateCapturePreview(modal) {
+  const stage = modal.layer.querySelector('#capture-preview-card');
+  if (!stage) return;
+  const draft = modal.capture.draft;
+  const title =
+    draft.title.trim() ||
+    (draft.type === 'thought'
+      ? 'A passing thought'
+      : draft.type === 'image'
+        ? 'Untitled image'
+        : hostOf(draft.url) || 'A new link');
+  const previewItem = {
+    id: 'preview',
+    type: draft.type,
+    title,
+    note: draft.note.trim(),
+    url: draft.type === 'thought' ? '' : draft.url,
+    source: draft.source.trim(),
+    image: draft.type === 'thought' ? null : draft.pendingImageUrl || draft.image || null,
+    imageAlt: draft.imageAlt || '',
+    backgroundColor: draft.backgroundColor || '',
+    tags: draft.tags,
+    reviewStatus: 'inbox',
+    collectionId: draft.collectionId || null,
+    dateSaved: new Date().toISOString(),
+  };
+  stage.innerHTML = previewCardMarkup(previewItem);
+  hydrateImages(stage);
+}
+
+function refreshCaptureSuggestions(modal) {
+  const box = modal.layer.querySelector('#capture-suggestions');
+  if (!box) return;
+  const draft = modal.capture.draft;
+  const result = suggestFor(
+    { type: draft.type, title: draft.title, note: draft.note, source: draft.source, url: draft.url },
+    {
+      collections: state.library.collections,
+      excludeTags: draft.tags,
+      currentCollectionId: draft.collectionId || null,
+    }
+  );
+  if (!hasSuggestions(result)) {
+    box.innerHTML = '';
+    return;
+  }
+  const collection = result.collectionId ? collectionById(result.collectionId) : null;
+  box.innerHTML = `<div class="suggest-box">
+    <div class="suggest-head">
+      <span class="suggest-title">${icon('sparkle', 14)} Suggested — add only what fits</span>
+    </div>
+    <div class="suggest-chips">
+      ${collection ? `<button type="button" class="suggest-chip suggest-chip--collection" data-cap-suggest-collection="${esc(collection.id)}">${icon('collections', 13)} ${esc(collection.name)}</button>` : ''}
+      ${result.tags.map((tag) => `<button type="button" class="suggest-chip" data-cap-suggest-tag="${esc(tag)}">+ ${esc(tag)}</button>`).join('')}
+    </div>
+  </div>`;
+}
+
+function acceptCaptureTag(modal, tag) {
+  const draft = modal.capture.draft;
+  if (!tag || draft.tags.includes(tag) || draft.tags.length >= 20) return;
+  draft.tags = [...draft.tags, tag];
+  modal.capture.tagEditor?.setTags(draft.tags);
+  updateCapturePreview(modal);
+  refreshCaptureSuggestions(modal);
+}
+
+function acceptCaptureCollection(modal, collectionId) {
+  if (!collectionById(collectionId)) return;
+  const draft = modal.capture.draft;
+  draft.collectionId = collectionId;
+  const select = modal.layer.querySelector('#cap-collection');
+  if (select) select.value = collectionId;
+  updateCapturePreview(modal);
+  refreshCaptureSuggestions(modal);
+}
+
+function refreshCaptureImageActions(modal) {
+  const draft = modal.capture.draft;
+  const layer = modal.layer;
+  const actions = layer.querySelector('[data-cap-image-actions]');
+  if (actions) actions.innerHTML = captureImageActionsMarkup(draft);
+  const help = layer.querySelector('[data-cap-image-help]');
+  if (help) {
+    const hasImage = Boolean(draft.pendingImageUrl || draft.image);
+    help.textContent = hasImage
+      ? draft.pendingImage
+        ? 'Your chosen image will be used on the card.'
+        : 'Fetched from the page. You can replace it.'
+      : 'Fetched from the page when available, or choose your own.';
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Link preview + local image handling                                 */
+/* ------------------------------------------------------------------ */
+
+function resetFetchedMeta(modal) {
+  const draft = modal.capture.draft;
+  const layer = modal.layer;
+  if (!draft.titleTouched && draft.title && draft.title === draft.fetchedTitle) {
+    draft.title = '';
+    const element = layer.querySelector('#cap-title');
+    if (element) element.value = '';
+  }
+  if (!draft.sourceTouched && draft.source && draft.source === draft.fetchedSource) {
+    draft.source = '';
+    const element = layer.querySelector('#cap-source');
+    if (element) element.value = '';
+  }
+  if (!draft.imageTouched && draft.image && draft.image === draft.fetchedImage) {
+    draft.image = null;
+    draft.imageAlt = '';
+    refreshCaptureImageActions(modal);
+  }
+  draft.fetchedFor = '';
+  draft.fetchedTitle = '';
+  draft.fetchedSource = '';
+  draft.fetchedDescription = '';
+  draft.fetchedImage = null;
+  draft.fetchedImageAlt = '';
+}
+
+function onCaptureUrlInput(modal, value) {
+  const cap = modal.capture;
+  const draft = cap.draft;
+  draft.url = value;
+  const normalized = normalizeUserUrl(value);
+
+  if (draft.fetchState === 'loading' && normalized !== cap.fetchingFor) {
+    cap.fetchSeq += 1;
+    cap.fetchingFor = '';
+    draft.fetchState = 'idle';
+    draft.fetchMessage = '';
+  }
+  if (draft.fetchedFor && normalized !== draft.fetchedFor) {
+    resetFetchedMeta(modal);
+  }
+  if (draft.fetchState !== 'loading') {
+    draft.fetchState = 'idle';
+    draft.fetchMessage = '';
+  }
+
+  cap.fetchDebounce?.cancel?.();
+  if (normalized && normalized !== draft.fetchedFor) cap.fetchDebounce?.();
+
+  updateCaptureFetchStatus(modal);
+  updateCapturePreview(modal);
+  refreshCaptureSuggestions(modal);
+}
+
+async function loadPreview(modal, force = false) {
+  const cap = modal.capture;
+  const draft = cap.draft;
+  const layer = modal.layer;
+  if (!draft || draft.type !== 'link') return;
+
+  syncCaptureFields(modal);
+  const normalized = normalizeUserUrl(draft.url);
+  if (!normalized) {
+    draft.fetchState = 'error';
+    draft.fetchMessage = 'Add a link first — for example https://www.pinterest.com/pin/…';
+    updateCaptureFetchStatus(modal);
+    return;
+  }
+  if (!force && (draft.fetchState === 'loading' || draft.fetchedFor === normalized)) return;
+  if (draft.fetchedFor && draft.fetchedFor !== normalized) resetFetchedMeta(modal);
+
+  cap.fetchDebounce?.cancel?.();
+  draft.fetchState = 'loading';
+  draft.fetchMessage = 'Looking for a title and preview…';
+  cap.fetchingFor = normalized;
+  updateCaptureFetchStatus(modal);
+  const sequence = ++cap.fetchSeq;
+
+  let data = null;
+  try {
+    data = await api(`/api/preview?url=${encodeURIComponent(normalized)}`, { acceptFail: true });
+  } catch {
+    if (sequence !== cap.fetchSeq || state.modal !== modal) return;
+    cap.fetchingFor = '';
+    draft.fetchState = 'error';
+    draft.fetchMessage = 'Couldn’t read that page. You can still save the link — the URL will be kept.';
+    updateCaptureFetchStatus(modal);
+    return;
+  }
+  if (sequence !== cap.fetchSeq || state.modal !== modal || draft.type !== 'link') return;
+
+  if (!data || data.ok !== true) {
+    cap.fetchingFor = '';
+    draft.fetchState = 'error';
+    draft.fetchMessage = 'No preview found. You can still save the link — the URL will be kept.';
+    updateCaptureFetchStatus(modal);
+    return;
+  }
+
+  cap.fetchingFor = '';
+  draft.fetchState = 'success';
+  draft.fetchedFor = normalized;
+  draft.fetchedTitle = data.title || '';
+  draft.fetchedSource = data.sourceName || '';
+  draft.fetchedDescription = data.description || '';
+  draft.fetchedImage = data.image || null;
+  draft.fetchedImageAlt = data.imageAlt || '';
+  draft.fetchMessage = `Preview found${data.sourceName ? ` from ${data.sourceName}` : ''}. Check the details before saving.`;
+
+  if (!draft.titleTouched && data.title) {
+    draft.title = data.title;
+    const titleInput = layer.querySelector('#cap-title');
+    if (titleInput) titleInput.value = draft.title;
+  }
+  if (!draft.sourceTouched && data.sourceName) {
+    draft.source = data.sourceName;
+    const sourceInput = layer.querySelector('#cap-source');
+    if (sourceInput) sourceInput.value = draft.source;
+  }
+  if (!draft.imageTouched) {
+    if (data.image) {
+      draft.image = data.image;
+      draft.imageAlt = data.imageAlt || draft.title || '';
+    } else if (!draft.pendingImage) {
+      draft.image = null;
+      draft.imageAlt = '';
+    }
+  }
+
+  refreshCaptureImageActions(modal);
+  updateCaptureFetchStatus(modal);
+  updateCapturePreview(modal);
+  refreshCaptureSuggestions(modal);
+}
+
+async function handleCaptureFile(modal, file) {
+  const draft = modal.capture.draft;
+  const typeAtStart = draft.type;
+  try {
+    const prepared = await prepareImageFile(file);
+    if (state.modal !== modal || modal.capture.draft !== draft || draft.type !== typeAtStart) return;
+    syncCaptureFields(modal);
+    if (draft.pendingImageUrl) URL.revokeObjectURL(draft.pendingImageUrl);
+    draft.pendingImage = prepared;
+    draft.pendingImageUrl = URL.createObjectURL(prepared);
+    draft.image = null;
+    draft.imageTouched = true;
+    mountCaptureFields(modal);
+    setCaptureError(modal, '');
+  } catch (error) {
+    setCaptureError(modal, error?.message || 'That image could not be used.');
+  }
+}
+
+function removeCaptureImage(modal) {
+  const draft = modal.capture.draft;
+  syncCaptureFields(modal);
+  if (draft.pendingImageUrl) URL.revokeObjectURL(draft.pendingImageUrl);
+  draft.pendingImage = null;
+  draft.pendingImageUrl = '';
+  draft.image = null;
+  draft.imageAlt = '';
+  draft.imageTouched = true;
+  mountCaptureFields(modal);
+}
+
+/* ------------------------------------------------------------------ */
+/* Mounting fields + switching type                                    */
+/* ------------------------------------------------------------------ */
+
+function bindCaptureFieldInputs(modal) {
+  const layer = modal.layer;
+  const cap = modal.capture;
+  const draft = cap.draft;
+  const on = (selector, eventName, handler) => {
+    const element = layer.querySelector(selector);
+    if (element) element.addEventListener(eventName, handler, { signal: modal.controller.signal });
+  };
+
+  on('#cap-title', 'input', (event) => {
+    draft.title = event.target.value;
+    draft.titleTouched = true;
+    cap.previewSoon?.();
+  });
+  on('#cap-note', 'input', (event) => {
+    draft.note = event.target.value;
+    draft.noteTouched = true;
+    cap.previewSoon?.();
+  });
+  on('#cap-source', 'input', (event) => {
+    draft.source = event.target.value;
+    draft.sourceTouched = true;
+    cap.previewSoon?.();
+  });
+  on('#cap-image-url', 'input', (event) => {
+    draft.url = event.target.value;
+    cap.previewSoon?.();
+    updateCapturePreview(modal);
+  });
+  on('#cap-collection', 'change', (event) => {
+    draft.collectionId = event.target.value;
+    refreshCaptureSuggestions(modal);
+    updateCapturePreview(modal);
+  });
+  on('#cap-bg-color', 'input', (event) => {
+    draft.backgroundColor = event.target.value;
+    const hex = layer.querySelector('#cap-bg-hex');
+    if (hex) hex.value = draft.backgroundColor;
+    updateCapturePreview(modal);
+  });
+  on('#cap-bg-hex', 'input', (event) => {
+    let value = event.target.value.trim().toLowerCase();
+    if (value && !value.startsWith('#')) value = `#${value}`;
+    if (/^#[0-9a-f]{6}$/.test(value)) {
+      draft.backgroundColor = value;
+      const picker = layer.querySelector('#cap-bg-color');
+      if (picker) picker.value = value;
+      updateCapturePreview(modal);
+    }
+  });
+  layer.querySelectorAll('[data-cap-bg-preset]').forEach((button) => {
+    button.addEventListener(
+      'click',
+      () => {
+        draft.backgroundColor = button.dataset.capBgPreset;
+        const picker = layer.querySelector('#cap-bg-color');
+        const hex = layer.querySelector('#cap-bg-hex');
+        if (picker) picker.value = draft.backgroundColor;
+        if (hex) hex.value = draft.backgroundColor;
+        updateCapturePreview(modal);
+      },
+      { signal: modal.controller.signal }
+    );
+  });
+  layer.querySelector('[data-cap-bg-reset]')?.addEventListener(
+    'click',
+    () => {
+      draft.backgroundColor = '';
+      const picker = layer.querySelector('#cap-bg-color');
+      const hex = layer.querySelector('#cap-bg-hex');
+      if (picker) picker.value = '#1c1c1c';
+      if (hex) hex.value = '';
+      updateCapturePreview(modal);
+    },
+    { signal: modal.controller.signal }
+  );
+  on('#cap-url', 'input', (event) => {
+    onCaptureUrlInput(modal, event.target.value);
+  });
+}
+
+function mountCaptureFields(modal) {
+  const layer = modal.layer;
+  const cap = modal.capture;
+  const draft = cap.draft;
+  const fields = layer.querySelector('#capture-fields');
+  if (!fields) return;
+  const scroller = layer.querySelector('.capture-form-wrap');
+  const scrollTop = scroller?.scrollTop || 0;
+
+  fields.innerHTML = captureFieldsMarkup(draft, state.library.collections);
+  if (scroller) scroller.scrollTop = scrollTop;
+
+  layer.querySelectorAll('[data-capture-type]').forEach((button) => {
+    const active = button.dataset.captureType === draft.type;
+    button.classList.toggle('is-active', active);
+    button.setAttribute('aria-pressed', String(active));
+  });
+
+  const tagsMount = fields.querySelector('#cap-tags');
+  cap.tagEditor = createTagEditor({
+    tags: draft.tags,
+    inputId: 'cap-tag-input',
+    placeholder: 'Add a tag…',
+    onChange: (tags) => {
+      draft.tags = tags;
+      updateCapturePreview(modal);
+      refreshCaptureSuggestions(modal);
+    },
+  });
+  tagsMount?.appendChild(cap.tagEditor.element);
+
+  bindCaptureFieldInputs(modal);
+  updateCaptureFetchStatus(modal);
+  updateCapturePreview(modal);
+  refreshCaptureSuggestions(modal);
+}
+
+function switchCaptureType(modal, newType) {
+  const cap = modal.capture;
+  const draft = cap.draft;
+  if (!['link', 'thought', 'image'].includes(newType) || draft.type === newType || cap.submitting) return;
+
+  syncCaptureFields(modal);
+  cap.fetchSeq += 1;
+  cap.fetchingFor = '';
+  cap.fetchDebounce?.cancel?.();
+  if (draft.pendingImageUrl) URL.revokeObjectURL(draft.pendingImageUrl);
+  if (!draft.titleTouched && draft.title && draft.title === draft.fetchedTitle) {
+    draft.title = '';
+  }
+
+  draft.type = newType;
+  draft.url = '';
+  draft.source = '';
+  draft.sourceTouched = false;
+  draft.image = null;
+  draft.imageAlt = '';
+  draft.pendingImage = null;
+  draft.pendingImageUrl = '';
+  draft.imageTouched = false;
+  draft.fetchedFor = '';
+  draft.fetchedTitle = '';
+  draft.fetchedSource = '';
+  draft.fetchedDescription = '';
+  draft.fetchedImage = null;
+  draft.fetchedImageAlt = '';
+  draft.fetchState = 'idle';
+  draft.fetchMessage = '';
+  setCaptureError(modal, '');
+  mountCaptureFields(modal);
+  modal.layer.querySelector('#cap-url, #cap-note, [data-cap-dropzone]')?.focus();
+}
+
+/* ------------------------------------------------------------------ */
+/* Saving                                                              */
+/* ------------------------------------------------------------------ */
+
+async function uploadImageBlob(blob) {
+  const data = await api('/api/upload', {
+    method: 'POST',
+    body: blob,
+    headers: { 'Content-Type': blob.type || 'image/jpeg' },
+  });
+  if (!data?.image) throw new Error('The image could not be uploaded.');
+  return data.image;
+}
+
+async function submitCapture(modal) {
+  const cap = modal.capture;
+  const draft = cap.draft;
+  const layer = modal.layer;
+  if (cap.submitting) return;
+
+  syncCaptureFields(modal);
+  setCaptureError(modal, '');
+  let error = '';
+  let focusSelector = '';
+
+  if (draft.type === 'link') {
+    const normalized = normalizeUserUrl(draft.url);
+    if (!normalized) {
+      error = 'Add a link first — the URL is always kept.';
+      focusSelector = '#cap-url';
+    } else {
+      draft.url = normalized;
+    }
+  } else if (draft.type === 'thought') {
+    if (!draft.note.trim()) {
+      error = 'Write a thought first.';
+      focusSelector = '#cap-note';
+    }
+  } else if (draft.type === 'image') {
+    if (!draft.pendingImage) {
+      error = 'Choose an image first.';
+      focusSelector = '[data-cap-dropzone]';
+    }
+  }
+  if (error) {
+    setCaptureError(modal, error);
+    layer.querySelector(focusSelector)?.focus();
+    return;
+  }
+
+  cap.submitting = true;
+  modal.busy = true;
+  const saveButton = layer.querySelector('#capture-save');
+  const originalLabel = saveButton.textContent;
+  saveButton.disabled = true;
+  saveButton.textContent = 'Saving…';
+
+  try {
+    let image = null;
+    if ((draft.type === 'image' || draft.type === 'link') && draft.pendingImage) {
+      image = await uploadImageBlob(draft.pendingImage);
+    } else if (draft.type === 'link' || draft.type === 'image') {
+      image = draft.image || null;
+    }
+
+    const payload = {
+      type: draft.type,
+      title: draft.title.trim(),
+      note: draft.note.trim(),
+      tags: draft.tags,
+      collectionId: draft.collectionId || null,
+      backgroundColor: draft.backgroundColor || null,
+    };
+    if (draft.type === 'link') {
+      payload.url = draft.url;
+      payload.source = draft.source.trim();
+      payload.image = image;
+      payload.imageAlt = draft.imageAlt || draft.title.trim() || draft.source.trim() || '';
+    } else if (draft.type === 'image') {
+      if (!image) throw new Error('The image could not be uploaded.');
+      payload.url = normalizeUserUrl(draft.url);
+      payload.source = draft.source.trim();
+      payload.image = image;
+      payload.imageAlt = draft.imageAlt || draft.title.trim() || '';
+    }
+
+    const response = await api('/api/items', { method: 'POST', body: payload });
+    const item = response.item;
+    if (draft.pendingImageUrl) {
+      URL.revokeObjectURL(draft.pendingImageUrl);
+      draft.pendingImageUrl = '';
+    }
+    draft.pendingImage = null;
+    closeBaseModal({ restoreFocus: false });
+    const refreshed = await refreshAfterWrite();
+    if (refreshed) {
+      showToast('Saved to Inbox.', {
+        actionLabel: 'Open',
+        onAction: () => openInspector(item.id, null),
+      });
+    }
+  } catch (caught) {
+    cap.submitting = false;
+    modal.busy = false;
+    saveButton.disabled = false;
+    saveButton.textContent = originalLabel;
+    setCaptureError(modal, caught?.message || 'Could not save this capture. Try again.');
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Open capture                                                        */
+/* ------------------------------------------------------------------ */
+
+export function openCapture(preferredType = 'link', trigger = null) {
+  const type = ['link', 'thought', 'image'].includes(preferredType) ? preferredType : 'link';
+  const draft = newCaptureDraft(type);
+
+  openBaseModal({
+    kind: 'capture',
+    html: captureShellMarkup(),
+    trigger,
+    initialFocus: (layer) =>
+      layer.querySelector('#cap-url, #cap-note, [data-cap-dropzone]') || layer.querySelector('#cap-title'),
+    onReady: (layer, signal, modal) => {
+      modal.capture = {
+        draft,
+        tagEditor: null,
+        submitting: false,
+        fetchSeq: 0,
+        fetchingFor: '',
+        fetchDebounce: debounce(() => {
+          if (state.modal === modal) loadPreview(modal, false);
+        }, 850),
+        previewSoon: debounce(() => {
+          if (state.modal !== modal) return;
+          updateCapturePreview(modal);
+          refreshCaptureSuggestions(modal);
+        }, 160),
+      };
+
+      signal.addEventListener(
+        'abort',
+        () => {
+          modal.capture?.fetchDebounce?.cancel?.();
+          modal.capture?.previewSoon?.cancel?.();
+          if (draft.pendingImageUrl) {
+            URL.revokeObjectURL(draft.pendingImageUrl);
+            draft.pendingImageUrl = '';
+          }
+        },
+        { once: true }
+      );
+
+      layer.querySelector('.capture-tabs')?.addEventListener(
+        'click',
+        (event) => {
+          const tab = event.target.closest('[data-capture-type]');
+          if (tab) switchCaptureType(modal, tab.dataset.captureType);
+        },
+        { signal }
+      );
+
+      layer.querySelector('#capture-form')?.addEventListener(
+        'submit',
+        (event) => {
+          event.preventDefault();
+          submitCapture(modal);
+        },
+        { signal }
+      );
+
+      const fields = layer.querySelector('#capture-fields');
+      fields?.addEventListener(
+        'click',
+        (event) => {
+          const target = event.target instanceof Element ? event.target : null;
+          if (!target) return;
+          if (target.closest('[data-cap-fetch]')) {
+            loadPreview(modal, true);
+            return;
+          }
+          if (target.closest('[data-cap-image-choose]')) {
+            layer.querySelector('#cap-image-file')?.click();
+            return;
+          }
+          if (target.closest('[data-cap-image-remove]')) {
+            removeCaptureImage(modal);
+            return;
+          }
+          if (target.closest('[data-cap-dropzone]')) layer.querySelector('#cap-image-file')?.click();
+        },
+        { signal }
+      );
+
+      fields?.addEventListener(
+        'keydown',
+        (event) => {
+          const target = event.target instanceof Element ? event.target : null;
+          if (!target) return;
+          if (event.key === 'Enter' && target.id === 'cap-url') {
+            event.preventDefault();
+            loadPreview(modal, true);
+            return;
+          }
+          if (target.closest('[data-cap-dropzone]') && (event.key === 'Enter' || event.key === ' ')) {
+            event.preventDefault();
+            layer.querySelector('#cap-image-file')?.click();
+          }
+        },
+        { signal }
+      );
+
+      fields?.addEventListener(
+        'change',
+        (event) => {
+          if (event.target?.id === 'cap-image-file') {
+            const file = event.target.files?.[0];
+            if (file) handleCaptureFile(modal, file);
+          }
+        },
+        { signal }
+      );
+
+      fields?.addEventListener(
+        'dragover',
+        (event) => {
+          const zone = event.target.closest?.('[data-cap-dropzone]');
+          if (!zone) return;
+          event.preventDefault();
+          zone.classList.add('is-dragging');
+        },
+        { signal }
+      );
+      fields?.addEventListener(
+        'dragleave',
+        (event) => {
+          const zone = event.target.closest?.('[data-cap-dropzone]');
+          if (zone) zone.classList.remove('is-dragging');
+        },
+        { signal }
+      );
+      fields?.addEventListener(
+        'drop',
+        (event) => {
+          const zone = event.target.closest?.('[data-cap-dropzone]');
+          if (!zone) return;
+          event.preventDefault();
+          zone.classList.remove('is-dragging');
+          const file = event.dataTransfer?.files?.[0];
+          if (file) handleCaptureFile(modal, file);
+        },
+        { signal }
+      );
+
+      layer.addEventListener(
+        'paste',
+        (event) => {
+          if (draft.type !== 'image') return;
+          const target = event.target instanceof Element ? event.target : null;
+          if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
+          const items = Array.from(event.clipboardData?.items || []);
+          const imageItem = items.find((item) => item.kind === 'file' && String(item.type || '').startsWith('image/'));
+          if (!imageItem) {
+            const target = event.target instanceof Element ? event.target : null;
+            const editable = target?.closest('input, textarea, [contenteditable="true"]');
+            if (editable) return;
+            event.preventDefault();
+            const hasText = items.some((item) => item.kind === 'string' && item.type === 'text/plain');
+            setCaptureError(
+              modal,
+              hasText
+                ? 'The clipboard has text, not an image. Copy a screenshot or image, then press Ctrl+V.'
+                : 'The clipboard does not contain an image. Copy a screenshot or image, then press Ctrl+V.'
+            );
+            return;
+          }
+          event.preventDefault();
+          const file = imageItem.getAsFile();
+          if (!file) {
+            setCaptureError(modal, 'The clipboard image could not be read. Try copying it again.');
+            return;
+          }
+          handleCaptureFile(modal, file);
+        },
+        { signal }
+      );
+
+      layer.addEventListener(
+        'click',
+        (event) => {
+          const target = event.target instanceof Element ? event.target : null;
+          if (!target) return;
+          const tagButton = target.closest('[data-cap-suggest-tag]');
+          if (tagButton) {
+            acceptCaptureTag(modal, tagButton.dataset.capSuggestTag);
+            return;
+          }
+          const collectionButton = target.closest('[data-cap-suggest-collection]');
+          if (collectionButton) acceptCaptureCollection(modal, collectionButton.dataset.capSuggestCollection);
+        },
+        { signal }
+      );
+
+      mountCaptureFields(modal);
+    },
+  });
+}

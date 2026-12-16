@@ -1,0 +1,22 @@
+# Third-party assets and licenses
+
+## Fonts
+
+All bundled font files in `public/fonts/` are distributed under the SIL Open Font License 1.1. The full license text for each family is in `public/fonts/licenses/`, and the family/source table is in `public/fonts/LICENSES.md`. The fonts are self-hosted; the app does not load fonts from a remote server.
+
+## Application icon artwork
+
+The beast application icon (`public/app-icon.png`, `desktop/app-icon.png`, and the generated files in `desktop/src-tauri/icons/`) is custom artwork supplied for this project. It is **not** covered by the MIT license that applies to the source code. It is included so the app and its official builds display the intended icon. If you fork or redistribute beast, replace the icon artwork with your own asset unless you have permission from the artwork's rights holder.
+
+## Welcome symbol artwork
+
+The welcome-page symbol (`public/welcome-symbol.png`) is derived from custom artwork supplied for this project. It is **not** covered by the MIT license that applies to the source code. The unchanged source copy is kept in the project's review materials and is not part of the public source repository or release assets. To use a different symbol, replace `public/welcome-symbol.png` with your own transparent white-alpha mask (or convert a dark-on-white source with `scripts/make-welcome-symbol.ps1`).
+
+## Dependencies
+
+- **Tauri** and its official plugins (including `tauri-plugin-updater`) are licensed under Apache-2.0 / MIT. See `desktop/src-tauri/Cargo.lock` and the crate licenses for details.
+- **rfd** is licensed under MIT / Apache-2.0.
+- **windows** (Microsoft Windows API bindings) is licensed under MIT / Apache-2.0.
+- **Node.js**, bundled in desktop builds, is licensed under the Node.js license (MIT and third-party licenses included with Node.js).
+
+The browser version has no npm runtime dependencies.

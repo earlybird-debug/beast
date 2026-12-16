@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "allow-app-icon"
+description = "Allows the Settings app icon picker to update or reset the running window icon."
+commands.allow = ["set_app_icon", "reset_app_icon"]

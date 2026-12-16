@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "allow-games-scan"
+description = "Allows the Games & Apps hub to search limited local game locations and cancel that scan."
+commands.allow = ["scan_installed_games", "cancel_game_scan"]

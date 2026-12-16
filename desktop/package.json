@@ -1,0 +1,16 @@
+{
+  "name": "beast-desktop",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Tauri desktop packaging for beast",
+  "scripts": {
+    "prepare:runtime": "node prepare.mjs",
+    "tauri": "tauri",
+    "dev": "npm run prepare:runtime && tauri dev",
+    "build": "npm run prepare:runtime && tauri build",
+    "build:exe": "npm run prepare:runtime && tauri build --no-bundle"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1"
+  }
+}

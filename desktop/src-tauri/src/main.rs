@@ -1,0 +1,1791 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod games;
+
+use std::collections::HashSet;
+use std::fs::{self, OpenOptions};
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde::Serialize;
+use serde_json::Value;
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{image::Image, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
+use tauri_plugin_updater::UpdaterExt;
+
+struct RunningServer {
+    port: u16,
+    child: Child,
+}
+struct ServerProcess(Mutex<Option<RunningServer>>);
+struct IconHandles(Mutex<Vec<isize>>);
+struct UpdaterProgressState(Mutex<UpdaterProgress>);
+
+struct LifecycleState {
+    stop: Arc<AtomicBool>,
+}
+
+struct ScanState {
+    cancel: Arc<AtomicBool>,
+    running: Arc<AtomicBool>,
+}
+
+#[cfg(windows)]
+struct ToastHandles(Mutex<Vec<windows::UI::Notifications::ToastNotification>>);
+
+#[derive(Clone, Serialize, Default)]
+struct UpdaterProgress {
+    phase: String,
+    downloaded: u64,
+    total: Option<u64>,
+    error: String,
+}
+
+#[derive(Serialize)]
+struct UpdaterStatus {
+    configured: bool,
+    #[serde(rename = "currentVersion")]
+    current_version: String,
+    endpoint: String,
+    reason: String,
+}
+
+#[derive(Serialize)]
+struct UpdateInfo {
+    configured: bool,
+    available: bool,
+    #[serde(rename = "currentVersion")]
+    current_version: String,
+    version: String,
+    notes: String,
+    date: String,
+    reason: String,
+}
+
+#[derive(Serialize)]
+struct InstallResult {
+    installed: bool,
+    version: String,
+}
+
+/// Match the native Windows 11 caption to the app shell: #000505 bar, #F2ECDF text.
+/// Older Windows 10 builds ignore the colour attributes and keep the system dark bar.
+#[cfg(windows)]
+fn apply_dwm_title_bar(window: &tauri::WebviewWindow) {
+    use std::ffi::c_void;
+    use std::mem::size_of;
+
+    #[link(name = "dwmapi")]
+    extern "system" {
+        fn DwmSetWindowAttribute(
+            hwnd: *mut c_void,
+            attribute: u32,
+            value: *const c_void,
+            value_size: u32,
+        ) -> i32;
+    }
+
+    const DWMWA_USE_IMMERSIVE_DARK_MODE_OLD: u32 = 19;
+    const DWMWA_USE_IMMERSIVE_DARK_MODE: u32 = 20;
+    const DWMWA_BORDER_COLOR: u32 = 34;
+    const DWMWA_CAPTION_COLOR: u32 = 35;
+    const DWMWA_TEXT_COLOR: u32 = 36;
+
+    let Ok(handle) = window.hwnd() else {
+        return;
+    };
+    let hwnd = handle.0;
+    let set = |attribute: u32, value: u32| -> i32 {
+        // SAFETY: hwnd comes from the live window and value points at a u32 for its full size.
+        unsafe {
+            DwmSetWindowAttribute(
+                hwnd,
+                attribute,
+                (&value as *const u32).cast::<c_void>(),
+                size_of::<u32>() as u32,
+            )
+        }
+    };
+
+    if set(DWMWA_USE_IMMERSIVE_DARK_MODE, 1) != 0 {
+        let _ = set(DWMWA_USE_IMMERSIVE_DARK_MODE_OLD, 1);
+    }
+    // COLORREF is 0x00BBGGRR: caption and border #000505, title text #F2ECDF.
+    let _ = set(DWMWA_BORDER_COLOR, 0x0005_0500);
+    let _ = set(DWMWA_CAPTION_COLOR, 0x0005_0500);
+    let _ = set(DWMWA_TEXT_COLOR, 0x00DF_ECF2);
+}
+
+// Held for the lifetime of the process so a fixed loopback port acts as a
+// single-instance lock and two windows never write the same library.
+struct InstanceGuard {
+    _listener: TcpListener,
+}
+
+fn log_line(data_dir: &Path, message: &str) {
+    if let Ok(mut file) = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(data_dir.join("desktop.log"))
+    {
+        let _ = writeln!(file, "{message}");
+    }
+}
+
+fn runtime_roots(app: &tauri::AppHandle) -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    if let Ok(resource_dir) = app.path().resource_dir() {
+        roots.push(resource_dir);
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(exe_dir) = exe.parent() {
+            roots.push(exe_dir.to_path_buf());
+        }
+    }
+    roots
+}
+
+fn find_runtime(app: &tauri::AppHandle) -> Option<(PathBuf, PathBuf)> {
+    for root in runtime_roots(app) {
+        for base in [
+            root.clone(),
+            root.join("runtime"),
+            root.join("resources"),
+            root.join("resources").join("runtime"),
+        ] {
+            let node = base.join("node.exe");
+            for server in [base.join("beast").join("server.js"), base.join("server.js")] {
+                if node.is_file() && server.is_file() {
+                    return Some((node, server));
+                }
+            }
+        }
+    }
+    None
+}
+
+fn wait_for_server(port: u16, child: &mut Child) -> bool {
+    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while Instant::now() < deadline {
+        if let Ok(Some(_)) = child.try_wait() {
+            return false;
+        }
+        if TcpStream::connect_timeout(&addr, Duration::from_millis(250)).is_ok() {
+            return true;
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    false
+}
+
+fn start_server(
+    app: &tauri::AppHandle,
+    data_dir: &Path,
+    preferred_port: Option<u16>,
+) -> Result<(u16, Child), String> {
+    let (node, server_js) = find_runtime(app).ok_or_else(|| {
+        "Could not find the bundled runtime (node.exe and server.js). Run npm run prepare:runtime before building."
+            .to_string()
+    })?;
+    let port = match preferred_port {
+        Some(port) => port,
+        None => {
+            let listener = TcpListener::bind(("127.0.0.1", 0))
+                .map_err(|error| format!("Could not reserve a local port: {error}"))?;
+            let port = listener
+                .local_addr()
+                .map_err(|error| format!("Could not read the local port: {error}"))?
+                .port();
+            drop(listener);
+            port
+        }
+    };
+
+    let mut command = Command::new(&node);
+    command
+        .arg(&server_js)
+        .current_dir(server_js.parent().unwrap_or_else(|| Path::new(".")))
+        .env("HOST", "127.0.0.1")
+        .env("PORT", port.to_string())
+        .env("BEAST_DATA_DIR", data_dir)
+        .env("BEAST_VERSION", app.package_info().version.to_string())
+        .env("BEAST_PARENT_WATCH", "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+
+    let mut child = command
+        .spawn()
+        .map_err(|error| format!("Could not start the local server with {}: {error}", node.display()))?;
+    if wait_for_server(port, &mut child) {
+        Ok((port, child))
+    } else {
+        let _ = child.kill();
+        let _ = child.wait();
+        Err("The local beast server did not become ready on 127.0.0.1.".to_string())
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* Tray, close behavior, reminder notifications, local scan commands   */
+/* ------------------------------------------------------------------ */
+
+fn close_to_tray_from_json(raw: &str) -> bool {
+    serde_json::from_str::<Value>(raw)
+        .ok()
+        .and_then(|value| {
+            value
+                .get("settings")
+                .and_then(|settings| settings.get("closeToTray"))
+                .and_then(|setting| setting.as_bool())
+        })
+        .unwrap_or(true)
+}
+
+fn close_to_tray_enabled(data_dir: &Path) -> bool {
+    fs::read_to_string(data_dir.join("library.json"))
+        .map(|raw| close_to_tray_from_json(&raw))
+        .unwrap_or(true)
+}
+
+fn current_server_port(app: &tauri::AppHandle) -> Option<u16> {
+    let state = app.state::<ServerProcess>();
+    let guard = state.0.lock().ok()?;
+    guard.as_ref().map(|server| server.port)
+}
+
+fn decode_chunked_body(raw: &str) -> Result<String, String> {
+    let bytes = raw.as_bytes();
+    let mut position = 0usize;
+    let mut output: Vec<u8> = Vec::new();
+    loop {
+        let line_end = bytes[position..]
+            .windows(2)
+            .position(|pair| pair == b"\r\n")
+            .map(|offset| position + offset)
+            .ok_or_else(|| "bad chunk header".to_string())?;
+        let line = std::str::from_utf8(&bytes[position..line_end])
+            .map_err(|_| "bad chunk header".to_string())?;
+        let size_text = line.split(';').next().unwrap_or("").trim();
+        let size = usize::from_str_radix(size_text, 16)
+            .map_err(|_| "bad chunk size".to_string())?;
+        position = line_end + 2;
+        if size == 0 {
+            break;
+        }
+        if position + size + 2 > bytes.len() {
+            return Err("chunk is incomplete".to_string());
+        }
+        output.extend_from_slice(&bytes[position..position + size]);
+        position += size;
+        if &bytes[position..position + 2] != b"\r\n" {
+            return Err("bad chunk ending".to_string());
+        }
+        position += 2;
+    }
+    String::from_utf8(output).map_err(|_| "chunked response was not UTF-8".to_string())
+}
+
+fn local_http(port: u16, method: &str, path: &str, body: Option<&str>) -> Result<String, String> {
+    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    let mut stream = TcpStream::connect_timeout(&addr, Duration::from_millis(700))
+        .map_err(|error| format!("connect failed: {error}"))?;
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(4)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(4)));
+    let payload = body.unwrap_or("");
+    let request = format!(
+        "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{payload}",
+        payload.as_bytes().len()
+    );
+    stream
+        .write_all(request.as_bytes())
+        .map_err(|error| format!("request failed: {error}"))?;
+    let mut raw = String::new();
+    stream
+        .read_to_string(&mut raw)
+        .map_err(|error| format!("response failed: {error}"))?;
+    let (head, response_body) = raw.split_once("\r\n\r\n").unwrap_or((raw.as_str(), ""));
+    let status_line = head.lines().next().unwrap_or("");
+    let ok = status_line
+        .split_whitespace()
+        .nth(1)
+        .map(|code| code.starts_with('2'))
+        .unwrap_or(false);
+    if !ok {
+        return Err(format!("server returned {status_line}"));
+    }
+    let chunked = head
+        .lines()
+        .any(|line| line.to_ascii_lowercase().starts_with("transfer-encoding:") && line.to_ascii_lowercase().contains("chunked"));
+    if chunked {
+        decode_chunked_body(response_body)
+    } else {
+        Ok(response_body.to_string())
+    }
+}
+
+fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+    let year = year - if month <= 2 { 1 } else { 0 };
+    let era = if year >= 0 { year } else { year - 399 } / 400;
+    let year_of_era = year - era * 400;
+    let month_prime = month + if month > 2 { -3 } else { 9 };
+    let day_of_year = (153 * month_prime + 2) / 5 + day - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    era * 146_097 + day_of_era - 719_468
+}
+
+/// Parse the ISO-8601 UTC timestamps written by server.js (for example 2026-12-16T10:00:00.000Z).
+fn parse_iso_ms(value: &str) -> Option<i64> {
+    let value = value.trim();
+    let (main, offset_seconds) = if let Some(stripped) = value.strip_suffix('Z').or_else(|| value.strip_suffix('z')) {
+        (stripped, 0i64)
+    } else {
+        let index = value.rfind(|ch| ch == '+' || ch == '-')?;
+        if index < 19 {
+            return None;
+        }
+        let tz = &value[index..];
+        let sign = if tz.starts_with('-') { -1i64 } else { 1i64 };
+        let digits: String = tz.chars().skip(1).filter(|ch| *ch != ':').collect();
+        if digits.len() != 4 || !digits.chars().all(|ch| ch.is_ascii_digit()) {
+            return None;
+        }
+        let hours = digits[0..2].parse::<i64>().ok()?;
+        let minutes = digits[2..4].parse::<i64>().ok()?;
+        (&value[..index], sign * (hours * 3600 + minutes * 60))
+    };
+    let bytes = main.as_bytes();
+    if bytes.len() < 19 || bytes[4] != b'-' || bytes[7] != b'-' || bytes[10] != b'T' || bytes[13] != b':' || bytes[16] != b':' {
+        return None;
+    }
+    let year = main[0..4].parse::<i64>().ok()?;
+    let month = main[5..7].parse::<i64>().ok()?;
+    let day = main[8..10].parse::<i64>().ok()?;
+    let hour = main[11..13].parse::<i64>().ok()?;
+    let minute = main[14..16].parse::<i64>().ok()?;
+    let second = main[17..19].parse::<i64>().ok()?;
+    if !(1..=12).contains(&month) || !(1..=31).contains(&day) || hour > 23 || minute > 59 || second > 60 {
+        return None;
+    }
+    let mut millis = 0i64;
+    if main.len() > 19 {
+        let fraction = main.get(19..)?;
+        let fraction = fraction.strip_prefix('.')?;
+        if fraction.is_empty() || fraction.len() > 9 || !fraction.chars().all(|ch| ch.is_ascii_digit()) {
+            return None;
+        }
+        let mut padded = fraction.chars().take(3).collect::<String>();
+        while padded.len() < 3 {
+            padded.push('0');
+        }
+        millis = padded.parse::<i64>().ok()?;
+    }
+    let days = days_from_civil(year, month, day);
+    let seconds = days * 86_400 + hour * 3600 + minute * 60 + second - offset_seconds;
+    Some(seconds * 1000 + millis)
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+fn sanitize_js_id(value: &str) -> String {
+    value
+        .chars()
+        .filter(|ch| ch.is_ascii_alphanumeric() || *ch == '-' || *ch == '_')
+        .take(80)
+        .collect()
+}
+
+fn window_eval(app: &tauri::AppHandle, script: &str) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.eval(script);
+    }
+}
+
+fn show_main_window(app: &tauri::AppHandle, route: Option<&str>, focus_id: Option<&str>) {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    let _ = window.show();
+    let _ = window.unminimize();
+    let _ = window.set_focus();
+    let mut script = String::new();
+    if let Some(route) = route {
+        let safe_route: String = route
+            .chars()
+            .filter(|ch| ch.is_ascii_alphanumeric() || *ch == '-' || *ch == '/')
+            .collect();
+        script.push_str(&format!(
+            "window.location.hash = '#/{}'; window.dispatchEvent(new CustomEvent('beast:reminders-changed'));",
+            safe_route
+        ));
+    }
+    if let Some(id) = focus_id {
+        let id = sanitize_js_id(id);
+        if !id.is_empty() {
+            script.push_str(&format!(
+                "setTimeout(() => window.dispatchEvent(new CustomEvent('beast:reminder-focus', {{ detail: '{}' }})), 320);",
+                id
+            ));
+        }
+    }
+    if !script.is_empty() {
+        let _ = window.eval(&script);
+    }
+}
+
+fn notify_ui_changed(app: &tauri::AppHandle) {
+    window_eval(
+        app,
+        "window.dispatchEvent(new CustomEvent('beast:reminders-changed'));",
+    );
+}
+
+fn escape_xml(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&apos;")
+}
+
+fn reminder_toast_xml(id: &str, title: &str, kind: &str) -> String {
+    let safe_id = sanitize_js_id(id);
+    let safe_title = escape_xml(title.chars().take(120).collect::<String>().as_str());
+    let heading = if kind == "timer" { "Timer finished" } else { "Reminder" };
+    let detail = if kind == "timer" {
+        "Time is up."
+    } else {
+        "Your reminder is due."
+    };
+    format!(
+        r#"<toast activationType="foreground" launch="open:{safe_id}"><visual><binding template="ToastGeneric"><text>beast · {heading}</text><text>{safe_title}</text><text>{detail}</text></binding></visual><actions><action content="Snooze 10 min" arguments="snooze:{safe_id}" activationType="foreground"/><action content="Done" arguments="done:{safe_id}" activationType="foreground"/><action content="Open" arguments="open:{safe_id}" activationType="foreground"/></actions></toast>"#
+    )
+}
+
+fn handle_toast_activation(app: &tauri::AppHandle, reminder_id: &str, arguments: &str) {
+    let raw = if arguments.trim().is_empty() {
+        format!("open:{reminder_id}")
+    } else {
+        arguments.trim().to_string()
+    };
+    let (action, argument_id) = raw.split_once(':').unwrap_or(("open", reminder_id));
+    let id = sanitize_js_id(if argument_id.trim().is_empty() {
+        reminder_id
+    } else {
+        argument_id.trim()
+    });
+    if id.is_empty() {
+        return;
+    }
+    match action {
+        "snooze" | "done" => {
+            if let Some(port) = current_server_port(app) {
+                let payload = if action == "snooze" {
+                    r#"{"action":"snooze","minutes":10}"#.to_string()
+                } else {
+                    r#"{"action":"done"}"#.to_string()
+                };
+                let _ = local_http(
+                    port,
+                    "POST",
+                    &format!("/api/reminders/{id}/action"),
+                    Some(&payload),
+                );
+                notify_ui_changed(app);
+            }
+        }
+        "open" => {
+            show_main_window(app, Some("reminders"), Some(&id));
+            notify_ui_changed(app);
+        }
+        _ => {}
+    }
+}
+
+#[cfg(windows)]
+fn show_reminder_toast(app: &tauri::AppHandle, id: &str, title: &str, kind: &str) -> Result<(), String> {
+    use windows::core::{HSTRING, IInspectable, Interface};
+    use windows::Data::Xml::Dom::XmlDocument;
+    use windows::Foundation::TypedEventHandler;
+    use windows::UI::Notifications::{
+        ToastActivatedEventArgs, ToastNotification, ToastNotificationManager,
+    };
+
+    let xml = XmlDocument::new().map_err(|error| format!("toast XML: {error}"))?;
+    xml.LoadXml(&HSTRING::from(reminder_toast_xml(id, title, kind)))
+        .map_err(|error| format!("toast XML load: {error}"))?;
+    let notification = ToastNotification::CreateToastNotification(&xml)
+        .map_err(|error| format!("toast create: {error}"))?;
+    let app_handle = app.clone();
+    let reminder_id = id.to_string();
+    notification
+        .Activated(&TypedEventHandler::<ToastNotification, IInspectable>::new(
+            move |_sender, args| {
+                let arguments = args
+                    .as_ref()
+                    .and_then(|value| value.cast::<ToastActivatedEventArgs>().ok())
+                    .and_then(|event| event.Arguments().ok())
+                    .map(|value| value.to_string_lossy())
+                    .unwrap_or_default();
+                handle_toast_activation(&app_handle, &reminder_id, &arguments);
+                Ok(())
+            },
+        ))
+        .map_err(|error| format!("toast listener: {error}"))?;
+    let notifier = ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(
+        "com.beast.desktop",
+    ))
+    .map_err(|error| format!("toast notifier: {error}"))?;
+    notifier
+        .Show(&notification)
+        .map_err(|error| format!("toast show: {error}"))?;
+    if let Ok(mut handles) = app.state::<ToastHandles>().0.lock() {
+        if handles.len() >= 24 {
+            handles.remove(0);
+        }
+        handles.push(notification);
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn show_reminder_toast(_app: &tauri::AppHandle, _id: &str, _title: &str, _kind: &str) -> Result<(), String> {
+    Err("Windows notifications are only available on Windows.".to_string())
+}
+
+fn start_reminder_scheduler(app: tauri::AppHandle) {
+    let stop = app.state::<LifecycleState>().stop.clone();
+    let log_dir = data_dir_for(&app).unwrap_or_default();
+    thread::spawn(move || {
+        let mut shown: HashSet<String> = HashSet::new();
+        let mut failed_logged: HashSet<String> = HashSet::new();
+        loop {
+            if stop.load(Ordering::SeqCst) {
+                return;
+            }
+            thread::sleep(Duration::from_millis(750));
+            if stop.load(Ordering::SeqCst) {
+                return;
+            }
+            let Some(port) = current_server_port(&app) else {
+                continue;
+            };
+            let Ok(body) = local_http(port, "GET", "/api/reminders", None) else {
+                continue;
+            };
+            let Ok(value) = serde_json::from_str::<Value>(&body) else {
+                continue;
+            };
+            let Some(list) = value.get("reminders").and_then(Value::as_array) else {
+                continue;
+            };
+            let now = now_ms();
+            for reminder in list {
+                if stop.load(Ordering::SeqCst) {
+                    return;
+                }
+                if reminder.get("status").and_then(Value::as_str) != Some("upcoming") {
+                    continue;
+                }
+                let Some(id) = reminder.get("id").and_then(Value::as_str) else {
+                    continue;
+                };
+                let Some(due) = reminder.get("dueAt").and_then(Value::as_str) else {
+                    continue;
+                };
+                if reminder.get("notifiedForDueAt").and_then(Value::as_str) == Some(due) {
+                    continue;
+                }
+                let Some(due_ms) = parse_iso_ms(due) else {
+                    continue;
+                };
+                if due_ms > now {
+                    continue;
+                }
+                let key = format!("{id}|{due}");
+                if shown.contains(&key) {
+                    continue;
+                }
+                let title = reminder
+                    .get("title")
+                    .and_then(Value::as_str)
+                    .unwrap_or("Reminder");
+                let kind = reminder
+                    .get("kind")
+                    .and_then(Value::as_str)
+                    .unwrap_or("reminder");
+                match show_reminder_toast(&app, id, title, kind) {
+                    Ok(()) => {
+                        shown.insert(key);
+                        if shown.len() > 1000 {
+                            shown.clear();
+                        }
+                        let payload = serde_json::json!({ "dueAt": due }).to_string();
+                        if let Err(error) = local_http(
+                            port,
+                            "POST",
+                            &format!("/api/reminders/{id}/notified"),
+                            Some(&payload),
+                        ) {
+                            log_line(
+                                &log_dir,
+                                &format!("Could not mark reminder notified: {error}"),
+                            );
+                        }
+                        notify_ui_changed(&app);
+                    }
+                    Err(error) => {
+                        if failed_logged.insert(key) {
+                            log_line(&log_dir, &format!("Reminder notification failed: {error}"));
+                        }
+                    }
+                }
+            }
+        }
+    });
+}
+
+fn setup_tray(app: &tauri::App, data_dir: &Path) -> tauri::Result<()> {
+    let open_item = MenuItem::with_id(app, "tray-open", "Open beast", true, None::<&str>)?;
+    let reminders_item = MenuItem::with_id(app, "tray-reminders", "Reminders", true, None::<&str>)?;
+    let separator = PredefinedMenuItem::separator(app)?;
+    let quit_item = MenuItem::with_id(app, "tray-quit", "Quit", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&open_item, &reminders_item, &separator, &quit_item])?;
+    let icon_bytes = fs::read(data_dir.join("app-icon.png"))
+        .unwrap_or_else(|_| include_bytes!("../icons/32x32.png").to_vec());
+    let icon = Image::from_bytes(&icon_bytes)?;
+    TrayIconBuilder::with_id("beast-tray")
+        .icon(icon)
+        .tooltip("beast")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "tray-open" => show_main_window(app, None, None),
+            "tray-reminders" => show_main_window(app, Some("reminders"), None),
+            "tray-quit" => {
+                app.state::<LifecycleState>().stop.store(true, Ordering::SeqCst);
+                app.exit(0);
+            }
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                show_main_window(tray.app_handle(), None, None);
+            }
+        })
+        .build(app)?;
+    Ok(())
+}
+
+#[tauri::command]
+async fn scan_installed_games(state: tauri::State<'_, ScanState>) -> Result<games::GameScanResult, String> {
+    if state.running.swap(true, Ordering::SeqCst) {
+        return Err("A game scan is already running.".to_string());
+    }
+    state.cancel.store(false, Ordering::SeqCst);
+    let cancel = state.cancel.clone();
+    let running = state.running.clone();
+    struct RunningGuard(Arc<AtomicBool>);
+    impl Drop for RunningGuard {
+        fn drop(&mut self) {
+            self.0.store(false, Ordering::SeqCst);
+        }
+    }
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let _guard = RunningGuard(running);
+        games::scan_installed_games(&cancel)
+    })
+    .await
+    .map_err(|error| format!("The scan could not run: {error}"))?;
+    Ok(result)
+}
+
+#[tauri::command]
+fn cancel_game_scan(state: tauri::State<'_, ScanState>) {
+    state.cancel.store(true, Ordering::SeqCst);
+}
+
+/* ------------------------------------------------------------------ */
+/* Windows icons, shortcuts, and launching                             */
+/* ------------------------------------------------------------------ */
+
+#[cfg(windows)]
+fn wide(value: &str) -> Vec<u16> {
+    use std::os::windows::ffi::OsStrExt;
+    std::ffi::OsStr::new(value)
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect()
+}
+
+#[cfg(windows)]
+fn write_ico(png: &[u8], path: &Path) -> Result<(), String> {
+    if png.len() < 24 || &png[0..8] != b"\x89PNG\r\n\x1a\n" {
+        return Err("The icon is not a PNG image.".to_string());
+    }
+    let width = u32::from_be_bytes([png[16], png[17], png[18], png[19]]);
+    let height = u32::from_be_bytes([png[20], png[21], png[22], png[23]]);
+    let w = if width >= 256 { 0u8 } else { width as u8 };
+    let h = if height >= 256 { 0u8 } else { height as u8 };
+    let mut ico = Vec::with_capacity(22 + png.len());
+    ico.extend_from_slice(&0u16.to_le_bytes());
+    ico.extend_from_slice(&1u16.to_le_bytes());
+    ico.extend_from_slice(&1u16.to_le_bytes());
+    ico.push(w);
+    ico.push(h);
+    ico.push(0);
+    ico.push(0);
+    ico.extend_from_slice(&1u16.to_le_bytes());
+    ico.extend_from_slice(&32u16.to_le_bytes());
+    ico.extend_from_slice(&(png.len() as u32).to_le_bytes());
+    ico.extend_from_slice(&22u32.to_le_bytes());
+    ico.extend_from_slice(png);
+    fs::write(path, ico).map_err(|error| format!("Could not save the shortcut icon: {error}"))
+}
+
+#[cfg(windows)]
+fn apply_window_icon(
+    window: &tauri::WebviewWindow,
+    bytes: &[u8],
+    handles: &IconHandles,
+) -> Result<(), String> {
+    use windows::Win32::Foundation::{LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateIconFromResourceEx, DestroyIcon, GetSystemMetrics, SendMessageW, SetClassLongPtrW,
+        SetWindowPos, GCLP_HICON, GCLP_HICONSM, HICON, ICON_BIG, ICON_SMALL, ICON_SMALL2,
+        LR_DEFAULTCOLOR, SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON, SWP_FRAMECHANGED,
+        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, WM_SETICON,
+    };
+
+    let hwnd = window.hwnd().map_err(|error| format!("Could not find the window: {error}"))?;
+    let (small_w, small_h, big_w, big_h) = unsafe {
+        (
+            GetSystemMetrics(SM_CXSMICON).max(16),
+            GetSystemMetrics(SM_CYSMICON).max(16),
+            GetSystemMetrics(SM_CXICON).max(32),
+            GetSystemMetrics(SM_CYICON).max(32),
+        )
+    };
+
+    let hicon_small = unsafe {
+        CreateIconFromResourceEx(bytes, true, 0x0003_0000, small_w, small_h, LR_DEFAULTCOLOR)
+    }
+    .map_err(|error| format!("Could not build the small icon: {error}"))?;
+    let hicon_big = unsafe {
+        CreateIconFromResourceEx(bytes, true, 0x0003_0000, big_w, big_h, LR_DEFAULTCOLOR)
+    }
+    .map_err(|error| format!("Could not build the taskbar icon: {error}"))?;
+
+    unsafe {
+        SendMessageW(
+            hwnd,
+            WM_SETICON,
+            Some(WPARAM(ICON_SMALL as usize)),
+            Some(LPARAM(hicon_small.0 as isize)),
+        );
+        SendMessageW(
+            hwnd,
+            WM_SETICON,
+            Some(WPARAM(ICON_SMALL2 as usize)),
+            Some(LPARAM(hicon_small.0 as isize)),
+        );
+        SendMessageW(
+            hwnd,
+            WM_SETICON,
+            Some(WPARAM(ICON_BIG as usize)),
+            Some(LPARAM(hicon_big.0 as isize)),
+        );
+        SetClassLongPtrW(hwnd, GCLP_HICON, hicon_big.0 as isize);
+        SetClassLongPtrW(hwnd, GCLP_HICONSM, hicon_small.0 as isize);
+        let _ = SetWindowPos(
+            hwnd,
+            None,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED | SWP_NOACTIVATE,
+        );
+    }
+
+    if let Ok(mut stored) = handles.0.lock() {
+        for old in stored.drain(..) {
+            unsafe {
+                let _ = DestroyIcon(HICON(old as *mut core::ffi::c_void));
+            }
+        }
+        stored.push(hicon_small.0 as isize);
+        stored.push(hicon_big.0 as isize);
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn collect_shortcuts(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() && depth > 0 {
+            collect_shortcuts(&path, depth - 1, out);
+        } else if path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .map(|ext| ext.eq_ignore_ascii_case("lnk"))
+            .unwrap_or(false)
+        {
+            out.push(path);
+        }
+    }
+}
+
+#[cfg(windows)]
+fn update_shortcut_icon(shortcut: &Path, icon_location: &str) -> bool {
+    use windows::core::{Interface, PCWSTR};
+    use windows::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, IPersistFile, CLSCTX_INPROC_SERVER,
+        COINIT_APARTMENTTHREADED, STGM,
+    };
+    use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
+
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let Ok(link) = CoCreateInstance::<_, IShellLinkW>(&ShellLink, None, CLSCTX_INPROC_SERVER)
+        else {
+            return false;
+        };
+        let Ok(persist) = link.cast::<IPersistFile>() else {
+            return false;
+        };
+        let shortcut_wide = wide(&shortcut.to_string_lossy());
+        if persist.Load(PCWSTR(shortcut_wide.as_ptr()), STGM(0)).is_err() {
+            return false;
+        }
+        let mut target_buf = [0u16; 1024];
+        if link
+            .GetPath(&mut target_buf, std::ptr::null_mut(), 0)
+            .is_err()
+        {
+            return false;
+        }
+        let end = target_buf.iter().position(|&ch| ch == 0).unwrap_or(target_buf.len());
+        let target = String::from_utf16_lossy(&target_buf[..end]);
+        if !target.to_ascii_lowercase().ends_with("beast-desktop.exe") {
+            return false;
+        }
+        let icon_wide = wide(icon_location);
+        if link
+            .SetIconLocation(PCWSTR(icon_wide.as_ptr()), 0)
+            .is_err()
+        {
+            return false;
+        }
+        persist
+            .Save(PCWSTR(shortcut_wide.as_ptr()), true)
+            .is_ok()
+    }
+}
+
+#[cfg(windows)]
+fn update_beast_shortcuts(icon_location: Option<&Path>) {
+    use windows::Win32::UI::Shell::{SHChangeNotify, SHCNE_ASSOCCHANGED, SHCNF_IDLIST};
+
+    let fallback = std::env::current_exe()
+        .map(|path| path.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let location = icon_location
+        .map(|path| path.to_string_lossy().to_string())
+        .unwrap_or(fallback);
+    if location.is_empty() {
+        return;
+    }
+
+    let mut dirs = Vec::new();
+    if let Ok(appdata) = std::env::var("APPDATA") {
+        dirs.push(PathBuf::from(&appdata).join("Microsoft/Windows/Start Menu/Programs"));
+        dirs.push(
+            PathBuf::from(&appdata)
+                .join("Microsoft/Internet Explorer/Quick Launch/User Pinned/TaskBar"),
+        );
+    }
+    if let Ok(profile) = std::env::var("USERPROFILE") {
+        dirs.push(PathBuf::from(profile).join("Desktop"));
+    }
+    let mut shortcuts = Vec::new();
+    for dir in dirs {
+        collect_shortcuts(&dir, 2, &mut shortcuts);
+    }
+    let mut changed = false;
+    for shortcut in shortcuts {
+        if update_shortcut_icon(&shortcut, &location) {
+            changed = true;
+        }
+    }
+    if changed {
+        unsafe {
+            SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None);
+        }
+    }
+}
+
+#[cfg(windows)]
+fn persist_icon_and_shortcuts(
+    app: &tauri::AppHandle,
+    bytes: &[u8],
+    custom: bool,
+) -> Result<(), String> {
+    let data_dir = app
+        .path()
+        .app_local_data_dir()
+        .map_err(|error| error.to_string())?
+        .join("data");
+    fs::create_dir_all(&data_dir).map_err(|error| error.to_string())?;
+    let ico_path = data_dir.join("app-icon.ico");
+    if custom {
+        write_ico(bytes, &ico_path)?;
+        update_beast_shortcuts(Some(&ico_path));
+    } else {
+        let _ = fs::remove_file(&ico_path);
+        update_beast_shortcuts(None);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn set_app_icon(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    bytes: Vec<u8>,
+    handles: tauri::State<'_, IconHandles>,
+) -> Result<(), String> {
+    let icon = Image::from_bytes(&bytes).map_err(|error| format!("Could not read the icon: {error}"))?;
+    window
+        .set_icon(icon)
+        .map_err(|error| format!("Could not set the window icon: {error}"))?;
+    #[cfg(windows)]
+    {
+        apply_window_icon(&window, &bytes, &handles)?;
+        persist_icon_and_shortcuts(&app, &bytes, true)?;
+    }
+    #[cfg(not(windows))]
+    let _ = (&app, &handles);
+    Ok(())
+}
+
+#[tauri::command]
+fn reset_app_icon(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    handles: tauri::State<'_, IconHandles>,
+) -> Result<(), String> {
+    let bytes = include_bytes!("../icons/128x128.png");
+    let icon = Image::from_bytes(bytes)
+        .map_err(|error| format!("Could not read the default icon: {error}"))?;
+    window
+        .set_icon(icon)
+        .map_err(|error| format!("Could not reset the window icon: {error}"))?;
+    #[cfg(windows)]
+    {
+        apply_window_icon(&window, bytes, &handles)?;
+        persist_icon_and_shortcuts(&app, bytes, false)?;
+    }
+    #[cfg(not(windows))]
+    let _ = (&app, &handles);
+    Ok(())
+}
+
+#[tauri::command]
+fn pick_launcher_target() -> Result<Option<String>, String> {
+    let picked = rfd::FileDialog::new()
+        .set_title("Choose a game or app")
+        .add_filter(
+            "Programs and shortcuts",
+            &["exe", "lnk", "bat", "cmd", "url", "appref-ms"],
+        )
+        .pick_file();
+    Ok(picked.map(|path| path.to_string_lossy().to_string()))
+}
+
+#[cfg(windows)]
+fn is_allowed_launcher_link(target: &str) -> bool {
+    let lower = target.to_ascii_lowercase();
+    [
+        "http://",
+        "https://",
+        "steam:",
+        "com.epicgames.launcher:",
+        "uplay:",
+        "origin:",
+        "goggalaxy:",
+        "battlenet:",
+        "minecraft:",
+        "roblox:",
+        "discord:",
+        "ms-windows-store:",
+    ]
+    .iter()
+    .any(|prefix| lower.starts_with(prefix))
+}
+
+#[tauri::command(rename_all = "camelCase")]
+fn launch_target(
+    target: String,
+    args: Option<String>,
+    working_dir: Option<String>,
+) -> Result<(), String> {
+    let target = target.trim().trim_matches('"').trim_matches('\'').to_string();
+    if target.is_empty() {
+        return Err("No shortcut, program, or link is set.".to_string());
+    }
+    #[cfg(windows)]
+    {
+        use windows::core::PCWSTR;
+        use windows::Win32::UI::Shell::ShellExecuteW;
+        use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+        let is_link = is_allowed_launcher_link(&target);
+        let mut params = String::new();
+        let mut directory = String::new();
+        if !is_link {
+            let path = Path::new(&target);
+            if !path.is_file() {
+                return Err("The shortcut or program no longer exists at this path.".to_string());
+            }
+            let ext = path
+                .extension()
+                .and_then(|value| value.to_str())
+                .map(|value| value.to_ascii_lowercase())
+                .unwrap_or_default();
+            if !["exe", "lnk", "bat", "cmd", "url", "appref-ms", "com"].contains(&ext.as_str()) {
+                return Err("Choose a shortcut (.lnk) or executable (.exe, .bat, .cmd, .url, or .appref-ms).".to_string());
+            }
+            params = args.unwrap_or_default();
+            if let Some(dir) = working_dir {
+                let dir = dir.trim().to_string();
+                if !dir.is_empty() {
+                    if !Path::new(&dir).is_dir() {
+                        return Err("The working folder does not exist.".to_string());
+                    }
+                    directory = dir;
+                }
+            }
+        }
+        let verb = wide("open");
+        let file = wide(&target);
+        let params_wide = wide(&params);
+        let dir_wide = wide(&directory);
+        let result = unsafe {
+            ShellExecuteW(
+                None,
+                PCWSTR(verb.as_ptr()),
+                PCWSTR(file.as_ptr()),
+                PCWSTR(params_wide.as_ptr()),
+                PCWSTR(dir_wide.as_ptr()),
+                SW_SHOWNORMAL,
+            )
+        };
+        if (result.0 as isize) <= 32 {
+            return Err("Windows could not start that shortcut or program.".to_string());
+        }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (args, working_dir);
+        Err("Launching local programs is supported on Windows.".to_string())
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* Updater                                                             */
+/* ------------------------------------------------------------------ */
+
+fn updater_config(app: &tauri::AppHandle) -> (String, String) {
+    let Some(value) = app.config().plugins.0.get("updater") else {
+        return (String::new(), String::new());
+    };
+    let pubkey = value
+        .get("pubkey")
+        .and_then(|item| item.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let endpoint = value
+        .get("endpoints")
+        .and_then(|item| item.as_array())
+        .and_then(|items| items.first())
+        .and_then(|item| item.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    (pubkey, endpoint)
+}
+
+fn updater_status_value(app: &tauri::AppHandle) -> UpdaterStatus {
+    let (pubkey, endpoint) = updater_config(app);
+    let current_version = app.package_info().version.to_string();
+    let mut reason = String::new();
+    if pubkey.is_empty() || pubkey.contains("REPLACE") {
+        reason = "The update signing public key is not configured.".to_string();
+    } else if endpoint.is_empty() || endpoint.contains("REPLACE") {
+        reason = "The update release endpoint is not configured.".to_string();
+    }
+    UpdaterStatus {
+        configured: reason.is_empty(),
+        current_version,
+        endpoint,
+        reason,
+    }
+}
+
+#[tauri::command]
+fn updater_status(app: tauri::AppHandle) -> UpdaterStatus {
+    updater_status_value(&app)
+}
+
+#[tauri::command]
+async fn updater_check(app: tauri::AppHandle) -> Result<UpdateInfo, String> {
+    let status = updater_status_value(&app);
+    if !status.configured {
+        return Ok(UpdateInfo {
+            configured: false,
+            available: false,
+            current_version: status.current_version,
+            version: String::new(),
+            notes: String::new(),
+            date: String::new(),
+            reason: status.reason,
+        });
+    }
+    let updater = app
+        .updater()
+        .map_err(|error| format!("The updater could not start: {error}"))?;
+    match updater.check().await {
+        Ok(Some(update)) => Ok(UpdateInfo {
+            configured: true,
+            available: true,
+            current_version: update.current_version.clone(),
+            version: update.version.clone(),
+            notes: update.body.clone().unwrap_or_default(),
+            date: update.date.map(|date| date.to_string()).unwrap_or_default(),
+            reason: String::new(),
+        }),
+        Ok(None) => Ok(UpdateInfo {
+            configured: true,
+            available: false,
+            current_version: status.current_version,
+            version: String::new(),
+            notes: String::new(),
+            date: String::new(),
+            reason: String::new(),
+        }),
+        Err(error) => Err(format!(
+            "Could not check for updates. The release feed may not be published yet. ({error})"
+        )),
+    }
+}
+
+fn data_dir_for(app: &tauri::AppHandle) -> Option<PathBuf> {
+    app.path()
+        .app_local_data_dir()
+        .ok()
+        .map(|path| path.join("data"))
+}
+
+fn stop_server(server: &ServerProcess) -> Result<Option<u16>, String> {
+    let running = server
+        .0
+        .lock()
+        .map_err(|_| "Could not lock the bundled server state.".to_string())?
+        .take();
+    let Some(RunningServer { port, mut child }) = running else {
+        return Ok(None);
+    };
+
+    // Closing stdin asks the server to exit through its parent watch. Wait for
+    // that first, then terminate and reap it so Windows releases file locks.
+    drop(child.stdin.take());
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => return Ok(Some(port)),
+            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(20)),
+            _ => break,
+        }
+    }
+    let _ = child.kill();
+    child
+        .wait()
+        .map(|_| Some(port))
+        .map_err(|error| format!("Could not stop the bundled server before installing the update: {error}"))
+}
+
+fn set_running_server(server: &ServerProcess, port: u16, child: Child) -> Result<(), String> {
+    let mut state = server
+        .0
+        .lock()
+        .map_err(|_| "Could not lock the bundled server state.".to_string())?;
+    *state = Some(RunningServer { port, child });
+    Ok(())
+}
+
+fn stop_server_before_install<I, R>(
+    server: &ServerProcess,
+    install: I,
+    restart: R,
+) -> Result<(), String>
+where
+    I: FnOnce() -> Result<(), String>,
+    R: FnOnce(u16) -> Result<Child, String>,
+{
+    let stopped_port = stop_server(server)?;
+    match install() {
+        Ok(()) => Ok(()),
+        Err(install_error) => {
+            let Some(port) = stopped_port else {
+                return Err(install_error);
+            };
+            match restart(port) {
+                Ok(child) => {
+                    set_running_server(server, port, child)?;
+                    Err(install_error)
+                }
+                Err(restart_error) => Err(format!(
+                    "{install_error} The local server could not be restarted: {restart_error}"
+                )),
+            }
+        }
+    }
+}
+
+#[tauri::command]
+async fn updater_install(
+    app: tauri::AppHandle,
+    progress: tauri::State<'_, UpdaterProgressState>,
+) -> Result<InstallResult, String> {
+    let status = updater_status_value(&app);
+    if !status.configured {
+        return Err(status.reason);
+    }
+    let updater = app
+        .updater()
+        .map_err(|error| format!("The updater could not start: {error}"))?;
+    let update = updater
+        .check()
+        .await
+        .map_err(|error| format!("Could not check for updates: {error}"))?
+        .ok_or_else(|| "No newer stable release is available.".to_string())?;
+    let version = update.version.clone();
+    if let Some(data_dir) = data_dir_for(&app) {
+        let _ = fs::write(
+            data_dir.join("update-pending.json"),
+            format!("{{\"version\":\"{}\"}}", version.replace('"', "")),
+        );
+    }
+    if let Ok(mut state) = progress.0.lock() {
+        *state = UpdaterProgress {
+            phase: "downloading".to_string(),
+            downloaded: 0,
+            total: None,
+            error: String::new(),
+        };
+    }
+    let progress_state = progress.inner();
+    let downloaded = update
+        .download(
+            |chunk, total| {
+                if let Ok(mut state) = progress_state.0.lock() {
+                    state.phase = "downloading".to_string();
+                    state.downloaded = state.downloaded.saturating_add(chunk as u64);
+                    state.total = total;
+                }
+            },
+            || {
+                if let Ok(mut state) = progress_state.0.lock() {
+                    state.phase = "installing".to_string();
+                }
+            },
+        )
+        .await;
+    // On Windows the plugin launches the installer and calls process::exit(0),
+    // which skips RunEvent::Exit. Stop the bundled server first so node.exe
+    // cannot keep runtime files locked while NSIS replaces them.
+    let restart_data_dir = data_dir_for(&app);
+    let restart_app = app.clone();
+    let result = match downloaded {
+        Ok(bytes) => stop_server_before_install(
+            app.state::<ServerProcess>().inner(),
+            || update.install(bytes).map_err(|error| error.to_string()),
+            |port| {
+                let dir = restart_data_dir
+                    .as_deref()
+                    .ok_or_else(|| "The app data folder could not be found.".to_string())?;
+                let (_, child) = start_server(&restart_app, dir, Some(port))?;
+                log_line(
+                    dir,
+                    &format!(
+                        "Restarted beast server on 127.0.0.1:{port} after the update installer failed to start."
+                    ),
+                );
+                Ok(child)
+            },
+        ),
+        Err(error) => Err(error.to_string()),
+    };
+    match result {
+        Ok(()) => {
+            if let Ok(mut state) = progress.0.lock() {
+                state.phase = "done".to_string();
+            }
+            Ok(InstallResult {
+                installed: true,
+                version,
+            })
+        }
+        Err(error) => {
+            if let Some(data_dir) = data_dir_for(&app) {
+                let _ = fs::remove_file(data_dir.join("update-pending.json"));
+            }
+            if let Ok(mut state) = progress.0.lock() {
+                state.phase = "error".to_string();
+                state.error = error.clone();
+            }
+            Err(format!("The update could not be installed: {error}"))
+        }
+    }
+}
+
+#[tauri::command]
+fn updater_progress(progress: tauri::State<'_, UpdaterProgressState>) -> UpdaterProgress {
+    progress
+        .0
+        .lock()
+        .map(|state| state.clone())
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+fn updater_take_completion(app: tauri::AppHandle) -> Option<String> {
+    let data_dir = data_dir_for(&app)?;
+    let path = data_dir.join("update-complete.json");
+    let raw = fs::read_to_string(&path).ok()?;
+    let _ = fs::remove_file(&path);
+    let value: serde_json::Value = serde_json::from_str(&raw).ok()?;
+    value
+        .get("version")
+        .and_then(|item| item.as_str())
+        .map(|item| item.to_string())
+}
+
+#[tauri::command]
+fn updater_restart(app: tauri::AppHandle) {
+    app.restart();
+}
+
+fn record_update_completion(data_dir: &Path, current_version: &str) {
+    let pending = data_dir.join("update-pending.json");
+    let Ok(raw) = fs::read_to_string(&pending) else {
+        return;
+    };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        let _ = fs::remove_file(&pending);
+        return;
+    };
+    let version = value
+        .get("version")
+        .and_then(|item| item.as_str())
+        .unwrap_or("")
+        .to_string();
+    let _ = fs::remove_file(&pending);
+    if !version.is_empty() && version == current_version {
+        let _ = fs::write(
+            data_dir.join("update-complete.json"),
+            format!("{{\"version\":\"{}\"}}", version.replace('"', "")),
+        );
+    }
+}
+
+fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    let config_dir = app
+        .path()
+        .app_local_data_dir()
+        .or_else(|_| app.path().app_data_dir())?;
+    let data_dir = config_dir.join("data");
+    fs::create_dir_all(&data_dir)?;
+    record_update_completion(&data_dir, &app.package_info().version.to_string());
+
+    let instance_guard = match TcpListener::bind(("127.0.0.1", 47823)) {
+        Ok(listener) => listener,
+        Err(_) => {
+            log_line(&data_dir, "Another beast desktop window is already running.");
+            std::process::exit(0);
+        }
+    };
+    app.manage(InstanceGuard {
+        _listener: instance_guard,
+    });
+
+    match start_server(app.handle(), &data_dir, None) {
+        Ok((port, child)) => {
+            log_line(&data_dir, &format!("Started beast server on 127.0.0.1:{port}"));
+            *app.state::<ServerProcess>().0.lock().unwrap() = Some(RunningServer { port, child });
+            let url: tauri::Url = format!("http://127.0.0.1:{port}/").parse()?;
+            let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/128x128.png"))?;
+            let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
+                .title("beast")
+                .icon(icon)?
+                .inner_size(1280.0, 840.0)
+                .min_inner_size(960.0, 640.0)
+                .resizable(true)
+                .theme(Some(tauri::Theme::Dark))
+                .background_color(tauri::window::Color(0, 5, 5, 255))
+                .build()?;
+            #[cfg(windows)]
+            apply_dwm_title_bar(&window);
+            let handles = app.state::<IconHandles>();
+            let saved_icon = fs::read(data_dir.join("app-icon.png")).ok();
+            let icon_bytes: &[u8] = saved_icon
+                .as_deref()
+                .unwrap_or(include_bytes!("../icons/128x128.png"));
+            #[cfg(windows)]
+            {
+                if let Err(error) = apply_window_icon(&window, icon_bytes, &handles) {
+                    log_line(&data_dir, &format!("Could not apply the window icon: {error}"));
+                }
+                if saved_icon.is_some() {
+                    let _ = persist_icon_and_shortcuts(app.handle(), icon_bytes, true);
+                }
+            }
+            #[cfg(not(windows))]
+            let _ = (&window, &handles, icon_bytes);
+            if let Err(error) = setup_tray(app, &data_dir) {
+                log_line(&data_dir, &format!("Could not create the tray icon: {error}"));
+            }
+            start_reminder_scheduler(app.handle().clone());
+            Ok(())
+        }
+        Err(message) => {
+            log_line(&data_dir, &format!("Launch failed: {message}"));
+            Err(message.into())
+        }
+    }
+}
+
+fn main() {
+    let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(ServerProcess(Mutex::new(None)))
+        .manage(IconHandles(Mutex::new(Vec::new())))
+        .manage(UpdaterProgressState(Mutex::new(UpdaterProgress::default())))
+        .manage(LifecycleState {
+            stop: Arc::new(AtomicBool::new(false)),
+        })
+        .manage(ScanState {
+            cancel: Arc::new(AtomicBool::new(false)),
+            running: Arc::new(AtomicBool::new(false)),
+        });
+    #[cfg(windows)]
+    let builder = builder.manage(ToastHandles(Mutex::new(Vec::new())));
+    let app = builder
+        .invoke_handler(tauri::generate_handler![
+            set_app_icon,
+            reset_app_icon,
+            pick_launcher_target,
+            launch_target,
+            updater_status,
+            updater_check,
+            updater_install,
+            updater_progress,
+            updater_take_completion,
+            updater_restart,
+            scan_installed_games,
+            cancel_game_scan
+        ])
+        .on_window_event(|window, event| {
+            if window.label() != "main" {
+                return;
+            }
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                let hide_to_tray = data_dir_for(window.app_handle())
+                    .map(|data_dir| close_to_tray_enabled(&data_dir))
+                    .unwrap_or(true);
+                if hide_to_tray {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
+        .setup(setup)
+        .build(tauri::generate_context!())
+        .expect("error while building beast");
+
+    app.run(|app_handle, event| {
+        if let RunEvent::Exit = event {
+            app_handle
+                .state::<LifecycleState>()
+                .stop
+                .store(true, Ordering::SeqCst);
+            let state = app_handle.state::<ServerProcess>();
+            let _ = stop_server(state.inner());
+        };
+    });
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+    const STILL_ACTIVE: u32 = 259;
+
+    fn process_is_running(pid: u32) -> bool {
+        use std::ffi::c_void;
+
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut c_void;
+            fn GetExitCodeProcess(handle: *mut c_void, code: *mut u32) -> i32;
+            fn CloseHandle(handle: *mut c_void) -> i32;
+        }
+
+        unsafe {
+            let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if handle.is_null() {
+                return false;
+            }
+            let mut code = 0u32;
+            let ok = GetExitCodeProcess(handle, &mut code) != 0;
+            CloseHandle(handle);
+            ok && code == STILL_ACTIVE
+        }
+    }
+
+    fn reserve_port() -> u16 {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).expect("reserve test port");
+        let port = listener.local_addr().expect("read test port").port();
+        drop(listener);
+        port
+    }
+
+    fn test_data_dir(label: &str) -> PathBuf {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let data_dir = std::env::temp_dir().join(format!(
+            "beast-updater-{label}-test-{}-{stamp}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&data_dir).expect("create test data folder");
+        data_dir
+    }
+
+    fn spawn_bundled_server(port: u16, data_dir: &Path) -> Child {
+        use std::os::windows::process::CommandExt;
+
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let node = root.join("runtime").join("node.exe");
+        let server_js = root.join("runtime").join("beast").join("server.js");
+        assert!(node.is_file(), "missing bundled runtime: {}", node.display());
+        assert!(server_js.is_file(), "missing bundled server: {}", server_js.display());
+
+        let mut child = Command::new(&node)
+            .arg(&server_js)
+            .current_dir(server_js.parent().expect("server folder"))
+            .env("HOST", "127.0.0.1")
+            .env("PORT", port.to_string())
+            .env("BEAST_DATA_DIR", data_dir)
+            .env("BEAST_VERSION", "test")
+            .env("BEAST_PARENT_WATCH", "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .expect("start bundled server");
+        assert!(
+            wait_for_server(port, &mut child),
+            "bundled server did not become ready"
+        );
+        child
+    }
+
+    fn get_info(port: u16) -> String {
+        use std::io::{Read, Write};
+
+        let addr = SocketAddr::from(([127, 0, 0, 1], port));
+        let mut stream =
+            TcpStream::connect_timeout(&addr, Duration::from_secs(1)).expect("connect to server");
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .expect("set read timeout");
+        stream
+            .write_all(b"GET /api/info HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+            .expect("send request");
+        let mut response = String::new();
+        stream.read_to_string(&mut response).expect("read response");
+        response
+    }
+
+    #[test]
+    fn bundled_server_exits_before_install_runs() {
+        let port = reserve_port();
+        let data_dir = test_data_dir("stop");
+        let child = spawn_bundled_server(port, &data_dir);
+        let pid = child.id();
+        assert!(process_is_running(pid), "test server should be running before install");
+
+        let server = ServerProcess(Mutex::new(Some(RunningServer { port, child })));
+        let mut install_ran = false;
+        let mut install_saw_running = None;
+        let mut install_saw_port_open = None;
+        let result = stop_server_before_install(
+            &server,
+            || {
+                install_ran = true;
+                install_saw_running = Some(process_is_running(pid));
+                let addr = SocketAddr::from(([127, 0, 0, 1], port));
+                install_saw_port_open =
+                    Some(TcpStream::connect_timeout(&addr, Duration::from_millis(100)).is_ok());
+                Ok(())
+            },
+            |_| Err("restart must not run when install succeeds".to_string()),
+        );
+
+        assert!(result.is_ok(), "stop before install failed: {result:?}");
+        assert!(install_ran, "install step did not run");
+        assert_eq!(
+            install_saw_running,
+            Some(false),
+            "node.exe was still running when install started"
+        );
+        assert_eq!(
+            install_saw_port_open,
+            Some(false),
+            "server port was still open when install started"
+        );
+        assert!(server.0.lock().expect("server state").is_none());
+        assert!(!process_is_running(pid), "node.exe stayed alive after stop");
+        let _ = fs::remove_dir_all(&data_dir);
+    }
+
+    #[test]
+    fn failed_install_restarts_server_on_same_port() {
+        let port = reserve_port();
+        let data_dir = test_data_dir("restart");
+        let child = spawn_bundled_server(port, &data_dir);
+        let old_pid = child.id();
+        assert!(process_is_running(old_pid), "test server should be running before install");
+
+        let server = ServerProcess(Mutex::new(Some(RunningServer { port, child })));
+        let mut install_ran = false;
+        let mut restart_port = None;
+        let result = stop_server_before_install(
+            &server,
+            || {
+                install_ran = true;
+                assert!(
+                    !process_is_running(old_pid),
+                    "server should be stopped before install runs"
+                );
+                Err("The update installer could not start.".to_string())
+            },
+            |stopped_port| {
+                restart_port = Some(stopped_port);
+                Ok(spawn_bundled_server(stopped_port, &data_dir))
+            },
+        );
+
+        assert!(install_ran, "install step did not run");
+        assert_eq!(restart_port, Some(port), "restart should use the stopped port");
+        let error = result.expect_err("failed install should return an error");
+        assert!(error.contains("installer could not start"), "{error}");
+        assert!(!error.contains("could not be restarted"), "{error}");
+
+        let restarted_pid = {
+            let state = server.0.lock().expect("server state");
+            let running = state.as_ref().expect("restarted server should be stored");
+            assert_eq!(running.port, port);
+            running.child.id()
+        };
+        assert_ne!(restarted_pid, old_pid, "restart should start a new process");
+        assert!(process_is_running(restarted_pid), "restarted server should be alive");
+        assert!(!process_is_running(old_pid), "old server should stay stopped");
+        let response = get_info(port);
+        assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+        assert!(response.contains("\"ok\":true"), "{response}");
+        assert!(response.contains("\"version\":\"test\""), "{response}");
+
+        assert_eq!(
+            stop_server(&server).expect("stop restarted server"),
+            Some(port)
+        );
+        let _ = fs::remove_dir_all(&data_dir);
+    }
+
+    #[test]
+    fn decodes_chunked_http_bodies() {
+        let body = decode_chunked_body("b\r\n{\"ok\":true,\r\n6\r\n\"a\":1}\r\n0\r\n\r\n")
+            .expect("decode chunked");
+        assert_eq!(body, "{\"ok\":true,\"a\":1}");
+        assert!(decode_chunked_body("zz\r\n").is_err());
+    }
+
+    #[test]
+    fn close_to_tray_defaults_on_and_respects_false() {
+        assert!(close_to_tray_from_json("{}"));
+        assert!(close_to_tray_from_json("not json"));
+        assert!(close_to_tray_from_json(r#"{"settings":{"closeToTray":true}}"#));
+        assert!(!close_to_tray_from_json(r#"{"settings":{"closeToTray":false}}"#));
+        assert!(close_to_tray_from_json(r#"{"settings":{"closeToTray":"no"}}"#));
+    }
+
+    #[test]
+    fn parses_reminder_timestamps() {
+        assert_eq!(parse_iso_ms("1970-01-01T00:00:00.000Z"), Some(0));
+        assert_eq!(parse_iso_ms("2026-12-16T10:30:00Z"), Some(1_797_417_000_000));
+        assert_eq!(parse_iso_ms("2026-12-16T11:30:00.250+01:00"), Some(1_797_417_000_250));
+        assert_eq!(parse_iso_ms("not a date"), None);
+        assert_eq!(parse_iso_ms(""), None);
+    }
+
+    #[test]
+    fn toast_xml_has_actions_and_escapes_title() {
+        let xml = reminder_toast_xml("rem_123", "Call <Sam> & Co", "reminder");
+        assert!(xml.contains("Call &lt;Sam&gt; &amp; Co"));
+        assert!(xml.contains("arguments=\"snooze:rem_123\""));
+        assert!(xml.contains("arguments=\"done:rem_123\""));
+        assert!(xml.contains("arguments=\"open:rem_123\""));
+        assert!(xml.contains("Snooze 10 min"));
+        let timer = reminder_toast_xml("rem_9", "Tea", "timer");
+        assert!(timer.contains("Timer finished"));
+    }
+}

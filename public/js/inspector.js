@@ -1,0 +1,614 @@
+/* Item details: split visual + dark editor panel. Edits stay local until "Save changes". */
+
+import {
+  state,
+  api,
+  openBaseModal,
+  closeBaseModal,
+  openConfirm,
+  collectionById,
+  collectionName,
+  showToast,
+} from './core.js';
+import {
+  esc,
+  icon,
+  normalizeUserUrl,
+  safeUrl,
+  prettyUrl,
+  typeLabel,
+  statusLabel,
+  pad2,
+  formatDate,
+  dateTimeLocalValue,
+  isoFromLocal,
+  debounce,
+  readableInk,
+} from './utils.js';
+import { inspectorVisualMarkup } from './covers.js';
+import { suggestFor, hasSuggestions } from './suggest.js';
+import { openDiscovery } from './discovery.js';
+import { createTagEditor } from './tageditor.js';
+import {
+  refreshAfterWrite,
+  selectOptions,
+  inboxItems,
+  filteredLibraryItems,
+  byDateDesc,
+} from './views.js';
+
+const TYPE_OPTIONS = [
+  ['link', 'Link'],
+  ['thought', 'Thought'],
+  ['image', 'Image'],
+];
+
+const STATUS_OPTIONS = [
+  ['inbox', 'Inbox — needs a look'],
+  ['reviewed', 'Reviewed'],
+];
+
+function collectionOptions(current) {
+  return selectOptions(
+    [['', 'Unsorted'], ...state.library.collections.map((collection) => [collection.id, collection.name])],
+    current
+  );
+}
+
+function statusPillInner(status) {
+  return `${status === 'inbox' ? '<i aria-hidden="true"></i>' : icon('check', 12)}<span>${statusLabel(status)}</span>`;
+}
+
+function detailIndexFor(item) {
+  let list = [...state.library.items].sort(byDateDesc);
+  if (state.route === 'inbox') list = inboxItems();
+  else if (state.route === 'library') list = filteredLibraryItems();
+  let index = list.findIndex((entry) => entry.id === item.id);
+  if (index < 0) index = [...state.library.items].sort(byDateDesc).findIndex((entry) => entry.id === item.id);
+  return index >= 0 ? index + 1 : 1;
+}
+
+function autosizeTitle(element) {
+  if (!element) return;
+  element.style.height = 'auto';
+  element.style.height = `${Math.min(element.scrollHeight, 230)}px`;
+}
+
+/* ------------------------------------------------------------------ */
+/* Draft + live updates                                                */
+/* ------------------------------------------------------------------ */
+
+function readDetailDraft(modal) {
+  const layer = modal.layer;
+  const draft = modal.detail.draft;
+  const read = (selector) => {
+    const element = layer.querySelector(selector);
+    return element ? element.value : null;
+  };
+  let value;
+  if ((value = read('#detail-title')) !== null) draft.title = value;
+  if ((value = read('#detail-note')) !== null) draft.note = value;
+  if ((value = read('#detail-source')) !== null) draft.source = value;
+  if ((value = read('#detail-url')) !== null) draft.url = value;
+  if ((value = read('#detail-type')) !== null) draft.type = value;
+  if ((value = read('#detail-status')) !== null) draft.reviewStatus = value;
+  if ((value = read('#detail-collection')) !== null) draft.collectionId = value;
+  if ((value = read('#detail-date')) !== null) draft.dateLocal = value;
+  if ((value = read('#detail-bg-color')) !== null) draft.backgroundColor = value;
+}
+
+function updateDetailChrome(modal) {
+  readDetailDraft(modal);
+  const layer = modal.layer;
+  const draft = modal.detail.draft;
+
+  autosizeTitle(layer.querySelector('#detail-title'));
+
+  const title = draft.title.trim() || 'Untitled';
+  const visualTitle = layer.querySelector('#visual-title');
+  if (visualTitle) visualTitle.textContent = title;
+  const visualType = layer.querySelector('#visual-type-label');
+  if (visualType) visualType.textContent = typeLabel(draft.type);
+
+  const url = safeUrl(draft.url);
+  const link = layer.querySelector('#detail-url-link');
+  if (link) {
+    if (url) {
+      link.href = url;
+      link.textContent = prettyUrl(url);
+      link.hidden = false;
+    } else {
+      link.hidden = true;
+      link.removeAttribute('href');
+      link.textContent = '';
+    }
+  }
+  const separator = layer.querySelector('.meta-sep');
+  if (separator) separator.hidden = !url;
+  const visualLink = layer.querySelector('#visual-open-link');
+  if (visualLink) {
+    if (url) {
+      visualLink.href = url;
+      visualLink.hidden = false;
+    } else {
+      visualLink.hidden = true;
+      visualLink.removeAttribute('href');
+    }
+  }
+
+  const dateLabel = layer.querySelector('#detail-date-label');
+  if (dateLabel) {
+    const iso = isoFromLocal(draft.dateLocal);
+    dateLabel.textContent = iso ? formatDate(iso) : 'Unknown date';
+  }
+
+  const pill = layer.querySelector('#visual-status');
+  if (pill) {
+    pill.className = `status-pill status-${draft.reviewStatus}`;
+    pill.innerHTML = statusPillInner(draft.reviewStatus);
+  }
+
+  const typeEl = layer.querySelector('#inspector-type-label');
+  if (typeEl) typeEl.textContent = typeLabel(draft.type);
+  const collectionEl = layer.querySelector('#inspector-collection-label');
+  if (collectionEl) collectionEl.textContent = collectionName(draft.collectionId);
+}
+
+function refreshDetailSuggestions(modal) {
+  if (state.modal !== modal) return;
+  readDetailDraft(modal);
+  const draft = modal.detail.draft;
+  const box = modal.layer.querySelector('#detail-suggestions');
+  if (!box) return;
+  if (draft.hideSuggestions) {
+    box.innerHTML = '';
+    return;
+  }
+
+  const result = suggestFor(
+    { type: draft.type, title: draft.title, note: draft.note, source: draft.source, url: draft.url },
+    {
+      collections: state.library.collections,
+      excludeTags: draft.tags,
+      currentCollectionId: draft.collectionId || null,
+    }
+  );
+  if (!hasSuggestions(result)) {
+    box.innerHTML = '';
+    return;
+  }
+
+  const collection = result.collectionId ? collectionById(result.collectionId) : null;
+  box.innerHTML = `<div class="suggest-box">
+    <div class="suggest-head">
+      <span class="suggest-title">${icon('sparkle', 14)} Suggested — review before adding</span>
+      <button type="button" class="suggest-dismiss" data-suggest-dismiss>Not now</button>
+    </div>
+    <div class="suggest-chips">
+      ${collection ? `<button type="button" class="suggest-chip suggest-chip--collection" data-suggest-collection="${esc(collection.id)}">${icon('collections', 13)} ${esc(collection.name)}</button>` : ''}
+      ${result.tags.map((tag) => `<button type="button" class="suggest-chip" data-suggest-tag="${esc(tag)}">+ ${esc(tag)}</button>`).join('')}
+      <button type="button" class="suggest-all" data-suggest-all>Add all</button>
+    </div>
+  </div>`;
+}
+
+function showDetailError(modal, message, focusSelector = '') {
+  const errorElement = modal.layer.querySelector('#detail-error');
+  if (!errorElement) return;
+  if (!message) {
+    errorElement.hidden = true;
+    errorElement.textContent = '';
+    return;
+  }
+  errorElement.textContent = message;
+  errorElement.hidden = false;
+  if (focusSelector) modal.layer.querySelector(focusSelector)?.focus();
+}
+
+/* ------------------------------------------------------------------ */
+/* Save + delete                                                       */
+/* ------------------------------------------------------------------ */
+
+async function saveDetails(modal) {
+  if (modal.busy) return;
+  const layer = modal.layer;
+  readDetailDraft(modal);
+  const draft = modal.detail.draft;
+  showDetailError(modal, '');
+
+  const rawUrl = String(draft.url || '').trim();
+  const url = rawUrl ? normalizeUserUrl(rawUrl) : '';
+  if (rawUrl && !url) {
+    showDetailError(modal, 'That URL does not look right. Use http:// or https://.', '#detail-url');
+    return;
+  }
+  if (draft.type === 'link' && !url) {
+    showDetailError(modal, 'A link needs a URL. Add one or change the type.', '#detail-url');
+    return;
+  }
+  if (draft.type === 'thought' && !draft.note.trim() && !draft.title.trim()) {
+    showDetailError(modal, 'Add some text or a title to save this thought.', '#detail-note');
+    return;
+  }
+
+  let dateSaved = modal.detail.item.dateSaved;
+  if (draft.dateLocal) {
+    const iso = isoFromLocal(draft.dateLocal);
+    if (!iso) {
+      showDetailError(modal, 'That date does not look right.', '#detail-date');
+      return;
+    }
+    dateSaved = iso;
+  }
+
+  modal.busy = true;
+  const saveButton = layer.querySelector('#detail-save');
+  const originalLabel = saveButton.textContent;
+  saveButton.disabled = true;
+  saveButton.textContent = 'Saving…';
+
+  try {
+    const payload = {
+      title: draft.title,
+      note: draft.note,
+      url,
+      source: draft.source,
+      type: draft.type,
+      reviewStatus: draft.reviewStatus,
+      collectionId: draft.collectionId || null,
+      tags: draft.tags,
+      dateSaved,
+      pinned: Boolean(draft.pinned),
+      hideSuggestions: Boolean(draft.hideSuggestions),
+      backgroundColor: draft.backgroundColor || null,
+    };
+    await api(`/api/items/${encodeURIComponent(draft.id)}`, { method: 'PATCH', body: payload });
+
+    const wasInbox = modal.detail.item.reviewStatus === 'inbox';
+    const nowReviewed = draft.reviewStatus === 'reviewed';
+    closeBaseModal({ restoreFocus: false });
+    const refreshed = await refreshAfterWrite();
+    if (!refreshed) return;
+
+    if (wasInbox && nowReviewed && state.route === 'inbox') {
+      const next = inboxItems()[0];
+      if (next) {
+        showToast('Marked as reviewed. Next one is waiting.', {
+          actionLabel: 'Open next',
+          onAction: () => openInspector(next.id, null),
+        });
+      } else {
+        showToast('Marked as reviewed. Inbox zero.');
+      }
+    } else {
+      showToast('Changes saved.');
+    }
+  } catch (error) {
+    modal.busy = false;
+    saveButton.disabled = false;
+    saveButton.textContent = originalLabel;
+    showDetailError(modal, error?.message || 'Could not save changes. Try again.');
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Open inspector                                                      */
+/* ------------------------------------------------------------------ */
+
+export function openInspector(itemId, trigger = null) {
+  const item = state.library.items.find((entry) => entry.id === itemId);
+  if (!item) {
+    showToast('That item is no longer here.');
+    return;
+  }
+
+  const index = detailIndexFor(item);
+  const draft = {
+    id: item.id,
+    title: item.title || '',
+    note: item.note || '',
+    url: item.url || '',
+    source: item.source || '',
+    type: item.type || 'link',
+    reviewStatus: item.reviewStatus === 'reviewed' ? 'reviewed' : 'inbox',
+    collectionId: item.collectionId && collectionById(item.collectionId) ? item.collectionId : '',
+    dateLocal: dateTimeLocalValue(item.dateSaved),
+    tags: Array.isArray(item.tags) ? [...item.tags] : [],
+    pinned: item.pinned === true,
+    hideSuggestions: Boolean(item.hideSuggestions),
+    backgroundColor: item.backgroundColor || '',
+  };
+  const url = safeUrl(item.url);
+
+  const html = `<section class="modal inspector" role="dialog" aria-modal="true" aria-labelledby="detail-title">
+    <button type="button" class="icon-btn inspector-close" data-close-modal aria-label="Close item details">${icon('close', 18)}</button>
+    <div class="inspector-visual" data-tone="${item.type === 'thought' ? 'light' : 'dark'}">
+      ${inspectorVisualMarkup(item, { background: draft.backgroundColor })}
+      <div class="visual-headline">
+        <p class="visual-kicker">No. ${pad2(index)} <span aria-hidden="true">/</span> <span id="visual-type-label">${esc(typeLabel(draft.type))}</span></p>
+        <p class="visual-title" id="visual-title">${esc(draft.title.trim() || 'Untitled')}</p>
+      </div>
+      <div class="visual-bar">
+        <span class="status-pill status-${draft.reviewStatus}" id="visual-status">${statusPillInner(draft.reviewStatus)}</span>
+        <a class="visual-link" id="visual-open-link" ${url ? `href="${esc(url)}" target="_blank" rel="noopener noreferrer"` : 'hidden'}>Open original ${icon('arrowUpRight', 14)}</a>
+      </div>
+    </div>
+
+    <div class="inspector-panel">
+      <header class="inspector-head">
+        <p class="eyebrow"><span id="inspector-type-label">${esc(typeLabel(draft.type))}</span> <span class="eyebrow-slash">/</span> <span id="inspector-collection-label">${esc(collectionName(draft.collectionId))}</span></p>
+        <span class="save-state">${item.starter ? 'Starter item · editable' : 'Saved on this device'}</span>
+      </header>
+
+      <form id="detail-form" novalidate>
+        <div class="title-field">
+          <label class="sr-only" for="detail-title">Title</label>
+          <textarea id="detail-title" rows="1" maxlength="180" placeholder="Untitled">${esc(draft.title)}</textarea>
+        </div>
+
+        <div class="inspector-link-row">
+          <span class="meta-date">Saved <span id="detail-date-label">${esc(formatDate(item.dateSaved))}</span></span>
+          <span class="meta-sep" aria-hidden="true" ${url ? '' : 'hidden'}>·</span>
+          <a class="text-link" id="detail-url-link" ${url ? `href="${esc(url)}" target="_blank" rel="noopener noreferrer"` : 'hidden'}>${esc(url ? prettyUrl(url) : '')}</a>
+        </div>
+
+        <div class="detail-section">
+          <label class="field-label" for="detail-note">Note</label>
+          <textarea id="detail-note" class="detail-note" rows="4" placeholder="Add a thought, quote, or reason you saved this.">${esc(draft.note)}</textarea>
+        </div>
+
+        <div class="detail-grid">
+          <label class="field">
+            <span class="field-label">Type</span>
+            <select id="detail-type">${selectOptions(TYPE_OPTIONS, draft.type)}</select>
+          </label>
+          <label class="field">
+            <span class="field-label">Review status</span>
+            <select id="detail-status">${selectOptions(STATUS_OPTIONS, draft.reviewStatus)}</select>
+          </label>
+          <label class="field">
+            <span class="field-label">Collection</span>
+            <select id="detail-collection">${collectionOptions(draft.collectionId)}</select>
+          </label>
+          <label class="field">
+            <span class="field-label">Date saved</span>
+            <input id="detail-date" type="datetime-local" value="${esc(draft.dateLocal)}" />
+          </label>
+          <label class="field">
+            <span class="field-label">Source</span>
+            <input id="detail-source" type="text" maxlength="120" placeholder="Where it came from" value="${esc(draft.source)}" />
+          </label>
+          <label class="field">
+            <span class="field-label">Source URL</span>
+            <input id="detail-url" type="text" inputmode="url" maxlength="2048" placeholder="https://…" value="${esc(draft.url)}" />
+          </label>
+        </div>
+
+        <div class="detail-section" id="detail-bg-section">
+          <div class="label-row">
+            <span class="field-label">Card background</span>
+            <span class="field-hint">Used only when the item has no photo</span>
+          </div>
+          <div class="color-custom">
+            <label class="color-picker" for="detail-bg-color">
+              <input id="detail-bg-color" type="color" value="${esc(draft.backgroundColor || '#1c1c1c')}" aria-label="Choose card background colour" />
+              <span>Background</span>
+            </label>
+            <label class="color-hex" for="detail-bg-hex">
+              <span class="sr-only">Background hex value</span>
+              <input id="detail-bg-hex" type="text" value="${esc(draft.backgroundColor || '')}" maxlength="7" autocomplete="off" spellcheck="false" placeholder="Theme default" />
+            </label>
+            <button type="button" class="link-btn link-btn--muted" id="detail-bg-reset">Use theme default</button>
+          </div>
+        </div>
+
+        <div class="detail-section">
+          <div class="label-row">
+            <span class="field-label">Tags</span>
+            <span class="field-hint">Enter or comma to add</span>
+          </div>
+          <div id="detail-tags"></div>
+        </div>
+
+        <div id="detail-suggestions" class="detail-suggestions"></div>
+        <p class="form-error" id="detail-error" role="alert" hidden></p>
+
+        <footer class="inspector-foot" aria-label="Item actions">
+          <div class="foot-left">
+            <button type="button" class="btn-text-danger" id="detail-delete">Delete item</button>
+            <button type="button" class="btn btn-quiet btn-small detail-pin${draft.pinned ? ' is-pinned' : ''}" id="detail-pin" aria-pressed="${draft.pinned}">${icon('pin', 14)}<span>${draft.pinned ? 'Pinned' : 'Pin to top'}</span></button>
+            <button type="button" class="btn btn-quiet btn-small detail-discover" id="detail-discover">${icon('sparkle', 14)} Discover related</button>
+          </div>
+          <div class="foot-actions">
+            <button type="button" class="btn btn-quiet btn-small" id="detail-home">${icon('arrowLeft', 14)} Home</button>
+            <button type="button" class="btn btn-outline" data-close-modal>Close</button>
+            <button type="submit" class="btn btn-accent" id="detail-save">Save changes</button>
+          </div>
+        </footer>
+      </form>
+    </div>
+  </section>`;
+
+  openBaseModal({
+    kind: 'item',
+    html,
+    trigger,
+    onReady: (layer, signal, active) => {
+      const detail = {
+        item,
+        draft,
+        originalStatus: item.reviewStatus,
+        tagEditor: null,
+        refreshSoon: null,
+      };
+      active.detail = detail;
+      detail.refreshSoon = debounce(() => {
+        if (state.modal === active) refreshDetailSuggestions(active);
+      }, 170);
+
+      autosizeTitle(layer.querySelector('#detail-title'));
+
+      const tagsMount = layer.querySelector('#detail-tags');
+      detail.tagEditor = createTagEditor({
+        tags: draft.tags,
+        inputId: 'detail-tag-input',
+        placeholder: 'Add a tag…',
+        onChange: (tags) => {
+          draft.tags = tags;
+          refreshDetailSuggestions(active);
+        },
+      });
+      tagsMount?.appendChild(detail.tagEditor.element);
+
+      const onFieldInput = () => {
+        updateDetailChrome(active);
+        detail.refreshSoon();
+      };
+      ['#detail-title', '#detail-note', '#detail-source', '#detail-url', '#detail-date'].forEach((selector) => {
+        layer.querySelector(selector)?.addEventListener('input', onFieldInput, { signal });
+      });
+      ['#detail-type', '#detail-status', '#detail-collection'].forEach((selector) => {
+        layer.querySelector(selector)?.addEventListener('change', onFieldInput, { signal });
+      });
+
+      const bgColor = layer.querySelector('#detail-bg-color');
+      const bgHex = layer.querySelector('#detail-bg-hex');
+      const applyBackground = (value) => {
+        draft.backgroundColor = value;
+        if (bgColor) bgColor.value = value || '#1c1c1c';
+        if (bgHex) bgHex.value = value || '';
+        const visual = layer.querySelector('.inspector-visual .cover, .inspector-visual .visual-thought');
+        if (visual) {
+          visual.classList.toggle('has-custom-bg', Boolean(value));
+          if (value) {
+            visual.style.setProperty('--cover-bg', value);
+            visual.style.setProperty('--cover-ink', readableInk(value));
+          } else {
+            visual.style.removeProperty('--cover-bg');
+            visual.style.removeProperty('--cover-ink');
+          }
+        }
+      };
+      bgColor?.addEventListener('input', () => applyBackground(bgColor.value), { signal });
+      bgHex?.addEventListener('input', () => {
+        let value = bgHex.value.trim().toLowerCase();
+        if (value && !value.startsWith('#')) value = `#${value}`;
+        if (/^#[0-9a-f]{6}$/.test(value)) applyBackground(value);
+      });
+      layer.querySelector('#detail-bg-reset')?.addEventListener('click', () => applyBackground(''), { signal });
+
+      layer.querySelector('#detail-suggestions')?.addEventListener(
+        'click',
+        (event) => {
+          const button = event.target.closest('button');
+          if (!button) return;
+          readDetailDraft(active);
+          const current = active.detail.draft;
+          if (button.hasAttribute('data-suggest-dismiss')) {
+            current.hideSuggestions = true;
+            refreshDetailSuggestions(active);
+            return;
+          }
+
+          const addTag = (tag) => {
+            if (!tag || current.tags.includes(tag) || current.tags.length >= 20) return;
+            current.tags.push(tag);
+          };
+          const options = {
+            collections: state.library.collections,
+            excludeTags: current.tags,
+            currentCollectionId: current.collectionId || null,
+          };
+          const result = suggestFor(
+            { type: current.type, title: current.title, note: current.note, source: current.source, url: current.url },
+            options
+          );
+
+          if (button.hasAttribute('data-suggest-all')) {
+            (result.tags || []).forEach(addTag);
+            if (result.collectionId && !current.collectionId) {
+              current.collectionId = result.collectionId;
+              const select = active.layer.querySelector('#detail-collection');
+              if (select) select.value = current.collectionId;
+            }
+          } else if (button.dataset.suggestTag) {
+            addTag(button.dataset.suggestTag);
+          } else if (button.dataset.suggestCollection) {
+            current.collectionId = button.dataset.suggestCollection;
+            const select = active.layer.querySelector('#detail-collection');
+            if (select) select.value = current.collectionId;
+          }
+
+          active.detail.tagEditor?.setTags(current.tags);
+          updateDetailChrome(active);
+          refreshDetailSuggestions(active);
+        },
+        { signal }
+      );
+
+      layer.querySelector('#detail-pin')?.addEventListener(
+        'click',
+        () => {
+          draft.pinned = !draft.pinned;
+          const pinButton = layer.querySelector('#detail-pin');
+          pinButton.classList.toggle('is-pinned', draft.pinned);
+          pinButton.setAttribute('aria-pressed', String(draft.pinned));
+          const label = pinButton.querySelector('span');
+          if (label) label.textContent = draft.pinned ? 'Pinned' : 'Pin to top';
+        },
+        { signal }
+      );
+
+      layer.querySelector('#detail-discover')?.addEventListener(
+        'click',
+        () => {
+          openDiscovery(item.id, layer.querySelector('#detail-discover'));
+        },
+        { signal }
+      );
+
+      layer.querySelector('#detail-home')?.addEventListener(
+        'click',
+        () => {
+          closeBaseModal({ restoreFocus: false });
+          if (location.hash === '#/home') window.dispatchEvent(new HashChangeEvent('hashchange'));
+          else location.hash = '#/home';
+        },
+        { signal }
+      );
+
+      layer.querySelector('#detail-delete')?.addEventListener(
+        'click',
+        () => {
+          readDetailDraft(active);
+          const title = active.detail.draft.title.trim() || active.detail.item.title || 'This item';
+          openConfirm({
+            eyebrow: 'Remove item',
+            title: 'Delete this item?',
+            bodyHtml: `<p>“${esc(title)}” will be removed from your library. This cannot be undone.</p>`,
+            confirmLabel: 'Delete item',
+            danger: true,
+            onConfirm: async () => {
+              await api(`/api/items/${encodeURIComponent(active.detail.item.id)}`, { method: 'DELETE' });
+              closeBaseModal({ restoreFocus: false });
+              const refreshed = await refreshAfterWrite();
+              if (refreshed) showToast('Item deleted.');
+            },
+          });
+        },
+        { signal }
+      );
+
+      layer.querySelector('#detail-form')?.addEventListener(
+        'submit',
+        (event) => {
+          event.preventDefault();
+          saveDetails(active);
+        },
+        { signal }
+      );
+
+      refreshDetailSuggestions(active);
+    },
+  });
+}
