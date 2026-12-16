@@ -1,6 +1,6 @@
 # beast
 
-beast is a calm, local-first home for links, images, and passing thoughts. It keeps your library on your own computer — no account, no cloud sync, and no telemetry. It is a Windows desktop app with a native window, plus a browser version that runs from the same local server.
+beast is a calm, local-first dashboard for links, images, and passing thoughts. It keeps your library on your own computer — no account, no cloud sync, and no telemetry. (no i have no use nor care for your personal info relax) It is a Windows (no intentions for linux) desktop app with a native window, plus a pretty unpolished browser version that runs from the same local server. 
 
 > **Status:** version 0.2.0. The desktop installer is unsigned, so Windows SmartScreen may show a warning on first launch. See [Known limitations](#known-limitations).
 
