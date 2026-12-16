@@ -2,7 +2,7 @@
 
 ## Reporting a vulnerability
 
-Please report security issues privately to the repository owner (earlybird-debug) through GitHub's private vulnerability reporting instead of opening a public issue with exploit details.
+Please report security issues privately to the repository owner (earlybird-debug) or Discord (equivalentexchange.) through GitHub's private vulnerability reporting instead of opening a public issue with exploit details.
 
 ## Secrets and local data
 
