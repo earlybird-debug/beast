@@ -40,7 +40,7 @@ beast is a light, local-first dashboard for links, images, and passing thoughts.
 
 - **Windows tray behavior** is on by default: closing hides beast in the tray. The tray menu has **Open beast**, **Reminders**, and **Quit**; **Quit** stops background work. Turn **Settings → Close to tray** off to make closing exit.
 
-- **Customization:** accent and collection colors, card layout, motion, a 20-family label font catalog, context menus, and a custom app icon. Accent changes now drive shared color tokens across navigation, icons, links, badges, outlines, focus rings, selected controls, and hovers, with contrast-checked ink on fills. **Settings → Appearance** also offers an opt-in **Seasonal effect** (off by default: gentle falling snow, soft snow piles on the top edges of selected buttons, or both) and an opt-in **Button style** preview comparing the current style with an experimental accent-filled/outlined treatment. The default icon is the bundled Ichigo artwork described below.
+- **Customization:** accent and collection colors, card layout, motion, a 20-family label font catalog, context menus, and a custom app icon. Accent changes now drive shared color tokens across navigation, icons, links, badges, outlines, focus rings, selected controls, and hovers, with contrast-checked ink on fills. **Settings → Appearance** also offers a **Seasonal effect** (gentle falling snow is on by default; soft snow piles on the top edges of selected buttons, both, or off are optional) and an opt-in **Button style** preview comparing the current style with an experimental accent-filled/outlined treatment. The default icon is the bundled Ichigo artwork described below.
 
 - **Local data and backups** stay in a plain `data/` folder. Export a JSON backup (including hub projects, workflows, device profiles, reminders, and the Games & Apps catalog), copy the folder by hand, or use automatic daily snapshots with restore preview in **Backup & storage**.
 
@@ -177,7 +177,7 @@ Backups are version 1 JSON files and remain compatible with older beast/Commonpl
 - **Email is not connected.** Email stays a plan only until provider review, the privacy policy, and security checks are complete. The Connect button stays disabled; no account or developer setup is needed from users. See [docs/EMAIL.md](docs/EMAIL.md).
 - **Workflows are not a shell.** Only apps/games, folders, and URLs can be opened. Workflows do not run commands, scripts, or arbitrary input.
 - **Navigation layout** hides pages from the bars only; hidden pages keep all data and stay reachable from the logo menu and **Settings → Navigation**. Modules disabled in Settings stay absent from both bars and the logo menu.
-- **Seasonal effect and experimental button style** are opt-in appearance previews; snow is off and the current button style stays active until applied. Chosen snow keeps falling even when Windows reduced motion is on; the in-app **Reduce motion** setting hides it. Other browsers and physical touch devices were not tested for this pass.
+- **Seasonal effect and experimental button style** are appearance previews. Gentle falling snow is on by default; snow piles and the experimental button style stay off until chosen. You can change or turn off snow at any time. Chosen snow keeps falling even when Windows reduced motion is on; the in-app **Reduce motion** setting hides it. Other browsers and physical touch devices were not tested for this pass.
 - **No mobile app.** The interface is responsive, but the packaged app is for Windows desktop.
 
 ## Publishing rule

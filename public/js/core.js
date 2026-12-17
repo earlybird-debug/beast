@@ -73,7 +73,7 @@ export const SHELF_DEFAULTS = {
   navOrder: [...NAV_PAGE_IDS],
   navLayout: 'top',
   hiddenPages: [],
-  seasonalEffect: 'off',
+  seasonalEffect: 'falling',
   buttonStyle: 'current',
   steam: { steamId: '' },
   privacy: { allowLinkPreviews: true },

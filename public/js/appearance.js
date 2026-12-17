@@ -44,8 +44,8 @@ function seasonalFlakesMarkup() {
 
 function seasonalSettingsMarkup(current) {
   return `<div class="settings-subsection" id="settings-seasonal">
-    <div class="settings-subhead"><h4>Seasonal effect <span class="exp-tag">Experimental</span></h4><span class="fine">Off by default</span></div>
-    <p class="field-help">Preview a subtle winter touch before applying it. Snowflakes are small and translucent, never block clicks, and stay out of the way of text. "Snow piled on buttons" rests a soft, lumpy cap along the top edge of selected buttons. Your chosen snow still falls when Windows reduced motion is on; the in-app Reduce motion setting turns it off. You can turn it off at any time.</p>
+    <div class="settings-subhead"><h4>Seasonal effect <span class="exp-tag">Experimental</span></h4><span class="fine">On by default</span></div>
+    <p class="field-help">Gentle falling snow is on by default. Preview another winter touch before applying it. Snowflakes are small and translucent, never block clicks, and stay out of the way of text. "Snow piled on buttons" rests a soft, lumpy cap along the top edge of selected buttons. Your chosen snow still falls when Windows reduced motion is on; the in-app Reduce motion setting turns it off. You can turn it off at any time.</p>
     <div class="seasonal-options" role="radiogroup" aria-label="Seasonal effect">
       ${SEASONAL_OPTIONS.map(([value, label]) => `<label class="seasonal-option${current.seasonalEffect === value ? ' is-active' : ''}"><input type="radio" name="settings-seasonal" value="${value}" ${current.seasonalEffect === value ? 'checked' : ''} /><span>${esc(label)}</span></label>`).join('')}
     </div>
