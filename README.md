@@ -1,6 +1,6 @@
 # beast
 
-beast is a calm, local-first dashboard for links, images, and passing thoughts. It keeps your library on your own computer with no account needed, no cloud sync (yet), and no telemetry. (no i have no use nor care for your personal info relax) It is a Windows (no intentions for Linux) desktop app with a native window, plus a pretty unpolished browser version that runs from the same local server.
+beast is a light, local-first dashboard for links, images, and passing thoughts. It keeps your library on your own computer with no account needed, no cloud sync (yet), and no telemetry. (no i have no use nor care for your personal info relax) It is a Windows (no intentions for Linux) desktop app with a native window, plus a pretty unpolished browser version that runs from the same local server.
 
 ***!! IF YOU HAVE ANY SUGGESTIONS/BUG REPORTS, PLEASE FEEL FREE TO MESSAGE ME ON DISCORD @equivalentexchange. !!*** 
 **VERY UNFINISHED/UNPOLISHED.**
