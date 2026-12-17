@@ -14,9 +14,22 @@ The welcome-page symbol (`public/welcome-symbol.png`) is derived from custom art
 
 ## Dependencies
 
-- **Tauri** and its official plugins (including `tauri-plugin-updater`) are licensed under Apache-2.0 / MIT. See `desktop/src-tauri/Cargo.lock` and the crate licenses for details.
+- **Tauri** and its official plugins (including `tauri-plugin-updater` and `tauri-plugin-global-shortcut`) are licensed under Apache-2.0 / MIT. See `desktop/src-tauri/Cargo.lock` and the crate licenses for details.
 - **rfd** is licensed under MIT / Apache-2.0.
+- **arboard** (desktop clipboard access) is licensed under MIT / Apache-2.0.
 - **windows** (Microsoft Windows API bindings) is licensed under MIT / Apache-2.0.
 - **Node.js**, bundled in desktop builds, is licensed under the Node.js license (MIT and third-party licenses included with Node.js).
 
 The browser version has no npm runtime dependencies.
+
+## Device and peripheral projects (reference only)
+
+Beast's Devices & Peripherals page uses Windows APIs directly (Core Audio for audio endpoints and a read-only PowerShell PnP scan for device names and connection types). No vendor SDK, driver, or third-party device tool is bundled or redistributed. These projects were reviewed only as references for future exact-model integrations, and their licenses are noted here so future work respects them:
+
+- **AULA Toolkit** — <https://github.com/livvaa/AulaToolkit> — GPL-3.0-or-later.
+- **OpenRazer for Windows** — <https://github.com/Ar4ikov/openrazer-win> — GPL-2.0-or-later (OpenRazer is GPL-2.0-or-later).
+- **Solaar HID++ documentation** — <https://github.com/pwr-Solaar/Solaar/blob/master/docs/usage.md> — Solaar is GPL-2.0 and Linux-only.
+- **Wooting Analog SDK** — <https://github.com/WootingKb/wooting-analog-sdk> — MPL-2.0; it exposes analog input readings, not lighting, DPI, or profile configuration.
+- **Logitech G Developer Alliance** — <https://www.logitechg.com/en-ch/programs/developer-alliance> — the Logitech G SDK is proprietary and requires a developer agreement.
+
+A brand name does not mean every device from that brand is supported. Devices that need a vendor app are labelled **Requires manufacturer software**, **Status only**, or **Unsupported** with a shortcut to the relevant Windows or manufacturer settings or official page. No vendor SDK, driver, firmware utility, or community adapter code is bundled or redistributed; the links for AULA Toolkit and OpenRazer for Windows point to separate third-party projects under their own licenses. User-facing support details and verified/untested limits are in `docs/DEVICES.md`.

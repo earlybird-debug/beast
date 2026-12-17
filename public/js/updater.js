@@ -1,6 +1,6 @@
 /* Settings: secure in-app updater status, check, download/install progress, and restart. */
 
-import { state, loadInfo, showToast } from './core.js';
+import { state, api, loadInfo, showToast } from './core.js';
 import { esc, icon } from './utils.js';
 
 function isDesktop() {
@@ -20,15 +20,66 @@ function formatBytes(value) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function formatBuildLabel(build) {
+  if (!build || typeof build !== 'object') return 'Build info unavailable';
+  const hash = typeof build.sourceHash === 'string' ? build.sourceHash.slice(0, 8) : '';
+  const built = typeof build.builtAt === 'string' && build.builtAt ? new Date(build.builtAt) : null;
+  if (built && !Number.isNaN(built.getTime())) {
+    const pad = (value) => String(value).padStart(2, '0');
+    const stamp = `${built.getFullYear()}-${pad(built.getMonth() + 1)}-${pad(built.getDate())} ${pad(built.getHours())}:${pad(built.getMinutes())}`;
+    return hash ? `${stamp} · ${hash}` : stamp;
+  }
+  return hash ? `Source run · ${hash}` : 'Build info unavailable';
+}
+
+function buildTitle(build) {
+  if (!build || typeof build !== 'object') return 'Build information is not available.';
+  const parts = [];
+  if (build.builtAt && !Number.isNaN(Date.parse(build.builtAt))) parts.push(`Built ${new Date(build.builtAt).toLocaleString()}`);
+  else parts.push('Running from source, not a packaged build');
+  if (build.sourceHash) parts.push(`Source fingerprint ${build.sourceHash}`);
+  return parts.join(' · ');
+}
+
+function inlineLogHtml(content) {
+  const lines = String(content || '').split(/\r?\n/);
+  const out = [];
+  let inList = false;
+  const inline = (text) => esc(text).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/`([^`]+)`/g, '<code>$1</code>');
+  for (const raw of lines) {
+    const line = raw.trimEnd();
+    if (/^\s*[-*]\s+/.test(line)) {
+      if (!inList) {
+        out.push('<ul>');
+        inList = true;
+      }
+      out.push(`<li>${inline(line.replace(/^\s*[-*]\s+/, ''))}</li>`);
+      continue;
+    }
+    if (inList) {
+      out.push('</ul>');
+      inList = false;
+    }
+    if (!line.trim()) continue;
+    if (line.startsWith('### ')) out.push(`<h5>${inline(line.slice(4))}</h5>`);
+    else if (line.startsWith('## ')) out.push(`<h4>${inline(line.slice(3))}</h4>`);
+    else if (line.startsWith('# ')) out.push(`<h4>${inline(line.slice(2))}</h4>`);
+    else out.push(`<p>${inline(line)}</p>`);
+  }
+  if (inList) out.push('</ul>');
+  return out.join('');
+}
+
 export function updaterSettingsMarkup() {
-  const version = state.info?.version || '0.2.0';
+  const version = state.info?.version || '0.3.0';
+  const build = state.info?.build;
   return `<section class="settings-section" id="settings-updates" aria-labelledby="settings-updates-title">
     <div class="settings-section-head">
       <div>
         <p class="eyebrow">11 <span class="eyebrow-slash">/</span> Updates</p>
         <h3 id="settings-updates-title">Stay up to date</h3>
       </div>
-      <span class="fine">Current version <b id="updater-current">${esc(version)}</b></span>
+      <span class="fine">Current version <b id="updater-current">${esc(version)}</b> · Build <span id="updater-build" title="${esc(buildTitle(build))}">${esc(formatBuildLabel(build))}</span></span>
     </div>
     <p class="settings-lede">beast checks for a newer stable release only when you ask. Updates are verified with a signing key before they are installed. You choose when to download and install.</p>
     <div class="updater-panel" id="updater-panel">
@@ -63,6 +114,11 @@ export function updaterSettingsMarkup() {
       </div>
       <p class="form-error" id="updater-error" role="alert" hidden></p>
     </div>
+    <div class="updater-userlog-row">
+      <button type="button" class="link-btn" id="updater-user-log-toggle" aria-expanded="false" aria-controls="updater-user-log">Read the plain-language update log</button>
+      <span class="fine">Matches USER_CHANGELOG.md in this build. New versions come only from the configured signed GitHub release feed.</span>
+    </div>
+    <div class="updater-user-log" id="updater-user-log" hidden></div>
   </section>`;
 }
 
@@ -70,6 +126,7 @@ export function bindUpdaterSettings(layer, signal, active) {
   const panel = layer.querySelector('#updater-panel');
   if (!panel) return;
   const current = layer.querySelector('#updater-current');
+  const buildEl = layer.querySelector('#updater-build');
   const status = layer.querySelector('#updater-status');
   const help = layer.querySelector('#updater-help');
   const checkButton = layer.querySelector('#updater-check');
@@ -91,6 +148,29 @@ export function bindUpdaterSettings(layer, signal, active) {
   let busy = false;
   let pollTimer = null;
   let configured = false;
+  let userLogLoaded = false;
+  const userLogToggle = layer.querySelector('#updater-user-log-toggle');
+  const userLog = layer.querySelector('#updater-user-log');
+  userLogToggle?.addEventListener('click', async () => {
+    if (!userLog) return;
+    const opening = userLog.hidden;
+    if (!opening) {
+      userLog.hidden = true;
+      userLogToggle.setAttribute('aria-expanded', 'false');
+      return;
+    }
+    userLog.hidden = false;
+    userLogToggle.setAttribute('aria-expanded', 'true');
+    if (userLogLoaded) return;
+    userLog.innerHTML = '<p class="field-help">Loading update log…</p>';
+    try {
+      const data = await api('/api/update-log');
+      userLog.innerHTML = inlineLogHtml(data.content) || '<p class="field-help">No update log is bundled with this build.</p>';
+      userLogLoaded = true;
+    } catch (error) {
+      userLog.innerHTML = `<p class="form-error">${esc(error?.message || 'Could not load the update log.')}</p>`;
+    }
+  }, { signal });
 
   const showError = (message) => {
     errorEl.textContent = message || '';
@@ -119,13 +199,17 @@ export function bindUpdaterSettings(layer, signal, active) {
   };
 
   const loadStatus = async () => {
+    try {
+      if (!state.info || !state.info.build) await loadInfo();
+    } catch {
+      /* keep the fallback version and build labels */
+    }
+    if (current && state.info?.version) current.textContent = state.info.version;
+    if (buildEl) {
+      buildEl.textContent = formatBuildLabel(state.info?.build);
+      buildEl.title = buildTitle(state.info?.build);
+    }
     if (!isDesktop()) {
-      try {
-        if (!state.info) await loadInfo();
-        if (current && state.info?.version) current.textContent = state.info.version;
-      } catch {
-        /* keep the fallback version */
-      }
       configured = false;
       setStatus('Updates work in the beast desktop app.', 'This browser tab shows the current version only.');
       checkButton.disabled = true;

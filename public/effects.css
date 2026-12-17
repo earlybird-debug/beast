@@ -1,0 +1,512 @@
+/* ==========================================================================
+   Optional seasonal snow effect, experimental button style, and their
+   Appearance Settings previews. Loaded after styles.css and nav.css.
+   All colours come from shared tokens (--accent, --accent-hi, --accent-ink).
+   ========================================================================== */
+
+/* -------------------------------------------------------------------------- */
+/* Seasonal snow: falling layer                                               */
+/* -------------------------------------------------------------------------- */
+
+.snow-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  overflow: hidden;
+  pointer-events: none;
+  contain: layout paint;
+}
+.snow-flake {
+  position: absolute;
+  top: -12px;
+  left: var(--snow-x, 50%);
+  width: var(--snow-size, 4px);
+  height: var(--snow-size, 4px);
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 5px rgba(255, 255, 255, 0.5);
+  opacity: 0;
+  will-change: transform;
+  animation: beast-snow-fall var(--snow-duration, 15s) linear var(--snow-delay, 0s) infinite;
+}
+html[data-seasonal-effect="falling"] .snow-flake,
+html[data-seasonal-effect="both"] .snow-flake {
+  opacity: calc(var(--snow-opacity, 0.4) + 0.22);
+}
+@keyframes beast-snow-fall {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(var(--snow-drift, 18px), 52vh, 0);
+  }
+  100% {
+    transform: translate3d(calc(var(--snow-drift, 18px) * -1), calc(100vh + 28px), 0);
+  }
+}
+.snow-layer.is-paused {
+  display: none;
+}
+html[data-reduce-motion="true"] .snow-layer {
+  display: none;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Seasonal snow: soft piles resting on the top edge of selected buttons      */
+/* -------------------------------------------------------------------------- */
+
+:is(html[data-seasonal-effect="caps"], html[data-seasonal-effect="both"]) :is(.btn-accent, .bottom-link--capture, .side-nav-capture, .top-palette-btn),
+.seasonal-preview-box:is([data-preview-effect="caps"], [data-preview-effect="both"]) .seasonal-demo-btn {
+  position: relative;
+  overflow: visible;
+}
+
+/* Broad, uneven snow blanket hugging the button's top edge and corners. */
+:is(html[data-seasonal-effect="caps"], html[data-seasonal-effect="both"]) :is(.btn-accent, .bottom-link--capture, .side-nav-capture, .top-palette-btn)::before,
+.seasonal-preview-box:is([data-preview-effect="caps"], [data-preview-effect="both"]) .seasonal-demo-btn::before {
+  content: "";
+  position: absolute;
+  top: -6px;
+  left: 5%;
+  right: 5%;
+  height: 11px;
+  border-radius: 46% 54% 38% 42% / 88% 92% 32% 36%;
+  background:
+    radial-gradient(ellipse 24% 62% at 15% 78%, #ffffff 0 48%, transparent 54%),
+    radial-gradient(ellipse 22% 56% at 41% 64%, #ffffff 0 46%, transparent 52%),
+    radial-gradient(ellipse 26% 64% at 69% 80%, #fbfdfd 0 48%, transparent 54%),
+    radial-gradient(ellipse 18% 50% at 89% 70%, #ffffff 0 44%, transparent 50%),
+    linear-gradient(180deg, #ffffff 0%, #f3f7f8 52%, #dde8ea 100%);
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    inset 0 -1px 0 rgba(168, 190, 197, 0.55);
+  opacity: 0.96;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 1.5px rgba(0, 0, 0, 0.36));
+}
+
+/* Malleable puffs breaking the silhouette and spilling softly over the rim. */
+:is(html[data-seasonal-effect="caps"], html[data-seasonal-effect="both"]) :is(.btn-accent, .bottom-link--capture, .side-nav-capture, .top-palette-btn)::after,
+.seasonal-preview-box:is([data-preview-effect="caps"], [data-preview-effect="both"]) .seasonal-demo-btn::after {
+  content: "";
+  position: absolute;
+  top: -9px;
+  left: 12%;
+  right: 12%;
+  height: 11px;
+  border-radius: 50% 44% 46% 52% / 74% 78% 26% 30%;
+  background:
+    radial-gradient(ellipse 13% 70% at 9% 78%, #ffffff 0 58%, transparent 70%),
+    radial-gradient(ellipse 16% 94% at 27% 62%, #ffffff 0 60%, transparent 72%),
+    radial-gradient(ellipse 13% 76% at 46% 80%, #f8fbfc 0 58%, transparent 70%),
+    radial-gradient(ellipse 17% 98% at 66% 58%, #ffffff 0 60%, transparent 72%),
+    radial-gradient(ellipse 13% 74% at 86% 76%, #ffffff 0 58%, transparent 70%),
+    radial-gradient(ellipse 9% 58% at 97% 84%, #ffffff 0 56%, transparent 68%);
+  opacity: 0.95;
+  pointer-events: none;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.22));
+}
+
+/* The fixed bottom bar clips at its top edge, so keep its pile snug inside the bar. */
+:is(html[data-seasonal-effect="caps"], html[data-seasonal-effect="both"]) .bottom-link--capture::before {
+  top: -4px;
+  height: 10px;
+}
+:is(html[data-seasonal-effect="caps"], html[data-seasonal-effect="both"]) .bottom-link--capture::after {
+  top: -6px;
+  height: 9px;
+}
+.seasonal-preview-box:is([data-preview-effect="caps"], [data-preview-effect="both"]) .seasonal-demo-btn:is(.btn-outline, .btn-quiet)::before,
+.seasonal-preview-box:is([data-preview-effect="caps"], [data-preview-effect="both"]) .seasonal-demo-btn:is(.btn-outline, .btn-quiet)::after {
+  opacity: 0.82;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Experimental button style                                                  */
+/* -------------------------------------------------------------------------- */
+
+html[data-button-style="experimental"] .btn,
+.bs-preview[data-preview-button-style="experimental"] .btn {
+  border-radius: 8px;
+}
+html[data-button-style="experimental"] .btn {
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.12s ease,
+    box-shadow 0.16s ease;
+}
+html[data-button-style="experimental"] .btn-accent,
+.bs-preview[data-preview-button-style="experimental"] .btn-accent {
+  border-color: color-mix(in srgb, var(--accent-hi) 34%, transparent);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--accent) 88%, #050505),
+    var(--accent)
+  );
+  color: var(--accent-ink);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 4px 12px color-mix(in srgb, var(--accent) 42%, transparent);
+}
+html[data-button-style="experimental"] .btn-accent:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent-hi) 55%, transparent);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--accent-hover) 88%, #050505),
+    var(--accent-hover)
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 6px 16px color-mix(in srgb, var(--accent) 48%, transparent);
+}
+html[data-button-style="experimental"] .btn-outline,
+.bs-preview[data-preview-button-style="experimental"] .btn-outline {
+  border-color: color-mix(in srgb, var(--accent-hi) 34%, var(--line-strong));
+  background: rgba(14, 17, 17, 0.62);
+  color: var(--paper);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.045);
+}
+html[data-button-style="experimental"] .btn-outline:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent-hi) 58%, transparent);
+  background: color-mix(in srgb, var(--accent) 16%, rgba(14, 17, 17, 0.72));
+}
+html[data-button-style="experimental"] .btn-quiet,
+.bs-preview[data-preview-button-style="experimental"] .btn-quiet {
+  border-color: var(--line);
+  background: rgba(15, 18, 18, 0.5);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
+}
+html[data-button-style="experimental"] .btn-quiet:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent-hi) 40%, var(--line-strong));
+  background: color-mix(in srgb, var(--accent) 14%, rgba(15, 18, 18, 0.62));
+}
+html[data-button-style="experimental"] .btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+html[data-button-style="experimental"] .btn:active:not(:disabled) {
+  transform: translateY(0) scale(0.985);
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.38);
+  transition-duration: 0.06s;
+}
+html[data-button-style="experimental"] .btn:focus-visible {
+  outline: 2px solid var(--accent-hi);
+  outline-offset: 2px;
+}
+html[data-button-style="experimental"] kbd {
+  padding: 2px 5px;
+  border: 1px solid color-mix(in srgb, var(--accent-hi) 30%, var(--line));
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.34);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  line-height: 1.2;
+}
+html[data-button-style="experimental"] .top-capture-btn kbd {
+  border-color: color-mix(in srgb, var(--accent-ink) 32%, transparent);
+  background: rgba(0, 0, 0, 0.16);
+  color: color-mix(in srgb, var(--accent-ink) 82%, transparent);
+}
+html[data-button-style="experimental"] .nav-link,
+html[data-button-style="experimental"] .side-nav-link,
+.bs-preview[data-preview-button-style="experimental"] .bs-preview-nav i {
+  border-radius: 8px;
+}
+html[data-button-style="experimental"] .nav-link.is-active,
+html[data-button-style="experimental"] .side-nav-link.is-active,
+html[data-button-style="experimental"] .bottom-link.is-active,
+html[data-button-style="experimental"] .page-menu-item.is-active,
+.bs-preview[data-preview-button-style="experimental"] .bs-preview-nav i.bs-demo-active {
+  border-color: color-mix(in srgb, var(--accent-hi) 38%, transparent);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--accent) 88%, #050505),
+    var(--accent)
+  );
+  color: var(--accent-ink);
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--accent) 38%, transparent);
+}
+html[data-button-style="experimental"] .nav-link.is-active .nav-icon,
+html[data-button-style="experimental"] .side-nav-link.is-active .nav-icon,
+html[data-button-style="experimental"] .bottom-link.is-active svg,
+html[data-button-style="experimental"] .page-menu-item.is-active .nav-icon {
+  color: var(--accent-ink);
+  opacity: 1;
+}
+html[data-button-style="experimental"] .nav-link.is-active .nav-count,
+html[data-button-style="experimental"] .side-nav-link.is-active .nav-count,
+html[data-button-style="experimental"] .page-menu-item.is-active .page-menu-count,
+html[data-button-style="experimental"] .page-menu-item.is-active .page-menu-now {
+  color: var(--accent-ink);
+  border-color: color-mix(in srgb, var(--accent-ink) 34%, transparent);
+}
+html[data-button-style="experimental"] .nav-link.is-active:hover,
+html[data-button-style="experimental"] .side-nav-link.is-active:hover {
+  color: var(--accent-ink);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--accent-hover) 88%, #050505),
+    var(--accent-hover)
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Appearance Settings previews                                               */
+/* -------------------------------------------------------------------------- */
+
+.exp-tag {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 2px 6px;
+  border: 1px dashed color-mix(in srgb, var(--accent-hi) 45%, transparent);
+  border-radius: 999px;
+  color: var(--accent-hi);
+  font-family: var(--font-mono);
+  font-size: 7.5px;
+  font-weight: 400;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  vertical-align: middle;
+}
+.seasonal-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 0 12px;
+}
+.seasonal-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 7px 11px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(16, 18, 18, 0.55);
+  color: var(--muted);
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: border-color 0.16s, background 0.16s, color 0.16s;
+}
+.seasonal-option:hover {
+  border-color: var(--line-strong);
+  color: var(--paper);
+}
+.seasonal-option.is-active {
+  border-color: color-mix(in srgb, var(--accent-hi) 48%, transparent);
+  background: var(--accent-soft);
+  color: var(--paper);
+}
+.seasonal-option:focus-within {
+  outline: 2px solid var(--accent-hi);
+  outline-offset: 2px;
+}
+.seasonal-option input,
+.button-style-option input {
+  accent-color: var(--accent-hi);
+}
+.seasonal-preview-box {
+  position: relative;
+  min-height: 132px;
+  padding: 20px 16px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgba(16, 20, 22, 0.9), rgba(9, 12, 12, 0.9));
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 10px;
+}
+.seasonal-preview-sky {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  opacity: 0;
+}
+.seasonal-preview-box[data-preview-effect="falling"] .seasonal-preview-sky,
+.seasonal-preview-box[data-preview-effect="both"] .seasonal-preview-sky {
+  opacity: 1;
+}
+.seasonal-preview-flake {
+  position: absolute;
+  top: -8px;
+  left: var(--pf-x, 50%);
+  width: var(--pf-s, 4px);
+  height: var(--pf-s, 4px);
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.86);
+  opacity: 0.55;
+  animation: beast-preview-snow var(--pf-d, 5s) linear var(--pf-delay, 0s) infinite;
+}
+@keyframes beast-preview-snow {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(10px, 148px, 0);
+  }
+}
+.seasonal-preview-samples {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.seasonal-demo-btn {
+  position: relative;
+  cursor: default;
+}
+.seasonal-preview-caption {
+  position: relative;
+  z-index: 1;
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted-2);
+}
+.button-style-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 10px 0 12px;
+}
+.button-style-option {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 11px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(16, 18, 18, 0.5);
+  color: var(--muted);
+  cursor: pointer;
+  transition: border-color 0.16s, background 0.16s;
+}
+.button-style-option:hover {
+  border-color: var(--line-strong);
+}
+.button-style-option.is-active {
+  border-color: color-mix(in srgb, var(--accent-hi) 48%, transparent);
+  background: color-mix(in srgb, var(--accent) 10%, rgba(16, 18, 18, 0.6));
+}
+.button-style-option:focus-within {
+  outline: 2px solid var(--accent-hi);
+  outline-offset: 2px;
+}
+.button-style-option-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--muted);
+}
+.button-style-option-head b {
+  display: block;
+  color: var(--paper);
+  font-size: 12px;
+  font-weight: 400;
+}
+.button-style-option-head small {
+  display: block;
+  margin-top: 2px;
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: var(--muted-2);
+}
+.bs-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 10px;
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  background: #0a0d0d;
+}
+.bs-preview-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.bs-preview-nav i {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 8px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  color: var(--muted-2);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  font-style: normal;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.bs-preview-nav i.bs-demo-active {
+  border-color: var(--line);
+  background: rgba(242, 236, 223, 0.055);
+  color: var(--paper);
+}
+.bs-preview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.bs-preview .btn {
+  cursor: default;
+  pointer-events: none;
+}
+.bs-preview[data-preview-button-style="experimental"] .btn-accent kbd {
+  padding: 2px 5px;
+  border: 1px solid color-mix(in srgb, var(--accent-ink) 32%, transparent);
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.16);
+  color: color-mix(in srgb, var(--accent-ink) 82%, transparent);
+  font-family: var(--font-mono);
+  font-size: 8px;
+}
+.appearance-effect-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.appearance-effect-actions .fine {
+  color: var(--muted-2);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Reduced motion                                                              */
+/* -------------------------------------------------------------------------- */
+
+html[data-reduce-motion="true"] .seasonal-preview-flake {
+  animation: none;
+  opacity: 0;
+}
+html[data-reduce-motion="true"][data-button-style="experimental"] .btn:hover:not(:disabled),
+html[data-reduce-motion="true"][data-button-style="experimental"] .btn:active:not(:disabled) {
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* Snow is opt-in and chosen explicitly in Appearance, so keep it falling even
+     when Windows asks for reduced motion. The in-app Reduce motion setting still
+     hides the snow layer and stops other interface motion. */
+  .snow-layer {
+    display: block;
+  }
+  html[data-button-style="experimental"] .btn {
+    transition: background 0.01ms, border-color 0.01ms, color 0.01ms;
+  }
+  html[data-button-style="experimental"] .btn:hover:not(:disabled),
+  html[data-button-style="experimental"] .btn:active:not(:disabled) {
+    transform: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .button-style-options {
+    grid-template-columns: 1fr;
+  }
+}

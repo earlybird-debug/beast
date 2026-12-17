@@ -13,9 +13,13 @@ import {
   normalizeAppSettings,
   SHELF_DEFAULTS,
   SHELF_LIMITS,
+  orderedNavPages,
+  menuNavPages,
+  navPageHidden,
+  NAV_PAGE_LABELS,
 } from './core.js';
 import { esc, icon, countLabel, safeColor, typeLabel, pad2, localImageSrc } from './utils.js';
-import { coverMarkup, coverTone, hydrateImages } from './covers.js';
+import { coverMarkup, coverTone, hydrateImages, coverCropClass, coverCropStyle } from './covers.js';
 import {
   cardInnerMarkup,
   cardMarkup,
@@ -23,9 +27,13 @@ import {
   placeholderShelfMarkup,
   shelfDisplayTitle,
 } from './cards.js';
-import { launcherMarkup } from './launcher.js';
+import { launcherMarkup, mountLauncherView } from './launcher.js';
 import { remindersMarkup, mountRemindersView } from './reminders.js';
 import { emailMarkup } from './email.js';
+import { projectsMarkup, mountProjectsView } from './projects.js';
+import { workflowsMarkup } from './workflows.js';
+import { devicesMarkup, mountDevicesView } from './devices.js';
+import { homePanelsMarkup, mountHomePanels } from './home-panels.js';
 
 const FILTER_TYPES = [
   ['all', 'All'],
@@ -45,6 +53,19 @@ const SORT_OPTIONS = [
   ['oldest', 'Oldest first'],
   ['title', 'Title A–Z'],
 ];
+
+const LIBRARY_PAGE_SIZE = 60;
+const INBOX_PAGE_SIZE = 60;
+const SHELF_PAGE_SIZE = 60;
+let libraryVisibleLimit = LIBRARY_PAGE_SIZE;
+let inboxVisibleLimit = INBOX_PAGE_SIZE;
+let shelfVisibleLimit = SHELF_PAGE_SIZE;
+
+function pagingMoreMarkup({ remaining, pageSize, count, visible, attribute, noun }) {
+  if (remaining <= 0) return '';
+  const next = Math.min(pageSize, remaining);
+  return `<div class="empty-actions library-more" style="justify-content:center;margin-top:18px;gap:12px"><button type="button" class="btn btn-outline btn-small" ${attribute}>Show ${next} more ${next === 1 ? noun : `${noun}s`}</button><span class="fine">Showing ${visible} of ${count}</span></div>`;
+}
 
 export function byDateDesc(a, b) {
   return new Date(b.dateSaved) - new Date(a.dateSaved);
@@ -106,11 +127,15 @@ export function selectOptions(options, current) {
     .join('');
 }
 
-function resultSummary(count) {
+function resultSummary(count, shown = count) {
   const total = state.library.items.length;
   if (!total) return 'No items yet';
   let text =
-    count === total ? `Showing all ${countLabel(total, 'item')}` : `Showing ${count} of ${countLabel(total, 'item')}`;
+    shown < count
+      ? `Showing ${shown} of ${countLabel(count, 'item')}`
+      : count === total
+        ? `Showing all ${countLabel(total, 'item')}`
+        : `Showing ${count} of ${countLabel(total, 'item')}`;
   const f = state.filters;
   if (f.collection === 'none') text += ' · Unsorted';
   else if (f.collection !== 'all') {
@@ -126,17 +151,174 @@ function resultSummary(count) {
 /* Navigation + post-write refresh                                     */
 /* ------------------------------------------------------------------ */
 
-export function renderNavState() {
+function navPageCounts() {
   const { items, collections } = state.library;
-  const inboxCount = items.filter((item) => item.reviewStatus === 'inbox').length;
-  const elInbox = $('#nav-count-inbox');
-  const elLibrary = $('#nav-count-library');
-  const elCollections = $('#nav-count-collections');
-  if (elInbox) elInbox.textContent = String(inboxCount);
-  if (elLibrary) elLibrary.textContent = String(items.length);
-  if (elCollections) elCollections.textContent = String(collections.length);
+  const upcomingReminders = (state.reminders?.reminders || []).filter((reminder) => reminder.status === 'upcoming').length;
+  return {
+    home: 0,
+    library: items.length,
+    inbox: items.filter((item) => item.reviewStatus === 'inbox').length,
+    collections: collections.length,
+    projects: (state.hub?.projects || []).length,
+    workflows: (state.hub?.workflows || []).length,
+    devices: 0,
+    games: (state.launcher?.entries || []).length,
+    reminders: upcomingReminders,
+    email: 0,
+  };
+}
 
-  $$('.nav-link, .bottom-link').forEach((button) => {
+const NAV_ICON_PATHS = {
+  home: '<path d="M4 11.5 12 4l8 7.5"/><path d="M6 10v10h12V10"/><path d="M10 20v-5h4v5"/>',
+  library: '<path d="M4 4h6v16H4zM14 4h6v10h-6zM14 18h6"/>',
+  inbox: '<path d="M4 5h16v14H4z"/><path d="M4 13h4l2 3h4l2-3h4"/>',
+  collections: '<path d="M4 7h6l2 2h8v10H4z"/>',
+  projects: '<path d="m12 4 8 4-8 4-8-4 8-4zM4 12l8 4 8-4M4 16l8 4 8-4"/>',
+  workflows: '<path d="M5 6h6a3 3 0 0 1 3 3v6a3 3 0 0 0 3 3h2"/><circle cx="5" cy="6" r="1.6"/><circle cx="19" cy="18" r="1.6"/><path d="m15 12 4 3"/>',
+  devices: '<rect x="3.5" y="5" width="8" height="7" rx="1"/><path d="M5.5 15h4M7.5 12v3"/><rect x="14" y="8" width="6.5" height="11" rx="1.5"/><path d="M17.2 16.5h.01"/>',
+  games: '<path d="M7 8h10a4 4 0 0 1 3.8 5.2l-1 3.2a2.2 2.2 0 0 1-3.7 1L14.5 16h-5l-1.6 1.4a2.2 2.2 0 0 1-3.7-1l-1-3.2A4 4 0 0 1 7 8z"/><path d="M8 11v3M6.5 12.5h3M15.5 11.5h.01M17.5 13.5h.01"/>',
+  reminders: '<path d="M6 9a6 6 0 0 1 12 0c0 5 2 6 2 6H4s2-1 2-6z"/><path d="M10 19a2 2 0 0 0 4 0"/>',
+  email: '<rect x="3.5" y="5" width="17" height="14" rx="1.5"/><path d="m4.5 7 7.5 6 7.5-6"/>',
+  capture: '<path d="M12 5v14M5 12h14"/>',
+};
+
+export function navPageIcon(id, size = 15) {
+  return `<svg class="nav-icon" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${NAV_ICON_PATHS[id] || NAV_ICON_PATHS.home}</svg>`;
+}
+
+function navCountMarkup(id, counts, menu = false) {
+  const count = counts[id] || 0;
+  const always = ['library', 'inbox', 'collections'].includes(id);
+  if (id === 'reminders') {
+    return `<span class="${menu ? 'page-menu-count' : 'nav-count'}" data-reminder-badge ${count ? '' : 'hidden'}>${count}</span>`;
+  }
+  if (!always && (!menu || count <= 0)) return '';
+  return `<span class="${menu ? 'page-menu-count' : 'nav-count'}">${count}</span>`;
+}
+
+function renderTopNav(counts) {
+  const nav = $('#top-nav');
+  if (!nav) return;
+  const pages = orderedNavPages();
+  const signature = JSON.stringify([pages, pages.map((id) => counts[id] || 0)]);
+  if (nav.dataset.sig !== signature) {
+    nav.dataset.sig = signature;
+    nav.innerHTML = pages
+      .map((id) => {
+        const label = NAV_PAGE_LABELS[id] || id;
+        return `<button type="button" class="nav-link" data-nav="${esc(id)}" aria-label="${esc(label)}" title="${esc(label)}">
+          ${navPageIcon(id, 14)}
+          <span class="nav-label">${esc(label)}</span>
+          ${navCountMarkup(id, counts)}
+        </button>`;
+      })
+      .join('');
+  }
+}
+
+function renderSidebarNav(counts) {
+  const nav = $('#side-nav');
+  if (!nav) return;
+  const pages = orderedNavPages();
+  const primary = pages.filter((id) => ['home', 'library', 'inbox', 'collections'].includes(id));
+  const secondary = pages.filter((id) => !primary.includes(id));
+  const signature = JSON.stringify([pages, pages.map((id) => counts[id] || 0)]);
+  if (nav.dataset.sig === signature) return;
+  nav.dataset.sig = signature;
+  const group = (title, ids) => {
+    if (!ids.length) return '';
+    return `<div class="side-nav-group">
+      <p class="side-nav-group-label">${esc(title)}</p>
+      <div class="side-nav-links">
+        ${ids
+          .map((id) => {
+            const label = NAV_PAGE_LABELS[id] || id;
+            return `<button type="button" class="side-nav-link" data-nav="${esc(id)}" title="${esc(label)}">
+              ${navPageIcon(id, 16)}
+              <span class="side-nav-label">${esc(label)}</span>
+              ${navCountMarkup(id, counts)}
+            </button>`;
+          })
+          .join('')}
+      </div>
+    </div>`;
+  };
+  const body = pages.length
+    ? `${group('Pages', primary)}${group('Workspace', secondary)}`
+    : '<p class="side-nav-empty">All pages are hidden. Restore them in Navigation settings.</p>';
+  nav.innerHTML = `<div class="side-nav-panel">
+    <div class="side-nav-head">
+      <span class="side-nav-title">Navigation</span>
+      <button type="button" class="side-nav-manage" data-action="open-settings" data-settings-section="navigation" aria-label="Open Navigation settings" title="Navigation settings">${icon('settings', 14)}</button>
+    </div>
+    ${body}
+    <div class="side-nav-foot">
+      <button type="button" class="side-nav-capture" data-action="open-capture" title="Capture something">${navPageIcon('capture', 15)}<span>Capture</span><kbd data-shortcut-hint="capture">C</kbd></button>
+    </div>
+  </div>`;
+}
+
+function renderPageMenu(counts) {
+  const menu = $('#page-menu');
+  if (!menu) return;
+  const pages = menuNavPages();
+  const hiddenCount = pages.filter((id) => navPageHidden(id)).length;
+  const signature = JSON.stringify([pages, state.route, pages.map((id) => counts[id] || 0), pages.map((id) => navPageHidden(id))]);
+  if (menu.dataset.sig === signature) return;
+  menu.dataset.sig = signature;
+  menu.innerHTML = `
+    <div class="page-menu-head"><span>All pages</span><span class="page-menu-total">${pages.length} available${hiddenCount ? ` · ${hiddenCount} hidden` : ''}</span></div>
+    <div class="page-menu-grid">
+      ${pages
+        .map((id) => {
+          const active = id === state.route;
+          const hidden = navPageHidden(id);
+          const label = NAV_PAGE_LABELS[id] || id;
+          return `<button type="button" role="menuitem" class="page-menu-item${active ? ' is-active' : ''}${hidden ? ' is-hidden-page' : ''}" data-nav="${esc(id)}"${active ? ' aria-current="page"' : ''} aria-label="${esc(label)}${hidden ? ' (hidden from navigation bar)' : ''}">
+            <span class="page-menu-item-main">${navPageIcon(id, 14)}<span class="page-menu-item-label">${esc(label)}</span></span>
+            <span class="page-menu-item-meta">${hidden ? '<span class="page-menu-hidden">Hidden</span>' : ''}${navCountMarkup(id, counts, true)}${active ? '<span class="page-menu-now">Current</span>' : ''}</span>
+          </button>`;
+        })
+        .join('')}
+    </div>
+    <div class="page-menu-foot">
+      <button type="button" class="page-menu-manage" data-action="open-settings" data-settings-section="navigation">${icon('settings', 13)}<span>Reorder or hide pages</span></button>
+    </div>`;
+}
+
+function renderBottomNav(counts) {
+  const nav = $('#bottom-nav');
+  if (!nav) return;
+  const visible = orderedNavPages().filter((id) => id !== 'home');
+  const pages = ['home', ...visible.slice(0, 2)];
+  const signature = JSON.stringify(pages);
+  if (nav.dataset.sig === signature) return;
+  nav.dataset.sig = signature;
+  const link = (id) => {
+    const label = NAV_PAGE_LABELS[id] || id;
+    return `<button type="button" class="bottom-link" data-nav="${esc(id)}" aria-label="${esc(label)}" title="${esc(label)}">
+      ${navPageIcon(id, 20)}
+      <span>${esc(label)}</span>
+    </button>`;
+  };
+  nav.style.gridTemplateColumns = `repeat(${pages.length + 1}, minmax(0, 1fr))`;
+  nav.innerHTML = `${pages.map(link).join('')}
+    <button type="button" class="bottom-link bottom-link--capture" data-action="open-capture" aria-label="Capture" title="Capture">
+      <span class="bottom-capture-mark" aria-hidden="true">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+      </span>
+      <span>Capture</span>
+    </button>`;
+}
+
+export function renderNavState() {
+  const counts = navPageCounts();
+  renderTopNav(counts);
+  renderSidebarNav(counts);
+  renderBottomNav(counts);
+  renderPageMenu(counts);
+  document.documentElement.dataset.navLayout = normalizeAppSettings(state.library.settings).navLayout === 'side' ? 'side' : 'top';
+  $$('.nav-link, .side-nav-link, .bottom-link, .page-menu-item').forEach((button) => {
     const active = button.dataset.nav === state.route;
     button.classList.toggle('is-active', active);
     if (active) button.setAttribute('aria-current', 'page');
@@ -207,7 +389,16 @@ function libraryResultsMarkup() {
   if (!state.library.items.length) return libraryEmptyMarkup();
   const list = filteredLibraryItems();
   if (!list.length) return emptyFilterMarkup();
-  return `<div class="card-grid">${list.map((item, index) => cardMarkup(item, index)).join('')}</div>`;
+  const visible = list.slice(0, libraryVisibleLimit);
+  const more = pagingMoreMarkup({
+    remaining: list.length - visible.length,
+    pageSize: LIBRARY_PAGE_SIZE,
+    count: list.length,
+    visible: visible.length,
+    attribute: 'data-library-more',
+    noun: 'item',
+  });
+  return `<div class="card-grid">${visible.map((item, index) => cardMarkup(item, index)).join('')}</div>${more}`;
 }
 
 function libraryToolbarMarkup() {
@@ -252,7 +443,7 @@ function libraryToolbarMarkup() {
       </div>
     </section>
     <div class="result-bar">
-      <p id="result-count" aria-live="polite">${esc(resultSummary(count))}</p>
+      <p id="result-count" aria-live="polite">${esc(resultSummary(count, Math.min(libraryVisibleLimit, count)))}</p>
       <p class="result-hint">Hover for notes · Click to open</p>
     </div>`;
 }
@@ -302,12 +493,21 @@ function shelfItemsMarkup(collection) {
   const total = state.library.items.filter((item) => item.collectionId === collection.id).length;
   const items = shelfCollectionItems(collection.id, state.shelfQuery);
   if (items.length) {
-    return `<div class="card-grid shelf-card-grid">${items
+    const visible = items.slice(0, shelfVisibleLimit);
+    const more = pagingMoreMarkup({
+      remaining: items.length - visible.length,
+      pageSize: SHELF_PAGE_SIZE,
+      count: items.length,
+      visible: visible.length,
+      attribute: 'data-shelf-more',
+      noun: 'item',
+    });
+    return `<div class="card-grid shelf-card-grid">${visible
       .map(
         (item, index) =>
           `<div class="shelf-card-cell">${cardMarkup(item, index)}<button type="button" class="card-discover-btn" data-discover-id="${esc(item.id)}" aria-label="Discover ideas related to ${esc(item.title || 'this item')}">${icon('sparkle', 12)} Discover</button></div>`
       )
-      .join('')}</div>`;
+      .join('')}</div>${more}`;
   }
   if (state.shelfQuery.trim()) {
     return `<div class="shelf-empty">
@@ -378,7 +578,7 @@ function shelfCollectionMarkup() {
 
   return `<section class="shelf-stage${collection ? '' : ' is-unassigned'}" id="shelf-stage" data-shelf-stage="${slot}" aria-label="Shelf ${pad2(slot + 1)}: ${esc(title)}">
     <aside class="shelf-stage-visual${image ? '' : ' is-neutral'}" data-pattern="${slot % 4}">
-      ${image ? `<img class="shelf-img shelf-stage-img" src="${esc(image)}" alt="" decoding="async">` : ''}
+      ${image ? `<img class="shelf-img shelf-stage-img${coverCropClass(entry.coverCrop)}" src="${esc(image)}"${coverCropStyle(entry.coverCrop)} alt="" decoding="async">` : ''}
       <span class="shelf-stage-shade" aria-hidden="true"></span>
       <button type="button" class="shelf-back-btn" data-shelf-back="${slot}" aria-label="Back to opening shelves">${icon('arrowLeft', 14)}<span>Back</span></button>
       <div class="shelf-stage-face">
@@ -441,9 +641,11 @@ function homeMarkup() {
         <p class="field-help">Your opening shelf is home. Pick a shelf to open its collection, or go to <button type="button" class="link-btn" data-nav="library">Library</button> for everything you have saved.</p>
         <div class="home-foot-actions">
           <button type="button" class="btn btn-quiet btn-small" data-nav="inbox">${icon('inbox', 14)} Inbox</button>
+          <button type="button" class="btn btn-quiet btn-small" data-action="quick-capture">${icon('paste', 14)} Quick capture</button>
           <button type="button" class="btn btn-accent btn-small" data-action="open-capture">${icon('plus', 14)} Capture something</button>
         </div>
       </div>
+      ${homePanelsMarkup()}
     </section>`;
 }
 
@@ -475,14 +677,15 @@ function syncLibraryHash() {
   if (location.hash !== target) history.replaceState(null, '', target);
 }
 
-export function updateLibraryResults() {
+export function updateLibraryResults({ resetPage = true } = {}) {
   const grid = $('#grid-region');
   if (!grid) return;
+  if (resetPage) libraryVisibleLimit = LIBRARY_PAGE_SIZE;
   const list = filteredLibraryItems();
   grid.innerHTML = libraryResultsMarkup();
   hydrateImages(grid);
   const countEl = $('#result-count');
-  if (countEl) countEl.textContent = resultSummary(list.length);
+  if (countEl) countEl.textContent = resultSummary(list.length, Math.min(libraryVisibleLimit, list.length));
   const clear = $('#clear-filters');
   if (clear) clear.hidden = !hasActiveFilters();
   $$('.seg-btn', $('#view')).forEach((button) => {
@@ -735,13 +938,21 @@ function mountShelfCollectionControls() {
   const search = stage.querySelector('#shelf-search');
   search?.addEventListener('input', () => {
     state.shelfQuery = search.value;
+    shelfVisibleLimit = SHELF_PAGE_SIZE;
     updateShelfItems();
   });
 
   stage.querySelector('.shelf-stage-panel')?.addEventListener('click', (event) => {
     const target = event.target instanceof Element ? event.target : null;
-    if (!target?.closest('[data-clear-shelf-query]')) return;
+    if (!target) return;
+    if (target.closest('[data-shelf-more]')) {
+      shelfVisibleLimit += SHELF_PAGE_SIZE;
+      updateShelfItems();
+      return;
+    }
+    if (!target.closest('[data-clear-shelf-query]')) return;
     state.shelfQuery = '';
+    shelfVisibleLimit = SHELF_PAGE_SIZE;
     if (search) {
       search.value = '';
       search.focus();
@@ -787,6 +998,12 @@ function mountShelfCollectionControls() {
 }
 
 function mountViewControls() {
+  const gridRegion = $('#grid-region');
+  gridRegion?.addEventListener('click', (event) => {
+    if (!(event.target instanceof Element) || !event.target.closest('[data-library-more]')) return;
+    libraryVisibleLimit += LIBRARY_PAGE_SIZE;
+    updateLibraryResults({ resetPage: false });
+  });
   const search = $('#search-input');
   if (search) {
     search.addEventListener('input', () => {
@@ -838,6 +1055,19 @@ function mountInboxControls() {
   const view = $('#view');
   if (!view) return;
   if (!(state.selected instanceof Set)) state.selected = new Set();
+  if (view.dataset.inboxMoreBound !== 'true') {
+    view.dataset.inboxMoreBound = 'true';
+    view.addEventListener('click', (event) => {
+      const target = event.target instanceof Element ? event.target.closest('[data-inbox-more]') : null;
+      if (!target) return;
+      inboxVisibleLimit += INBOX_PAGE_SIZE;
+      const scroll = window.scrollY;
+      view.innerHTML = inboxMarkup();
+      hydrateImages(view);
+      mountInboxControls();
+      window.scrollTo(0, scroll);
+    });
+  }
   updateInboxSelectionUi(view);
   $$('[data-select-item]', view).forEach((checkbox) => {
     checkbox.addEventListener('change', () => {
@@ -978,7 +1208,7 @@ export async function markFocusedInboxReviewed() {
 function inboxCardMarkup(item, index) {
   const selected = state.selected instanceof Set && state.selected.has(item.id);
   return `<div class="card-cell${selected ? ' is-selected' : ''}" data-card-id="${esc(item.id)}">
-    <button class="item-card" type="button" data-item-id="${esc(item.id)}" data-tone="${coverTone(item)}" data-type="${esc(item.type)}" style="--i:${index}">${cardInnerMarkup(item, { indexLabel: pad2(index + 1) })}</button>
+    <button class="item-card" type="button" data-item-id="${esc(item.id)}" data-tone="${coverTone(item)}" data-type="${esc(item.type)}" style="--i:${index % 24}">${cardInnerMarkup(item, { indexLabel: pad2(index + 1) })}</button>
     <label class="card-check" title="Select for batch actions">
       <input type="checkbox" data-select-item="${esc(item.id)}"${selected ? ' checked' : ''} />
       <span class="card-check-box" aria-hidden="true">${icon('check', 12)}</span>
@@ -1040,22 +1270,28 @@ function inboxMarkup() {
       <p>${esc(countLabel(items.length, 'item'))} waiting · newest first</p>
       <p class="result-hint">Hover for notes · Click to open</p>
     </div>
-    <div class="card-grid inbox-grid">${items.map((item, index) => inboxCardMarkup(item, index)).join('')}</div>`;
+    <div class="card-grid inbox-grid">${items.slice(0, inboxVisibleLimit).map((item, index) => inboxCardMarkup(item, index)).join('')}</div>
+    ${pagingMoreMarkup({
+      remaining: items.length - Math.min(items.length, inboxVisibleLimit),
+      pageSize: INBOX_PAGE_SIZE,
+      count: items.length,
+      visible: Math.min(items.length, inboxVisibleLimit),
+      attribute: 'data-inbox-more',
+      noun: 'item',
+    })}`;
 }
 
 /* ------------------------------------------------------------------ */
 /* Collections                                                         */
 /* ------------------------------------------------------------------ */
 
-function collectionCardMarkup(collection, index) {
-  const items = state.library.items
-    .filter((item) => item.collectionId === collection.id)
-    .sort(byDateDesc);
+function collectionCardMarkup(collection, index, items = []) {
   const thumbs = items
     .slice(0, 3)
     .map((item) => `<span class="collection-thumb">${coverMarkup(item)}</span>`)
     .join('');
   const description = collection.description || 'No description yet.';
+  const coverSrc = localImageSrc(collection.cover);
 
   return `<article class="collection-card" style="--collection-color:${safeColor(collection.color)}">
     <span class="collection-bar" aria-hidden="true"></span>
@@ -1064,7 +1300,9 @@ function collectionCardMarkup(collection, index) {
         <span class="collection-no">${String(index + 1).padStart(2, '0')}</span>
         <span class="collection-count">${esc(countLabel(items.length, 'item'))}</span>
       </span>
-      <span class="collection-thumbs${items.length ? '' : ' is-empty'}">${items.length ? thumbs : '<span class="thumbs-empty">Empty for now</span>'}</span>
+      ${coverSrc
+        ? `<span class="collection-thumbs collection-cover"><img class="collection-cover-img${coverCropClass(collection.coverCrop)}" src="${esc(coverSrc)}"${coverCropStyle(collection.coverCrop)} alt="" loading="lazy" decoding="async"></span>`
+        : `<span class="collection-thumbs${items.length ? '' : ' is-empty'}">${items.length ? thumbs : '<span class="thumbs-empty">Empty for now</span>'}</span>`}
       <span class="collection-info">
         <span class="collection-name">${esc(collection.name)}</span>
         <span class="collection-desc">${esc(description)}</span>
@@ -1078,6 +1316,14 @@ function collectionCardMarkup(collection, index) {
 function collectionsMarkup() {
   const { collections, items } = state.library;
   const unsorted = items.filter((item) => !item.collectionId);
+  const itemsByCollection = new Map();
+  for (const item of items) {
+    if (!item.collectionId) continue;
+    const list = itemsByCollection.get(item.collectionId);
+    if (list) list.push(item);
+    else itemsByCollection.set(item.collectionId, [item]);
+  }
+  for (const list of itemsByCollection.values()) list.sort(byDateDesc);
   const head = `
     <section class="view-head">
       <div class="view-head-copy">
@@ -1089,7 +1335,7 @@ function collectionsMarkup() {
     </section>`;
 
   const grid = collections.length
-    ? `<div class="collection-grid">${collections.map((collection, index) => collectionCardMarkup(collection, index)).join('')}</div>`
+    ? `<div class="collection-grid">${collections.map((collection, index) => collectionCardMarkup(collection, index, itemsByCollection.get(collection.id) || [])).join('')}</div>`
     : emptyStateMarkup({
         eyebrow: 'No collections yet',
         title: 'Groups can wait<br><em>until you need them.</em>',
@@ -1117,10 +1363,16 @@ function collectionsMarkup() {
 export function renderView() {
   const view = $('#view');
   if (!view) return;
+  libraryVisibleLimit = LIBRARY_PAGE_SIZE;
+  inboxVisibleLimit = INBOX_PAGE_SIZE;
+  shelfVisibleLimit = SHELF_PAGE_SIZE;
   if (state.route === 'home') view.innerHTML = state.shelfSlot !== null ? shelfCollectionMarkup() : homeMarkup();
   else if (state.route === 'inbox') view.innerHTML = inboxMarkup();
   else if (state.route === 'collections') view.innerHTML = collectionsMarkup();
   else if (state.route === 'games') view.innerHTML = launcherMarkup();
+  else if (state.route === 'projects') view.innerHTML = projectsMarkup();
+  else if (state.route === 'workflows') view.innerHTML = workflowsMarkup();
+  else if (state.route === 'devices') view.innerHTML = devicesMarkup();
   else if (state.route === 'reminders') view.innerHTML = remindersMarkup();
   else if (state.route === 'email') view.innerHTML = emailMarkup();
   else view.innerHTML = libraryMarkup();
@@ -1128,4 +1380,8 @@ export function renderView() {
   mountViewControls();
   if (state.route === 'inbox') mountInboxControls();
   if (state.route === 'reminders') mountRemindersView();
+  if (state.route === 'projects') mountProjectsView();
+  if (state.route === 'devices') mountDevicesView();
+  if (state.route === 'games') mountLauncherView();
+  if (state.route === 'home') mountHomePanels();
 }

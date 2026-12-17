@@ -24,8 +24,10 @@ import {
   isoFromLocal,
   debounce,
   readableInk,
+  localImageSrc,
 } from './utils.js';
-import { inspectorVisualMarkup } from './covers.js';
+import { inspectorVisualMarkup, coverCropClass, coverCropStyle } from './covers.js';
+import { openCoverAdjuster } from './cover-adjust.js';
 import { suggestFor, hasSuggestions } from './suggest.js';
 import { openDiscovery } from './discovery.js';
 import { createTagEditor } from './tageditor.js';
@@ -152,6 +154,26 @@ function updateDetailChrome(modal) {
   if (typeEl) typeEl.textContent = typeLabel(draft.type);
   const collectionEl = layer.querySelector('#inspector-collection-label');
   if (collectionEl) collectionEl.textContent = collectionName(draft.collectionId);
+
+  /* Keep the thought note preview and the inline editor in sync with the right-hand field. */
+  const notePreview = layer.querySelector('#thought-note-preview');
+  if (notePreview) {
+    const hasNote = Boolean(String(draft.note || '').trim());
+    notePreview.textContent = hasNote ? draft.note : 'Add a note…';
+    notePreview.classList.toggle('is-empty', !hasNote);
+  }
+  const noteInput = layer.querySelector('#thought-note-input');
+  if (noteInput && modal.detail?.noteEditing && noteInput.value !== draft.note) {
+    const focused = document.activeElement === noteInput;
+    noteInput.value = draft.note;
+    if (focused) {
+      try {
+        noteInput.setSelectionRange(noteInput.value.length, noteInput.value.length);
+      } catch {
+        // Selection APIs can throw if the field is not visible yet.
+      }
+    }
+  }
 }
 
 function refreshDetailSuggestions(modal) {
@@ -319,18 +341,23 @@ export function openInspector(itemId, trigger = null) {
     backgroundColor: item.backgroundColor || '',
   };
   const url = safeUrl(item.url);
+  const isThought = item.type === 'thought';
+  const headlineMarkup = `<div class="visual-headline${isThought ? ' thought-headline' : ''}">
+        <p class="visual-kicker">No. ${pad2(index)} <span aria-hidden="true">/</span> <span id="visual-type-label">${esc(typeLabel(draft.type))}</span></p>
+        <p class="visual-title" id="visual-title">${esc(draft.title.trim() || 'Untitled')}</p>
+        ${isThought ? '<p class="thought-edit-hint" id="thought-edit-hint" aria-live="polite">Click the note to edit</p>' : ''}
+      </div>`;
 
   const html = `<section class="modal inspector" role="dialog" aria-modal="true" aria-labelledby="detail-title">
     <button type="button" class="icon-btn inspector-close" data-close-modal aria-label="Close item details">${icon('close', 18)}</button>
-    <div class="inspector-visual" data-tone="${item.type === 'thought' ? 'light' : 'dark'}">
-      ${inspectorVisualMarkup(item, { background: draft.backgroundColor })}
-      <div class="visual-headline">
-        <p class="visual-kicker">No. ${pad2(index)} <span aria-hidden="true">/</span> <span id="visual-type-label">${esc(typeLabel(draft.type))}</span></p>
-        <p class="visual-title" id="visual-title">${esc(draft.title.trim() || 'Untitled')}</p>
-      </div>
+    <div class="inspector-visual${isThought ? ' inspector-visual--thought' : ''}" data-tone="${isThought ? 'light' : 'dark'}">
+      ${isThought ? inspectorVisualMarkup(item, { background: draft.backgroundColor, headline: headlineMarkup }) : `${inspectorVisualMarkup(item, { background: draft.backgroundColor })}${headlineMarkup}`}
       <div class="visual-bar">
         <span class="status-pill status-${draft.reviewStatus}" id="visual-status">${statusPillInner(draft.reviewStatus)}</span>
-        <a class="visual-link" id="visual-open-link" ${url ? `href="${esc(url)}" target="_blank" rel="noopener noreferrer"` : 'hidden'}>Open original ${icon('arrowUpRight', 14)}</a>
+        <div class="visual-bar-actions">
+          ${item.image ? `<button type="button" class="visual-adjust-btn" id="detail-adjust-cover">${icon('image', 13)}<span>Adjust cover</span></button>` : ''}
+          <a class="visual-link" id="visual-open-link" ${url ? `href="${esc(url)}" target="_blank" rel="noopener noreferrer"` : 'hidden'}>Open original ${icon('arrowUpRight', 14)}</a>
+        </div>
       </div>
     </div>
 
@@ -448,6 +475,163 @@ export function openInspector(itemId, trigger = null) {
 
       autosizeTitle(layer.querySelector('#detail-title'));
 
+      /* Inline note editing inside the coloured thought panel, synced with #detail-note. */
+      if (isThought) {
+        const notePreview = layer.querySelector('#thought-note-preview');
+        const noteArea = layer.querySelector('#thought-note-area');
+        const detailNote = layer.querySelector('#detail-note');
+        const editHint = layer.querySelector('#thought-edit-hint');
+        const thoughtSurface = layer.querySelector('.visual-thought');
+        detail.noteEditing = false;
+
+        const setEditHint = (editing) => {
+          if (editHint) {
+            editHint.textContent = editing
+              ? 'Editing note — Save changes to keep · Esc to finish'
+              : 'Click the note to edit';
+          }
+        };
+        const ensureNoteInput = () => {
+          let input = layer.querySelector('#thought-note-input');
+          if (input) return input;
+          input = document.createElement('textarea');
+          input.id = 'thought-note-input';
+          input.className = 'visual-thought-input';
+          input.setAttribute('aria-label', 'Note');
+          input.placeholder = 'Add a note…';
+          input.spellcheck = true;
+          input.rows = 3;
+          noteArea?.appendChild(input);
+          return input;
+        };
+        const exitNoteEdit = ({ focusPreview = false } = {}) => {
+          if (!detail.noteEditing) return;
+          detail.noteEditing = false;
+          const input = layer.querySelector('#thought-note-input');
+          if (input) {
+            draft.note = input.value;
+            if (detailNote) detailNote.value = input.value;
+            input.remove();
+          }
+          noteArea?.classList.remove('is-editing');
+          thoughtSurface?.classList.remove('is-note-editing');
+          if (notePreview) {
+            notePreview.hidden = false;
+            notePreview.setAttribute('aria-expanded', 'false');
+          }
+          setEditHint(false);
+          updateDetailChrome(active);
+          detail.refreshSoon();
+          if (focusPreview && notePreview) notePreview.focus({ preventScroll: true });
+        };
+        const enterNoteEdit = () => {
+          if (detail.noteEditing) return;
+          readDetailDraft(active);
+          detail.noteEditing = true;
+          const input = ensureNoteInput();
+          input.value = draft.note;
+          input.hidden = false;
+          if (notePreview) {
+            notePreview.hidden = true;
+            notePreview.setAttribute('aria-expanded', 'true');
+          }
+          noteArea?.classList.add('is-editing');
+          thoughtSurface?.classList.add('is-note-editing');
+          setEditHint(true);
+          input.focus({ preventScroll: true });
+          const end = input.value.length;
+          try {
+            input.setSelectionRange(end, end);
+          } catch {
+            // Selection APIs can throw if the field is not visible yet.
+          }
+        };
+
+        notePreview?.setAttribute('aria-expanded', 'false');
+        notePreview?.addEventListener(
+          'click',
+          (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            enterNoteEdit();
+          },
+          { signal }
+        );
+        notePreview?.addEventListener(
+          'keydown',
+          (event) => {
+            if (event.key !== 'Enter' && event.key !== ' ') return;
+            event.preventDefault();
+            event.stopPropagation();
+            enterNoteEdit();
+          },
+          { signal }
+        );
+        noteArea?.addEventListener(
+          'input',
+          (event) => {
+            const input =
+              event.target instanceof HTMLTextAreaElement && event.target.id === 'thought-note-input' ? event.target : null;
+            if (!input || !detail.noteEditing) return;
+            draft.note = input.value;
+            if (detailNote) detailNote.value = input.value;
+            updateDetailChrome(active);
+            detail.refreshSoon();
+          },
+          { signal }
+        );
+        noteArea?.addEventListener(
+          'keydown',
+          (event) => {
+            const input =
+              event.target instanceof HTMLTextAreaElement && event.target.id === 'thought-note-input' ? event.target : null;
+            if (!input || !detail.noteEditing) return;
+            if (event.key === 'Escape' || (event.key === 'Enter' && (event.ctrlKey || event.metaKey))) {
+              event.preventDefault();
+              event.stopPropagation();
+              exitNoteEdit({ focusPreview: true });
+            }
+          },
+          { signal }
+        );
+        noteArea?.addEventListener(
+          'focusout',
+          (event) => {
+            const input =
+              event.target instanceof HTMLTextAreaElement && event.target.id === 'thought-note-input' ? event.target : null;
+            if (!input || !detail.noteEditing) return;
+            // Keep the inline editor mounted while the pointer moves to the action bar.
+            // Closing it on mousedown shifts the footer before mouseup, which can make
+            // Save changes miss the click. The click handler below closes it after the click.
+            if (event.relatedTarget instanceof Element && event.relatedTarget.closest('.inspector-foot')) return;
+            exitNoteEdit();
+          },
+          { signal }
+        );
+        layer.addEventListener(
+          'focusin',
+          (event) => {
+            if (!detail.noteEditing) return;
+            const target = event.target;
+            if (target instanceof Element && (target.id === 'thought-note-input' || target.closest('.inspector-foot'))) return;
+            exitNoteEdit();
+          },
+          { signal }
+        );
+        layer.addEventListener(
+          'click',
+          (event) => {
+            if (!detail.noteEditing) return;
+            if (!(event.target instanceof Element) || !event.target.closest('.inspector-foot')) return;
+            window.setTimeout(() => {
+              if (detail.noteEditing && state.modal === active) exitNoteEdit();
+            }, 0);
+          },
+          { signal }
+        );
+        noteArea?.addEventListener('click', (event) => event.stopPropagation(), { signal });
+      }
+
       const tagsMount = layer.querySelector('#detail-tags');
       detail.tagEditor = createTagEditor({
         tags: draft.tags,
@@ -563,6 +747,41 @@ export function openInspector(itemId, trigger = null) {
         'click',
         () => {
           openDiscovery(item.id, layer.querySelector('#detail-discover'));
+        },
+        { signal }
+      );
+
+      layer.querySelector('#detail-adjust-cover')?.addEventListener(
+        'click',
+        () => {
+          const live = state.library.items.find((entry) => entry.id === item.id);
+          if (!live?.image) return;
+          openCoverAdjuster({
+            src: localImageSrc(live.image),
+            crop: live.coverCrop || null,
+            aspect: 3 / 4.5,
+            title: draft.title.trim() || live.title || 'Item',
+            destination: 'library cards',
+            onSave: async (coverCrop) => {
+              const data = await api(`/api/items/${encodeURIComponent(live.id)}`, {
+                method: 'PATCH',
+                body: { coverCrop },
+              });
+              const saved = data.item || { ...live, coverCrop };
+              live.coverCrop = saved.coverCrop || null;
+              const img = layer.querySelector('.inspector-visual .visual-img');
+              if (img) {
+                img.classList.toggle('is-cropped', Boolean(saved.coverCrop));
+                img.removeAttribute('style');
+                if (saved.coverCrop) {
+                  const attr = coverCropStyle(saved.coverCrop).match(/style="([^"]+)"/);
+                  if (attr) img.setAttribute('style', attr[1]);
+                }
+              }
+              await refreshAfterWrite();
+              showToast(saved.coverCrop ? 'Cover position saved.' : 'Cover position reset.');
+            },
+          });
         },
         { signal }
       );

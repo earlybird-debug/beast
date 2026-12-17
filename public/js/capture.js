@@ -5,8 +5,10 @@ import {
   api,
   openBaseModal,
   closeBaseModal,
+  openConfirm,
   collectionById,
   showToast,
+  normalizeAppSettings,
 } from './core.js';
 import { esc, icon, normalizeUserUrl, hostOf, debounce } from './utils.js';
 import { suggestFor, hasSuggestions } from './suggest.js';
@@ -266,6 +268,12 @@ async function loadPreview(modal, force = false) {
   if (!draft || draft.type !== 'link') return;
 
   syncCaptureFields(modal);
+  if (normalizeAppSettings(state.library.settings).privacy.allowLinkPreviews === false) {
+    draft.fetchState = 'error';
+    draft.fetchMessage = 'External link previews are paused in Settings → Privacy.';
+    updateCaptureFetchStatus(modal);
+    return;
+  }
   const normalized = normalizeUserUrl(draft.url);
   if (!normalized) {
     draft.fetchState = 'error';
@@ -543,6 +551,81 @@ async function uploadImageBlob(blob) {
   return data.image;
 }
 
+/** Save a compact clipboard capture using the same upload and item endpoints as full capture. */
+export async function saveQuickCapture({ type, url = '', title = '', note = '', imageBlob = null, collectionId = '' }) {
+  const payload = {
+    type,
+    title: String(title || '').trim(),
+    note: String(note || '').trim(),
+    tags: [],
+    collectionId: collectionId || null,
+    backgroundColor: null,
+  };
+  if (type === 'link') {
+    const normalized = normalizeUserUrl(url);
+    if (!normalized) throw new Error('That clipboard text is not a valid web address.');
+    payload.url = normalized;
+    payload.source = '';
+    payload.image = null;
+    payload.imageAlt = payload.title || hostOf(normalized) || '';
+  } else if (type === 'thought') {
+    if (!payload.note) throw new Error('Write a thought first.');
+  } else if (type === 'image') {
+    if (!imageBlob) throw new Error('There is no clipboard image to save.');
+    const file = imageBlob instanceof File ? imageBlob : new File([imageBlob], 'clipboard.png', { type: imageBlob.type || 'image/png' });
+    const prepared = await prepareImageFile(file);
+    payload.image = await uploadImageBlob(prepared);
+    payload.imageAlt = payload.title || 'Clipboard image';
+    payload.url = '';
+    payload.source = '';
+  } else {
+    throw new Error('Choose a capture type.');
+  }
+  const response = await api('/api/items', { method: 'POST', body: payload });
+  return response.item;
+}
+
+/** True when a capture popover or quick capture has content that is not saved yet. */
+export function captureIsDirty(modal) {
+  if (!modal) return false;
+  if (modal.kind === 'quick-capture') return Boolean(modal.quick?.dirty);
+  if (modal.kind !== 'capture') return false;
+  const draft = modal.capture?.draft;
+  if (!draft) return false;
+  return Boolean(
+    String(draft.url || '').trim() ||
+      String(draft.title || '').trim() ||
+      String(draft.note || '').trim() ||
+      String(draft.source || '').trim() ||
+      draft.pendingImage ||
+      draft.pendingImageUrl ||
+      draft.image ||
+      (Array.isArray(draft.tags) && draft.tags.length) ||
+      draft.collectionId
+  );
+}
+
+/** Ask before replacing or discarding an unsaved capture; otherwise run the action. */
+export function guardUnsavedCapture(proceed) {
+  const modal = state.modal;
+  if (!modal || !['capture', 'quick-capture'].includes(modal.kind) || !captureIsDirty(modal)) {
+    proceed();
+    return;
+  }
+  openConfirm({
+    eyebrow: 'Unsaved capture',
+    title: 'Replace this capture?',
+    bodyHtml: '<p>You have an unsaved capture open. Continuing will discard it. Save it first if you want to keep it.</p>',
+    confirmLabel: 'Discard and continue',
+    cancelLabel: 'Keep editing',
+    danger: true,
+    onConfirm: async () => {
+      closeBaseModal({ restoreFocus: false, force: true });
+      proceed();
+    },
+  });
+}
+
 async function submitCapture(modal) {
   const cap = modal.capture;
   const draft = cap.draft;
@@ -622,7 +705,7 @@ async function submitCapture(modal) {
       draft.pendingImageUrl = '';
     }
     draft.pendingImage = null;
-    closeBaseModal({ restoreFocus: false });
+    closeBaseModal({ restoreFocus: false, force: true });
     const refreshed = await refreshAfterWrite();
     if (refreshed) {
       showToast('Saved to Inbox.', {
@@ -643,14 +726,50 @@ async function submitCapture(modal) {
 /* Open capture                                                        */
 /* ------------------------------------------------------------------ */
 
-export function openCapture(preferredType = 'link', trigger = null) {
-  const type = ['link', 'thought', 'image'].includes(preferredType) ? preferredType : 'link';
+export function openCapture(preferredType = 'link', trigger = null, options = {}) {
+  const prefill = options?.prefill && typeof options.prefill === 'object' ? options.prefill : null;
+  const type = prefill && ['link', 'thought', 'image'].includes(prefill.type)
+    ? prefill.type
+    : ['link', 'thought', 'image'].includes(preferredType)
+      ? preferredType
+      : 'link';
   const draft = newCaptureDraft(type);
+  if (prefill) {
+    if (typeof prefill.url === 'string') draft.url = prefill.url;
+    if (typeof prefill.note === 'string') draft.note = prefill.note;
+    if (typeof prefill.title === 'string') {
+      draft.title = prefill.title;
+      if (prefill.title) draft.titleTouched = true;
+    }
+    if (typeof prefill.source === 'string') draft.source = prefill.source;
+    if (prefill.collectionId && collectionById(prefill.collectionId)) draft.collectionId = prefill.collectionId;
+    if (prefill.imageBlob instanceof Blob) {
+      draft.type = 'image';
+      draft.pendingImage = new File([prefill.imageBlob], 'clipboard.png', { type: prefill.imageBlob.type || 'image/png' });
+      draft.pendingImageUrl = URL.createObjectURL(draft.pendingImage);
+    }
+  }
 
   openBaseModal({
     kind: 'capture',
     html: captureShellMarkup(),
     trigger,
+    beforeClose: () => {
+      const modal = state.modal;
+      if (!modal || modal.kind !== 'capture' || !captureIsDirty(modal)) return true;
+      openConfirm({
+        eyebrow: 'Unsaved capture',
+        title: 'Discard this capture?',
+        bodyHtml: '<p>This capture has not been saved. Closing now will discard what you typed or pasted.</p>',
+        confirmLabel: 'Discard capture',
+        cancelLabel: 'Keep editing',
+        danger: true,
+        onConfirm: async () => {
+          closeBaseModal({ restoreFocus: false, force: true });
+        },
+      });
+      return false;
+    },
     initialFocus: (layer) =>
       layer.querySelector('#cap-url, #cap-note, [data-cap-dropzone]') || layer.querySelector('#cap-title'),
     onReady: (layer, signal, modal) => {

@@ -15,6 +15,87 @@ import { refreshAfterWrite } from './views.js';
 
 const BACKUP_APPS = new Set(['beast', 'commonplace']);
 
+function formatSnapshotBytes(value) {
+  const bytes = Number(value) || 0;
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function formatSnapshotTime(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return 'Unknown time';
+  return date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+function snapshotCountsLine(counts = {}) {
+  const parts = [
+    countLabel(counts.items || 0, 'item'),
+    countLabel(counts.collections || 0, 'collection'),
+    countLabel(counts.launcherEntries || 0, 'game/app'),
+  ];
+  if (counts.projects) parts.push(countLabel(counts.projects, 'project'));
+  if (counts.reminders) parts.push(countLabel(counts.reminders, 'reminder'));
+  if (counts.images) parts.push(`${counts.images} ${counts.images === 1 ? 'image' : 'images'}`);
+  return parts.join(' · ');
+}
+
+function previewChangeParts(change = {}) {
+  const parts = [];
+  if (change.added) parts.push(`${change.added} added`);
+  if (change.removed) parts.push(`${change.removed} removed`);
+  if (change.changed) parts.push(`${change.changed} changed`);
+  return parts;
+}
+
+function snapshotPreviewHtml(preview) {
+  const snapshot = preview.snapshot || {};
+  const changes = preview.changes || {};
+  const lines = [];
+  const categories = [
+    ['items', 'Items'],
+    ['collections', 'Collections'],
+    ['projects', 'Projects'],
+    ['workflows', 'Workflows'],
+    ['deviceProfiles', 'Audio profiles'],
+    ['launcherEntries', 'Games & apps'],
+    ['reminders', 'Reminders'],
+  ];
+  for (const [key, label] of categories) {
+    const parts = previewChangeParts(changes[key]);
+    if (!parts.length) continue;
+    const examples = [
+      ...(changes[key]?.examples?.added || []).map((name) => `add “${name}”`),
+      ...(changes[key]?.examples?.removed || []).map((name) => `remove “${name}”`),
+      ...(changes[key]?.examples?.changed || []).map((name) => `change “${name}”`),
+    ].slice(0, 3);
+    lines.push(`<li><strong>${esc(label)}:</strong> ${esc(parts.join(', '))}${examples.length ? ` <span class="fine">(${esc(examples.join('; '))})</span>` : ''}</li>`);
+  }
+  if (changes.shelves?.changed) {
+    lines.push(`<li><strong>Opening shelves:</strong> ${esc(changes.shelves.changed)} ${changes.shelves.changed === 1 ? 'slot differs' : 'slots differ'}</li>`);
+  }
+  if (changes.settings?.changed) {
+    lines.push('<li><strong>Settings:</strong> saved preferences differ</li>');
+  }
+  if (changes.images?.added || changes.images?.removed) {
+    const parts = [];
+    if (changes.images.added) parts.push(`${changes.images.added} image${changes.images.added === 1 ? '' : 's'} added from the snapshot`);
+    if (changes.images.removed) parts.push(`${changes.images.removed} current image${changes.images.removed === 1 ? '' : 's'} not in the snapshot`);
+    lines.push(`<li><strong>Images:</strong> ${esc(parts.join(', '))}</li>`);
+  }
+  if (changes.launcherMedia?.added || changes.launcherMedia?.removed) {
+    const parts = [];
+    if (changes.launcherMedia.added) parts.push(`${changes.launcherMedia.added} added from the snapshot`);
+    if (changes.launcherMedia.removed) parts.push(`${changes.launcherMedia.removed} not in the snapshot`);
+    lines.push(`<li><strong>Game/app images:</strong> ${esc(parts.join(', '))}</li>`);
+  }
+  const counts = snapshot.counts || preview.next?.counts || {};
+  const countLine = `Snapshot from ${formatSnapshotTime(snapshot.createdAt)}: ${snapshotCountsLine(counts)}.`;
+  return `<p>${esc(countLine)}</p>
+    <p>Restoring replaces your current data with this snapshot. A safety copy of your current data is saved in <code>data/backups/</code> first.</p>
+    ${lines.length ? `<p><strong>What will change</strong></p><ul>${lines.join('')}</ul>` : '<p>No differences found between your current data and this snapshot.</p>'}`;
+}
+
 export async function openDataModal(trigger = null) {
   if (!state.info) {
     try {
@@ -61,6 +142,17 @@ export async function openDataModal(trigger = null) {
             <p>One JSON file with all items, collections, opening shelf slots, and images. Keep it anywhere safe.</p>
           </div>
           <a class="btn btn-accent" id="export-backup" href="/api/export" download>${icon('download', 16)} Export backup</a>
+        </div>
+        <div class="data-action-row">
+          <div>
+            <h3>Automatic snapshots</h3>
+            <p>beast saves one complete snapshot at startup each day and keeps the last 7, plus up to 5 manual snapshots. Snapshots include items, images, shelves, projects, workflows, games/apps, reminders, and settings. They stay separate from import safety copies.</p>
+          </div>
+          <button type="button" class="btn btn-outline" id="snapshot-create-btn">Backup now</button>
+        </div>
+        <div class="snapshot-block">
+          <p class="fine" id="snapshot-summary">Loading snapshots…</p>
+          <ul class="device-profile-list snapshot-list" id="snapshot-list" aria-live="polite"></ul>
         </div>
         <div class="data-action-row">
           <div>
@@ -114,6 +206,81 @@ export async function openDataModal(trigger = null) {
         errorElement.hidden = true;
         errorElement.textContent = '';
       };
+
+      const snapshotList = layer.querySelector('#snapshot-list');
+      const snapshotSummary = layer.querySelector('#snapshot-summary');
+      const snapshotCreate = layer.querySelector('#snapshot-create-btn');
+      const renderSnapshots = (snapshots) => {
+        if (!snapshotList || !snapshotSummary) return;
+        snapshotSummary.textContent = snapshots.length
+          ? `${snapshots.length} saved ${snapshots.length === 1 ? 'snapshot' : 'snapshots'} in data/backups/snapshots/.`
+          : 'No saved snapshots yet. Use Backup now, or wait for the daily startup snapshot.';
+        snapshotList.innerHTML = snapshots
+          .map(
+            (snapshot) => `<li class="device-profile-row" data-snapshot-id="${esc(snapshot.id)}"><div><strong>${esc(formatSnapshotTime(snapshot.createdAt))}</strong><small>${esc(snapshotCountsLine(snapshot.counts))} · ${esc(formatSnapshotBytes(snapshot.sizeBytes))}</small></div><div class="device-profile-actions"><button type="button" class="btn btn-outline btn-small" data-snapshot-preview="${esc(snapshot.id)}">Preview &amp; restore</button></div></li>`
+          )
+          .join('');
+      };
+      const loadSnapshots = async () => {
+        try {
+          const data = await api('/api/snapshots');
+          renderSnapshots(Array.isArray(data.snapshots) ? data.snapshots : []);
+        } catch (error) {
+          if (snapshotSummary) snapshotSummary.textContent = 'Snapshots could not be loaded.';
+          showError(error?.message || 'Snapshots could not be loaded.');
+        }
+      };
+      snapshotCreate?.addEventListener(
+        'click',
+        async () => {
+          clearError();
+          snapshotCreate.disabled = true;
+          try {
+            await api('/api/snapshots', { method: 'POST' });
+            await loadSnapshots();
+            showToast('Snapshot saved.');
+          } catch (error) {
+            showError(error?.message || 'The snapshot could not be saved.');
+          } finally {
+            snapshotCreate.disabled = false;
+          }
+        },
+        { signal }
+      );
+      snapshotList?.addEventListener(
+        'click',
+        async (event) => {
+          const button = event.target instanceof Element ? event.target.closest('[data-snapshot-preview]') : null;
+          if (!button) return;
+          const id = button.dataset.snapshotPreview;
+          if (!id) return;
+          clearError();
+          button.disabled = true;
+          try {
+            const preview = await api(`/api/snapshots/${encodeURIComponent(id)}/preview`);
+            const snapshot = preview.snapshot || {};
+            openConfirm({
+              eyebrow: 'Automatic snapshot',
+              title: `Restore snapshot from ${formatSnapshotTime(snapshot.createdAt)}?`,
+              bodyHtml: snapshotPreviewHtml(preview),
+              confirmLabel: 'Restore snapshot',
+              danger: true,
+              onConfirm: async () => {
+                const result = await api(`/api/snapshots/${encodeURIComponent(snapshot.id || id)}/restore`, { method: 'POST' });
+                closeBaseModal({ restoreFocus: false });
+                const refreshed = await refreshAfterWrite();
+                if (refreshed) showToast(`Snapshot restored: ${countLabel(result.items, 'item')} restored.`);
+              },
+            });
+          } catch (error) {
+            showError(error?.message || 'That snapshot could not be read.');
+          } finally {
+            button.disabled = false;
+          }
+        },
+        { signal }
+      );
+      loadSnapshots();
 
       layer.querySelector('#manage-shelf-btn')?.addEventListener(
         'click',

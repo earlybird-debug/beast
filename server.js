@@ -1,7 +1,7 @@
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createReadStream, existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { createReadStream, existsSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import {
   copyFile,
   mkdir,
@@ -12,7 +12,8 @@ import {
   unlink,
   writeFile,
 } from 'node:fs/promises';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
+import { execFile } from 'node:child_process';
 import dns from 'node:dns/promises';
 import net from 'node:net';
 import { LABEL_FONTS, LABEL_FONT_DEFAULT } from './public/js/fonts.js';
@@ -39,12 +40,20 @@ const DATA_DIR = process.env.BEAST_DATA_DIR
     : path.join(__dirname, 'data');
 const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
 const BACKUP_DIR = path.join(DATA_DIR, 'backups');
+const SNAPSHOT_DIR = path.join(BACKUP_DIR, 'snapshots');
+const SNAPSHOT_AUTO_KEEP = 7;
+const SNAPSHOT_MANUAL_KEEP = 5;
+const SNAPSHOT_ID_PATTERN = /^(?:auto-\d{4}-\d{2}-\d{2}|manual-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z)$/;
+const BUILD_INFO_FILE = path.join(__dirname, 'build-info.json');
 const LIBRARY_FILE = path.join(DATA_DIR, 'library.json');
 const APP_ICON_FILE = path.join(DATA_DIR, 'app-icon.png');
 const PINTEREST_CONFIG_FILE = path.join(DATA_DIR, 'pinterest.json');
 const LAUNCHER_FILE = path.join(DATA_DIR, 'launcher.json');
 const LAUNCHER_MEDIA_DIR = path.join(DATA_DIR, 'launcher-media');
 const REMINDERS_FILE = path.join(DATA_DIR, 'reminders.json');
+const HUB_FILE = path.join(DATA_DIR, 'hub.json');
+const USER_CHANGELOG_FILE = path.join(__dirname, 'USER_CHANGELOG.md');
+const DEVICE_SCAN_SCRIPT = path.join(__dirname, 'device-scan.ps1');
 const APP_VERSION = (() => {
   if (process.env.BEAST_VERSION) return process.env.BEAST_VERSION;
   try {
@@ -87,6 +96,16 @@ const CONTEXT_MENU_DEFAULTS = {
   image: ['open', 'source', 'replace', 'pin', 'move', 'review', 'copy', 'delete'],
   thought: ['open', 'pin', 'move', 'review', 'copy', 'delete', 'background'],
 };
+const GLOBAL_SHORTCUT_DEFAULTS = { commandPalette: 'Ctrl+Alt+Space', quickCapture: 'Ctrl+Alt+C' };
+const MODULE_IDS = ['projects', 'workflows', 'devices', 'reminders', 'email', 'games'];
+const MODULE_DEFAULTS = { projects: true, workflows: true, devices: true, reminders: true, email: true, games: true };
+const NAV_PAGE_IDS = ['home', 'library', 'inbox', 'collections', 'projects', 'workflows', 'devices', 'games', 'reminders', 'email'];
+const NAV_LAYOUT_IDS = ['top', 'side'];
+const SEASONAL_EFFECT_IDS = ['off', 'falling', 'caps', 'both'];
+const BUTTON_STYLE_IDS = ['current', 'experimental'];
+const HOME_PANEL_IDS = ['favorites', 'recent', 'projects', 'reminders', 'games', 'devices'];
+const HOME_PANEL_DEFAULTS = HOME_PANEL_IDS.map((id) => ({ id, visible: true }));
+const GLOBAL_SHORTCUT_PATTERN = /^(?:(?:Ctrl|Alt|Shift|Win)\+){1,3}(?:[A-Z0-9]|Space|Tab|Enter|Backspace|Delete|Insert|Home|End|PageUp|PageDown|Up|Down|Left|Right|F(?:[1-9]|1[0-2]))$/;
 const DEFAULT_SETTINGS = {
   shelfHeight: 300,
   shelfShare: 20,
@@ -101,7 +120,122 @@ const DEFAULT_SETTINGS = {
   shortcuts: SHORTCUT_DEFAULTS,
   onboardingSeen: false,
   closeToTray: true,
+  globalShortcuts: GLOBAL_SHORTCUT_DEFAULTS,
+  modules: MODULE_DEFAULTS,
+  homePanels: HOME_PANEL_DEFAULTS,
+  navOrder: [...NAV_PAGE_IDS],
+  navLayout: 'top',
+  hiddenPages: [],
+  seasonalEffect: 'off',
+  buttonStyle: 'current',
+  steam: { steamId: '' },
+  privacy: { allowLinkPreviews: true },
 };
+
+function normalizeGlobalShortcutValue(value, fallback) {
+  if (typeof value !== 'string') return fallback;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 60) return fallback;
+  const parts = trimmed.split('+').map((part) => part.trim());
+  const modifiers = new Set();
+  for (const part of parts.slice(0, -1)) {
+    const key = part.toLowerCase();
+    if (key === 'ctrl' || key === 'control') modifiers.add('Ctrl');
+    else if (key === 'alt') modifiers.add('Alt');
+    else if (key === 'shift') modifiers.add('Shift');
+    else if (key === 'win' || key === 'super' || key === 'meta') modifiers.add('Win');
+    else return fallback;
+  }
+  const keyPart = parts[parts.length - 1] || '';
+  const key = keyPart.length === 1 ? keyPart.toUpperCase() : keyPart.charAt(0).toUpperCase() + keyPart.slice(1);
+  const order = ['Ctrl', 'Alt', 'Shift', 'Win'];
+  const canonical = [...order.filter((item) => modifiers.has(item)), key].join('+');
+  return GLOBAL_SHORTCUT_PATTERN.test(canonical) ? canonical : fallback;
+}
+
+function normalizeGlobalShortcuts(raw, fallback = GLOBAL_SHORTCUT_DEFAULTS) {
+  const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const base = fallback && typeof fallback === 'object' ? fallback : GLOBAL_SHORTCUT_DEFAULTS;
+  return {
+    commandPalette: normalizeGlobalShortcutValue(source.commandPalette ?? base.commandPalette, GLOBAL_SHORTCUT_DEFAULTS.commandPalette),
+    quickCapture: normalizeGlobalShortcutValue(source.quickCapture ?? base.quickCapture, GLOBAL_SHORTCUT_DEFAULTS.quickCapture),
+  };
+}
+
+function normalizeModules(raw, fallback = MODULE_DEFAULTS) {
+  const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const base = fallback && typeof fallback === 'object' ? fallback : MODULE_DEFAULTS;
+  const result = {};
+  for (const id of MODULE_IDS) {
+    result[id] = typeof source[id] === 'boolean' ? source[id] : typeof base[id] === 'boolean' ? base[id] : true;
+  }
+  return result;
+}
+
+function normalizeHomePanels(raw, fallback = HOME_PANEL_DEFAULTS) {
+  const base = Array.isArray(fallback) ? fallback : HOME_PANEL_DEFAULTS;
+  const source = Array.isArray(raw) ? raw : base;
+  const seen = new Set();
+  const result = [];
+  for (const item of source) {
+    const id = typeof item === 'string' ? item : item?.id;
+    if (!HOME_PANEL_IDS.includes(id) || seen.has(id)) continue;
+    seen.add(id);
+    result.push({ id, visible: item?.visible !== false });
+  }
+  const baseVisible = new Map(base.map((panel) => [panel.id, panel?.visible !== false]));
+  for (const id of HOME_PANEL_IDS) {
+    if (!seen.has(id)) result.push({ id, visible: baseVisible.get(id) ?? false });
+  }
+  return result;
+}
+
+function normalizeNavOrder(raw, fallback = NAV_PAGE_IDS) {
+  const base = Array.isArray(fallback) ? fallback : NAV_PAGE_IDS;
+  const source = Array.isArray(raw) ? raw : base;
+  const seen = new Set();
+  const result = [];
+  for (const id of source) {
+    if (typeof id !== 'string' || !NAV_PAGE_IDS.includes(id) || seen.has(id)) continue;
+    seen.add(id);
+    result.push(id);
+  }
+  for (const id of NAV_PAGE_IDS) {
+    if (!seen.has(id)) result.push(id);
+  }
+  return result;
+}
+
+function normalizeHiddenPages(raw, fallback = []) {
+  const base = Array.isArray(fallback) ? fallback : [];
+  const source = Array.isArray(raw) ? raw : base;
+  const seen = new Set();
+  const result = [];
+  for (const id of source) {
+    if (typeof id !== 'string' || !NAV_PAGE_IDS.includes(id) || seen.has(id)) continue;
+    seen.add(id);
+    result.push(id);
+  }
+  return result;
+}
+
+function normalizeChoice(raw, allowed, fallback) {
+  return allowed.includes(raw) ? raw : fallback;
+}
+
+function normalizeSteamSettings(raw, fallback = { steamId: '' }) {
+  const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const base = fallback && typeof fallback === 'object' ? fallback : { steamId: '' };
+  const rawId = String(source.steamId ?? base.steamId ?? '').trim();
+  return { steamId: /^\d{17}$/.test(rawId) ? rawId : '' };
+}
+
+function normalizePrivacySettings(raw, fallback = { allowLinkPreviews: true }) {
+  const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const base = fallback && typeof fallback === 'object' ? fallback : { allowLinkPreviews: true };
+  const value = source.allowLinkPreviews ?? base.allowLinkPreviews;
+  return { allowLinkPreviews: value !== false };
+}
 const LAUNCHER_KINDS = new Set(['program', 'shortcut', 'link']);
 const LAUNCHER_LINK_SCHEMES = new Set([
   'http:', 'https:', 'steam:', 'com.epicgames.launcher:', 'uplay:', 'origin:',
@@ -170,9 +304,81 @@ function sendJson(res, status, payload, extraHeaders = {}) {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
+    'Cross-Origin-Resource-Policy': 'same-origin',
     ...extraHeaders,
   });
   res.end(body);
+}
+
+/* ------------------------------------------------------------------ */
+/* Build identity and local request security                           */
+/* ------------------------------------------------------------------ */
+
+function sourceFingerprint(rootDir) {
+  const relativeFiles = ['server.js', 'discovery.js', 'package.json', 'public/index.html'];
+  const publicDir = path.join(rootDir, 'public');
+  try {
+    for (const name of readdirSync(publicDir).filter((entry) => entry.endsWith('.css')).sort()) {
+      relativeFiles.push(`public/${name}`);
+    }
+  } catch {
+    /* A partial source tree still gets a fingerprint from the files that exist. */
+  }
+  try {
+    for (const name of readdirSync(path.join(publicDir, 'js')).filter((entry) => entry.endsWith('.js')).sort()) {
+      relativeFiles.push(`public/js/${name}`);
+    }
+  } catch {
+    /* The desktop runtime always includes public/js. */
+  }
+  const hash = createHash('sha256');
+  for (const relative of relativeFiles) {
+    hash.update(relative);
+    hash.update('\0');
+    try {
+      hash.update(readFileSync(path.join(rootDir, ...relative.split('/'))));
+    } catch {
+      hash.update('missing');
+    }
+    hash.update('\0');
+  }
+  return hash.digest('hex');
+}
+
+let cachedBuildInfo = null;
+function getBuildInfo() {
+  if (cachedBuildInfo) return cachedBuildInfo;
+  let packaged = null;
+  try {
+    packaged = JSON.parse(readFileSync(BUILD_INFO_FILE, 'utf8'));
+  } catch {
+    packaged = null;
+  }
+  const sourceHash =
+    typeof packaged?.sourceHash === 'string' && /^[a-f0-9]{64}$/.test(packaged.sourceHash)
+      ? packaged.sourceHash
+      : sourceFingerprint(__dirname);
+  const builtAt = typeof packaged?.builtAt === 'string' && !Number.isNaN(Date.parse(packaged.builtAt)) ? packaged.builtAt : '';
+  cachedBuildInfo = { builtAt, sourceHash, packaged: Boolean(builtAt) };
+  return cachedBuildInfo;
+}
+
+function requestOriginAllowed(req) {
+  const origin = req.headers.origin;
+  if (origin === undefined) return true;
+  if (typeof origin !== 'string' || !origin) return false;
+  try {
+    const parsed = new URL(origin);
+    const host = String(req.headers.host || '').toLowerCase();
+    return parsed.protocol === 'http:' && parsed.host.toLowerCase() === host;
+  } catch {
+    return false;
+  }
+}
+
+function requestCrossSite(req) {
+  return String(req.headers['sec-fetch-site'] || '').toLowerCase() === 'cross-site';
 }
 
 function sendError(res, status, message) {
@@ -256,6 +462,22 @@ function cleanShelfImage(value) {
   return mediaExists(ref) ? ref : null;
 }
 
+/** Non-destructive cover crop in normalized source-image coordinates (0..1). */
+function normalizeCoverCrop(value) {
+  if (value === null || value === undefined) return null;
+  if (typeof value !== 'object' || Array.isArray(value)) return null;
+  const x = Number(value.x);
+  const y = Number(value.y);
+  const w = Number(value.w);
+  const h = Number(value.h);
+  if (![x, y, w, h].every(Number.isFinite)) return null;
+  const width = Math.round(Math.min(1, Math.max(0.05, w)) * 100000) / 100000;
+  const height = Math.round(Math.min(1, Math.max(0.05, h)) * 100000) / 100000;
+  const left = Math.round(Math.min(1 - width, Math.max(0, x)) * 100000) / 100000;
+  const top = Math.round(Math.min(1 - height, Math.max(0, y)) * 100000) / 100000;
+  return { x: left, y: top, w: width, h: height };
+}
+
 function normalizeSettings(input, existing = null) {
   const source = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
   const base = existing && typeof existing === 'object' ? existing : DEFAULT_SETTINGS;
@@ -308,6 +530,20 @@ function normalizeSettings(input, existing = null) {
         : typeof base.closeToTray === 'boolean'
           ? base.closeToTray
           : DEFAULT_SETTINGS.closeToTray,
+    globalShortcuts: normalizeGlobalShortcuts(source.globalShortcuts ?? base.globalShortcuts ?? DEFAULT_SETTINGS.globalShortcuts),
+    modules: normalizeModules(source.modules ?? base.modules ?? DEFAULT_SETTINGS.modules),
+    homePanels: normalizeHomePanels(source.homePanels, base.homePanels ?? DEFAULT_SETTINGS.homePanels),
+    navOrder: normalizeNavOrder(source.navOrder ?? base.navOrder ?? DEFAULT_SETTINGS.navOrder),
+    navLayout: normalizeChoice(source.navLayout ?? base.navLayout, NAV_LAYOUT_IDS, DEFAULT_SETTINGS.navLayout),
+    hiddenPages: normalizeHiddenPages(source.hiddenPages ?? base.hiddenPages ?? DEFAULT_SETTINGS.hiddenPages),
+    seasonalEffect: normalizeChoice(
+      source.seasonalEffect ?? base.seasonalEffect,
+      SEASONAL_EFFECT_IDS,
+      DEFAULT_SETTINGS.seasonalEffect
+    ),
+    buttonStyle: normalizeChoice(source.buttonStyle ?? base.buttonStyle, BUTTON_STYLE_IDS, DEFAULT_SETTINGS.buttonStyle),
+    steam: normalizeSteamSettings(source.steam ?? base.steam ?? DEFAULT_SETTINGS.steam),
+    privacy: normalizePrivacySettings(source.privacy ?? base.privacy ?? DEFAULT_SETTINGS.privacy),
   };
 }
 
@@ -325,6 +561,7 @@ function normalizeShelfSlot(entry, collections = []) {
     : null;
   return {
     image,
+    coverCrop: normalizeCoverCrop(raw.coverCrop),
     title: cleanLine(raw.title ?? '', 80),
     subtitle: cleanLine(raw.subtitle ?? '', 140),
     collectionId,
@@ -338,9 +575,11 @@ function publicShelf(store) {
   return Array.from({ length: SHELF_SLOTS }, (_, index) => normalizeShelfSlot(raw[index], collections));
 }
 
-function usedImageRefs(store) {
+function usedImageRefs(store, hub = null) {
   const used = new Set(store.items.map((item) => item.image).filter(Boolean));
   for (const entry of publicShelf(store)) if (entry.image) used.add(entry.image);
+  for (const collection of store.collections || []) if (collection?.cover) used.add(collection.cover);
+  for (const project of hub?.projects || []) if (project?.cover) used.add(project.cover);
   return used;
 }
 
@@ -524,6 +763,13 @@ function normalizeLauncherEntry(input, existing = null) {
     }
   }
   const workingDir = cleanLauncherTarget(source.workingDir ?? existing?.workingDir ?? '');
+  const cover = cleanLauncherMediaRef(source.cover ?? existing?.cover ?? null);
+  const coverChanged = Boolean(source.cover !== undefined && cover !== (existing?.cover || null));
+  const coverCrop = Object.prototype.hasOwnProperty.call(source, 'coverCrop')
+    ? normalizeCoverCrop(source.coverCrop)
+    : coverChanged
+      ? null
+      : normalizeCoverCrop(existing?.coverCrop);
   const now = new Date().toISOString();
   return {
     id: existing?.id || makeId('app'),
@@ -534,17 +780,25 @@ function normalizeLauncherEntry(input, existing = null) {
     kind,
     args: cleanLine(source.args ?? existing?.args ?? '', 500),
     workingDir,
-    cover: cleanLauncherMediaRef(source.cover ?? existing?.cover ?? null),
+    cover,
+    coverCrop,
     icon: cleanLauncherMediaRef(source.icon ?? existing?.icon ?? null),
     createdAt: existing?.createdAt || now,
     updatedAt: now,
     lastLaunchedAt: existing?.lastLaunchedAt || null,
     launchCount: Number.isInteger(existing?.launchCount) ? existing.launchCount : 0,
+    playtimeMs: Math.max(0, Math.round(Number(source.playtimeMs ?? existing?.playtimeMs) || 0)),
+    lastPlayedAt: typeof (source.lastPlayedAt ?? existing?.lastPlayedAt) === 'string' ? (source.lastPlayedAt ?? existing?.lastPlayedAt) : null,
   };
 }
 
+function steamAppIdForTarget(target) {
+  const match = /^steam:\/\/rungameid\/(\d+)/i.exec(String(target || ''));
+  return match ? match[1] : '';
+}
+
 function publicLauncherEntry(entry) {
-  return { ...entry, ...launcherTargetStatus(entry) };
+  return { ...entry, ...launcherTargetStatus(entry), steamAppId: steamAppIdForTarget(entry.target) };
 }
 
 async function readLauncherStore() {
@@ -620,8 +874,8 @@ function parseReminderLink(raw) {
     throw new HttpError(400, 'Choose a valid linked item, shelf, or game.');
   }
   const type = typeof raw.type === 'string' ? raw.type : '';
-  if (!['item', 'shelf', 'launcher'].includes(type)) {
-    throw new HttpError(400, 'Choose a valid linked item, shelf, or game.');
+  if (!['item', 'shelf', 'launcher', 'project'].includes(type)) {
+    throw new HttpError(400, 'Choose a valid linked item, shelf, game, or project.');
   }
   if (type === 'shelf') {
     const slot = Number(raw.id);
@@ -642,6 +896,10 @@ async function reminderLinkExists(link) {
   if (link.type === 'item') {
     const store = await readStore();
     return store.items.some((item) => item.id === link.id);
+  }
+  if (link.type === 'project') {
+    const hub = await readHubStore();
+    return hub.projects.some((project) => project.id === link.id);
   }
   const launcher = await readLauncherStore();
   return launcher.entries.some((entry) => entry.id === link.id);
@@ -726,6 +984,582 @@ function sortedReminders(reminders) {
   return [...upcoming, ...finished];
 }
 
+/* ------------------------------------------------------------------ */
+/* Projects, workflows, device profiles, devices, Steam, playtime      */
+/* ------------------------------------------------------------------ */
+
+let hubQueue = Promise.resolve();
+const PROJECT_KINDS = new Set(['project', 'game']);
+const WORKFLOW_ACTION_TYPES = new Set(['open_app', 'open_folder', 'open_url']);
+const WORKFLOW_APP_EXTENSIONS = new Set(['.exe', '.lnk', '.url', '.appref-ms']);
+
+function runProcess(file, args, timeout = 9000, maxBuffer = 2 * 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    execFile(file, args, { timeout, maxBuffer, windowsHide: true }, (error, stdout, stderr) => {
+      if (error) reject(error);
+      else resolve({ stdout: String(stdout || ''), stderr: String(stderr || '') });
+    });
+  });
+}
+
+function cleanIdList(value, max = 500) {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const item of value) {
+    if (typeof item !== 'string' || !isValidId(item) || seen.has(item)) continue;
+    seen.add(item);
+    out.push(item);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+function cleanHubPath(value) {
+  return cleanText(value, 1024).replace(/^[\"']+|[\"']+$/g, '').trim();
+}
+
+function normalizeProject(input, existing = null) {
+  const source = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
+  const now = new Date().toISOString();
+  const name = cleanLine(source.name ?? existing?.name ?? '', 80);
+  if (!name) throw new HttpError(400, 'Give this project a name.');
+  const kind = PROJECT_KINDS.has(source.kind) ? source.kind : existing?.kind || 'project';
+  const sourceLocations = Array.isArray(source.locations) ? source.locations : existing?.locations || [];
+  const locations = [];
+  for (const raw of sourceLocations) {
+    const filePath = cleanHubPath(raw?.path ?? raw);
+    if (!filePath) continue;
+    const type = raw?.type === 'folder' ? 'folder' : 'file';
+    locations.push({
+      id: existing?.locations?.find((item) => item.id === raw?.id)?.id || (isValidId(raw?.id) ? raw.id : makeId('loc')),
+      name: cleanLine(raw?.name || path.basename(filePath) || filePath, 120),
+      path: filePath,
+      type,
+    });
+    if (locations.length >= 50) break;
+  }
+  const sourceSteps = Array.isArray(source.nextSteps) ? source.nextSteps : existing?.nextSteps || [];
+  const nextSteps = [];
+  for (const raw of sourceSteps) {
+    const text = cleanLine(typeof raw === 'string' ? raw : raw?.text, 200);
+    if (!text) continue;
+    nextSteps.push({ id: isValidId(raw?.id) ? raw.id : makeId('step'), text, done: Boolean(raw?.done) });
+    if (nextSteps.length >= 50) break;
+  }
+  const sourceActivity = Array.isArray(source.activity) ? source.activity : existing?.activity || [];
+  const activity = [];
+  for (const raw of sourceActivity) {
+    const text = cleanLine(raw?.text, 200);
+    if (!text) continue;
+    activity.push({ at: validIsoDate(raw?.at, now), text });
+    if (activity.length >= 30) break;
+  }
+  const gameId = typeof (source.gameId ?? existing?.gameId) === 'string' && isValidId(source.gameId ?? existing?.gameId) ? (source.gameId ?? existing?.gameId) : '';
+  const workflowId = typeof (source.workflowId ?? existing?.workflowId) === 'string' && isValidId(source.workflowId ?? existing?.workflowId) ? (source.workflowId ?? existing?.workflowId) : '';
+  const cover = cleanShelfImage(source.cover ?? existing?.cover ?? null);
+  const coverChanged = Boolean(source.cover !== undefined && cover !== (existing?.cover || null));
+  const coverCrop = Object.prototype.hasOwnProperty.call(source, 'coverCrop')
+    ? normalizeCoverCrop(source.coverCrop)
+    : coverChanged
+      ? null
+      : normalizeCoverCrop(existing?.coverCrop);
+  return {
+    id: existing?.id || makeId('prj'),
+    name,
+    description: cleanText(source.description ?? existing?.description ?? '', 2000),
+    color: cleanColor(source.color ?? existing?.color, '#7fa392'),
+    cover,
+    coverCrop,
+    kind,
+    gameId,
+    itemIds: source.itemIds !== undefined || !existing ? cleanIdList(source.itemIds, 500) : existing.itemIds || [],
+    collectionIds: source.collectionIds !== undefined || !existing ? cleanIdList(source.collectionIds, 100) : existing.collectionIds || [],
+    launcherIds: source.launcherIds !== undefined || !existing ? cleanIdList(source.launcherIds, 100) : existing.launcherIds || [],
+    locations: sourceLocations === (existing?.locations || []) ? existing.locations || [] : locations,
+    nextSteps: sourceSteps === (existing?.nextSteps || []) ? existing.nextSteps || [] : nextSteps,
+    workflowId,
+    activity:
+      source.activity === undefined && existing?.activity
+        ? existing.activity
+        : activity.length
+          ? activity
+          : [{ at: now, text: existing ? 'Workspace updated' : 'Workspace created' }],
+    createdAt: existing?.createdAt || now,
+    updatedAt: now,
+  };
+}
+
+function normalizeWorkflowAction(raw, existing = null) {
+  const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const type = WORKFLOW_ACTION_TYPES.has(source.type) ? source.type : '';
+  if (!type) throw new HttpError(400, 'Choose a workflow action: open an app or game, open a folder, or open a link.');
+  const label = cleanLine(source.label ?? existing?.label ?? '', 100);
+  const launcherId = typeof (source.launcherId ?? existing?.launcherId) === 'string' && isValidId(source.launcherId ?? existing?.launcherId) ? (source.launcherId ?? existing?.launcherId) : '';
+  let target = cleanHubPath(source.target ?? existing?.target ?? '');
+  if (type === 'open_url') {
+    target = normalizeUrl(target);
+    if (!target) throw new HttpError(400, 'A workflow link must be a valid http or https address.');
+  } else if (type === 'open_folder') {
+    if (!target || /[\r\n\0]/.test(target)) throw new HttpError(400, 'Choose a folder for this workflow step.');
+  } else if (type === 'open_app') {
+    if (!target && !launcherId) throw new HttpError(400, 'Choose a game or app for this workflow step.');
+    if (!launcherId && target) {
+      const isUrl = /^[a-z][a-z0-9+.-]*:/i.test(target) && !/^[a-z]:[\\/]/i.test(target);
+      if (isUrl) {
+        try {
+          const parsed = new URL(target);
+          if (!LAUNCHER_LINK_SCHEMES.has(parsed.protocol)) throw new Error('unsupported');
+          target = parsed.href;
+        } catch {
+          throw new HttpError(400, 'Use a supported app shortcut or link. Workflows do not run shell commands.');
+        }
+      } else {
+        const ext = path.extname(target).toLowerCase();
+        if (!WORKFLOW_APP_EXTENSIONS.has(ext)) {
+          throw new HttpError(400, 'Workflows can open an .exe, .lnk, .url, or .appref-ms, a web link, or a folder. They do not run shell commands.');
+        }
+      }
+    }
+  }
+  return {
+    id: isValidId(source.id) ? source.id : existing?.id || makeId('act'),
+    type,
+    label,
+    target,
+    launcherId,
+    enabled: source.enabled === undefined ? existing?.enabled !== false : source.enabled !== false,
+  };
+}
+
+function normalizeWorkflow(input, existing = null) {
+  const source = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
+  const now = new Date().toISOString();
+  const name = cleanLine(source.name ?? existing?.name ?? '', 80);
+  if (!name) throw new HttpError(400, 'Give this workflow a name.');
+  const rawActions = Array.isArray(source.actions) ? source.actions : existing?.actions || [];
+  const actions = [];
+  for (const raw of rawActions) {
+    if (actions.length >= 40) break;
+    actions.push(normalizeWorkflowAction(raw));
+  }
+  return {
+    id: existing?.id || makeId('wfl'),
+    name,
+    description: cleanText(source.description ?? existing?.description ?? '', 800),
+    enabled: source.enabled === undefined ? existing?.enabled !== false : source.enabled !== false,
+    actions,
+    createdAt: existing?.createdAt || now,
+    updatedAt: now,
+  };
+}
+
+function normalizeDeviceProfile(input, existing = null) {
+  const source = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
+  const now = new Date().toISOString();
+  const name = cleanLine(source.name ?? existing?.name ?? '', 80);
+  if (!name) throw new HttpError(400, 'Give this device profile a name.');
+  const rawAudio = Array.isArray(source.audio) ? source.audio : existing?.audio || [];
+  const audio = [];
+  for (const raw of rawAudio) {
+    const endpointId = cleanLine(raw?.endpointId, 500);
+    if (!endpointId) continue;
+    const volume = Number(raw?.volume);
+    audio.push({
+      endpointId,
+      name: cleanLine(raw?.name ?? '', 200),
+      direction: raw?.direction === 'capture' ? 'capture' : 'render',
+      volume: Number.isFinite(volume) ? Math.min(1, Math.max(0, volume)) : 0.5,
+      muted: Boolean(raw?.muted),
+    });
+    if (audio.length >= 40) break;
+  }
+  return {
+    id: existing?.id || makeId('dpr'),
+    name,
+    audio,
+    createdAt: existing?.createdAt || now,
+    updatedAt: now,
+  };
+}
+
+async function readHubStore() {
+  let parsed = null;
+  try {
+    parsed = JSON.parse(await readFile(HUB_FILE, 'utf8'));
+  } catch {
+    parsed = null;
+  }
+  const projects = [];
+  for (const raw of Array.isArray(parsed?.projects) ? parsed.projects : []) {
+    try {
+      projects.push(normalizeProject(raw, raw));
+    } catch {
+      /* skip a damaged project */
+    }
+  }
+  const workflows = [];
+  for (const raw of Array.isArray(parsed?.workflows) ? parsed.workflows : []) {
+    try {
+      workflows.push(normalizeWorkflow(raw, raw));
+    } catch {
+      /* skip a damaged workflow */
+    }
+  }
+  const deviceProfiles = [];
+  for (const raw of Array.isArray(parsed?.deviceProfiles) ? parsed.deviceProfiles : []) {
+    try {
+      deviceProfiles.push(normalizeDeviceProfile(raw, raw));
+    } catch {
+      /* skip a damaged device profile */
+    }
+  }
+  return { version: 1, projects, workflows, deviceProfiles };
+}
+
+async function writeHubStore(store) {
+  await mkdir(DATA_DIR, { recursive: true });
+  const temp = `${HUB_FILE}.${randomBytes(4).toString('hex')}.tmp`;
+  await writeFile(
+    temp,
+    `${JSON.stringify({ version: 1, projects: store.projects, workflows: store.workflows, deviceProfiles: store.deviceProfiles }, null, 2)}\n`,
+    'utf8'
+  );
+  await rename(temp, HUB_FILE);
+}
+
+function mutateHub(mutator) {
+  const run = hubQueue.then(async () => {
+    const store = await readHubStore();
+    const result = await mutator(store);
+    await writeHubStore(store);
+    return result;
+  });
+  hubQueue = run.catch(() => {});
+  return run;
+}
+
+let deviceScanCache = { at: 0, data: null };
+async function scanPeripheralDevices({ force = false } = {}) {
+  if (process.platform !== 'win32') {
+    return { supported: false, devices: [], message: 'Device scanning is available on Windows.' };
+  }
+  if (!force && deviceScanCache.data && Date.now() - deviceScanCache.at < 10000) return deviceScanCache.data;
+  if (!existsSync(DEVICE_SCAN_SCRIPT)) {
+    return { supported: true, devices: [], error: 'The device scan helper is missing.' };
+  }
+  try {
+    const { stdout } = await runProcess(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', DEVICE_SCAN_SCRIPT],
+      12000
+    );
+    let parsed = [];
+    try {
+      parsed = JSON.parse(stdout.trim() || '[]');
+    } catch {
+      parsed = [];
+    }
+    const list = Array.isArray(parsed) ? parsed : parsed ? [parsed] : [];
+    const devices = list.slice(0, 80).map((item, index) => ({
+      id: `dev-${index + 1}`,
+      name: cleanLine(item?.name, 160),
+      manufacturer: cleanLine(item?.manufacturer, 120),
+      deviceClass: cleanLine(item?.deviceClass, 40),
+      connection: cleanLine(item?.connection || 'Unknown', 40),
+      vendorId: /^[0-9a-f]{4}$/i.test(String(item?.vendorId || '')) ? String(item.vendorId).toLowerCase() : '',
+      productId: /^[0-9a-f]{4}$/i.test(String(item?.productId || '')) ? String(item.productId).toLowerCase() : '',
+      status: cleanLine(item?.status || 'Present', 40),
+    })).filter((item) => item.name);
+    const data = { supported: true, devices, scannedAt: new Date().toISOString() };
+    deviceScanCache = { at: Date.now(), data };
+    return data;
+  } catch (error) {
+    return { supported: true, devices: [], error: 'Windows did not return the connected device list. Try again.' };
+  }
+}
+
+async function fetchSteamJson(pathAndQuery) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 9000);
+  try {
+    const response = await fetch(`https://api.steampowered.com${pathAndQuery}`, {
+      signal: controller.signal,
+      headers: { Accept: 'application/json', 'User-Agent': 'beast-local' },
+    });
+    if (!response.ok) {
+      const error = new Error(`steam_http_${response.status}`);
+      error.steamStatus = response.status;
+      throw error;
+    }
+    return await response.json();
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function fetchSteamStats({ apiKey, steamId }) {
+  const key = typeof apiKey === 'string' ? apiKey.trim() : '';
+  const id = typeof steamId === 'string' ? steamId.trim() : '';
+  if (!/^\d{17}$/.test(id)) throw new HttpError(400, 'Enter your 17-digit SteamID64.');
+  if (key.length < 10 || key.length > 200 || /[\s&?]/.test(key)) {
+    throw new HttpError(400, 'Enter a valid Steam Web API key.');
+  }
+  let ownedJson;
+  try {
+    ownedJson = await fetchSteamJson(
+      `/IPlayerService/GetOwnedGames/v1/?key=${encodeURIComponent(key)}&steamid=${id}&include_appinfo=0&include_played_free_games=1`
+    );
+  } catch (error) {
+    const status = error?.steamStatus;
+    if (status === 401 || status === 403) {
+      throw new HttpError(502, 'Steam rejected that Web API key or the profile is private. Check the key and SteamID64, then try again.');
+    }
+    throw new HttpError(502, 'Steam did not answer. Check your internet connection and try again.');
+  }
+  const rawGames = Array.isArray(ownedJson?.response?.games) ? ownedJson.response.games : [];
+  const ownedGames = rawGames
+    .map((game) => ({
+      appid: String(game?.appid || ''),
+      playtimeForever: Math.max(0, Number(game?.playtime_forever) || 0),
+      playtimeTwoWeeks: Math.max(0, Number(game?.playtime_2weeks) || 0),
+      lastPlayed: Math.max(0, Number(game?.rtime_last_played) || 0),
+    }))
+    .filter((game) => /^\d+$/.test(game.appid))
+    .slice(0, 5000);
+  const friends = { available: false, reason: '', onlineCount: 0, online: [], playingByAppId: {} };
+  try {
+    const friendJson = await fetchSteamJson(
+      `/ISteamUser/GetFriendList/v1/?key=${encodeURIComponent(key)}&steamid=${id}&relationship=friend`
+    );
+    const ids = (Array.isArray(friendJson?.friendslist?.friends) ? friendJson.friendslist.friends : [])
+      .map((friend) => String(friend?.steamid || ''))
+      .filter((steamid) => /^\d{17}$/.test(steamid))
+      .slice(0, 100);
+    if (ids.length) {
+      const summaries = await fetchSteamJson(
+        `/ISteamUser/GetPlayerSummaries/v2/?key=${encodeURIComponent(key)}&steamids=${ids.join(',')}`
+      );
+      const players = Array.isArray(summaries?.response?.players) ? summaries.response.players : [];
+      const online = [];
+      const playingByAppId = {};
+      for (const player of players) {
+        const state = Number(player?.personastate) || 0;
+        if (state <= 0) continue;
+        const gameAppId = player?.gameid ? String(player.gameid) : '';
+        online.push({
+          name: cleanLine(player?.personaname, 60) || 'Steam friend',
+          state,
+          gameAppId: /^\d+$/.test(gameAppId) ? gameAppId : '',
+          gameName: cleanLine(player?.gameextrainfo, 80),
+        });
+        if (/^\d+$/.test(gameAppId)) playingByAppId[gameAppId] = (playingByAppId[gameAppId] || 0) + 1;
+      }
+      online.sort((a, b) => Number(Boolean(b.gameAppId)) - Number(Boolean(a.gameAppId)) || a.name.localeCompare(b.name));
+      friends.available = true;
+      friends.onlineCount = online.length;
+      friends.online = online.slice(0, 24);
+      friends.playingByAppId = playingByAppId;
+    } else {
+      friends.available = true;
+      friends.reason = 'No friends were returned by Steam.';
+    }
+  } catch (error) {
+    friends.reason =
+      error?.steamStatus === 401 || error?.steamStatus === 403
+        ? 'Steam did not provide friends. Your Steam profile or friend list may be private.'
+        : 'Steam did not answer the friends request. Friend activity is unavailable right now.';
+  }
+  return { ok: true, steamId: id, ownedGames, friends, fetchedAt: new Date().toISOString() };
+}
+
+/* Beast-tracked playtime: estimate time while a process launched through beast runs. */
+const playSessions = new Map();
+let playInterval = null;
+let playPolling = false;
+
+function normalizeProcessPath(value) {
+  return String(value || '').replace(/\//g, '\\').replace(/\\+/g, '\\').replace(/\\+$/, '').toLowerCase();
+}
+
+async function resolvePlayMatch(entry) {
+  const target = String(entry.target || '');
+  if (entry.kind === 'link') {
+    const appId = steamAppIdForTarget(target);
+    if (!appId || process.platform !== 'win32') return null;
+    return resolveSteamGameDir(appId);
+  }
+  const ext = path.extname(target).toLowerCase();
+  if (ext === '.exe') return { type: 'exe', name: path.basename(target).toLowerCase() };
+  if (ext === '.lnk' && process.platform === 'win32') {
+    try {
+      const script = `$w = New-Object -ComObject WScript.Shell; $s = $w.CreateShortcut('${target.replace(/'/g, "''")}'); [Console]::Out.Write($s.TargetPath)`;
+      const { stdout } = await runProcess('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], 4000);
+      const resolved = stdout.trim();
+      if (resolved.toLowerCase().endsWith('.exe')) return { type: 'exe', name: path.basename(resolved).toLowerCase() };
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+async function resolveSteamGameDir(appId) {
+  const roots = new Set();
+  for (const key of ['HKCU\\Software\\Valve\\Steam', 'HKLM\\SOFTWARE\\WOW6432Node\\Valve\\Steam', 'HKLM\\SOFTWARE\\Valve\\Steam']) {
+    try {
+      const { stdout } = await runProcess('reg.exe', ['query', key, '/v', 'SteamPath'], 3000);
+      const match = /SteamPath\s+REG_SZ\s+(.+)/i.exec(stdout);
+      if (match) {
+        const root = match[1].trim().replace(/^"|"$/g, '');
+        if (root) roots.add(root);
+      }
+    } catch {
+      /* keep looking */
+    }
+  }
+  for (const env of ['ProgramFiles(x86)', 'ProgramFiles']) {
+    if (process.env[env]) roots.add(path.join(process.env[env], 'Steam'));
+  }
+  const libraries = new Set();
+  for (const root of roots) {
+    libraries.add(root);
+    for (const rel of ['steamapps/libraryfolders.vdf', 'config/libraryfolders.vdf', 'libraryfolders.vdf']) {
+      try {
+        const raw = await readFile(path.join(root, rel), 'utf8');
+        for (const match of raw.matchAll(/"path"\s+"([^"]+)"/g)) {
+          if (match[1]) libraries.add(match[1].replace(/\\\\/g, '\\'));
+        }
+      } catch {
+        /* no library file at this location */
+      }
+    }
+  }
+  for (const lib of libraries) {
+    try {
+      const raw = await readFile(path.join(lib, 'steamapps', `appmanifest_${appId}.acf`), 'utf8');
+      const match = /"installdir"\s+"([^"]+)"/i.exec(raw);
+      if (match?.[1]) {
+        const dir = path.join(lib, 'steamapps', 'common', match[1]);
+        if (existsSync(dir)) return { type: 'dir', dir: normalizeProcessPath(dir) };
+      }
+    } catch {
+      /* try the next library */
+    }
+  }
+  return null;
+}
+
+async function processSnapshot() {
+  if (process.platform !== 'win32') return [];
+  const script =
+    "Get-Process | ForEach-Object { $p = $null; try { $p = $_.Path } catch {}; [pscustomobject]@{ n = $_.ProcessName; p = $p } } | ConvertTo-Json -Compress";
+  try {
+    const { stdout } = await runProcess('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], 7000);
+    const parsed = JSON.parse(stdout.trim() || '[]');
+    const list = Array.isArray(parsed) ? parsed : parsed ? [parsed] : [];
+    return list
+      .filter((proc) => proc?.n)
+      .map((proc) => ({ name: String(proc.n).toLowerCase(), path: normalizeProcessPath(proc.p || '') }));
+  } catch {
+    return [];
+  }
+}
+
+function processMatchesSession(snapshot, match) {
+  if (!match) return false;
+  if (match.type === 'exe') {
+    const wanted = match.name.replace(/\.exe$/i, '');
+    return snapshot.some((proc) => proc.name === wanted);
+  }
+  if (match.type === 'dir') {
+    const prefix = `${match.dir}\\`;
+    return snapshot.some((proc) => proc.path && proc.path.startsWith(prefix));
+  }
+  return false;
+}
+
+async function finishPlaySession(session, now) {
+  playSessions.delete(session.entryId);
+  const duration = Math.max(0, session.lastSeenAt - session.firstSeenAt);
+  if (duration < 1500) return;
+  try {
+    await mutateLauncher((store) => {
+      const entry = store.entries.find((item) => item.id === session.entryId);
+      if (!entry) return;
+      entry.playtimeMs = Math.max(0, Math.round(Number(entry.playtimeMs) || 0) + duration);
+      entry.lastPlayedAt = new Date(session.lastSeenAt).toISOString();
+      entry.updatedAt = new Date(now).toISOString();
+    });
+  } catch {
+    /* playtime estimate is best-effort */
+  }
+}
+
+async function pollPlaySessions() {
+  if (playPolling || !playSessions.size) return;
+  playPolling = true;
+  try {
+    const pending = Array.from(playSessions.values()).filter((session) => session.match);
+    if (!pending.length) return;
+    const snapshot = await processSnapshot();
+    const now = Date.now();
+    for (const session of pending) {
+      if (!playSessions.has(session.entryId)) continue;
+      const running = processMatchesSession(snapshot, session.match);
+      if (running) {
+        if (!session.firstSeenAt) session.firstSeenAt = now;
+        session.lastSeenAt = now;
+        session.misses = 0;
+      } else if (session.firstSeenAt) {
+        session.misses += 1;
+        if (session.misses >= 2) await finishPlaySession(session, now);
+      } else if (now - session.startedAt > 120000) {
+        playSessions.delete(session.entryId);
+      }
+    }
+  } finally {
+    playPolling = false;
+    if (!playSessions.size && playInterval) {
+      clearInterval(playInterval);
+      playInterval = null;
+    }
+  }
+}
+
+function startPlaySession(entry) {
+  if (!entry?.id || playSessions.has(entry.id)) return;
+  const session = {
+    entryId: entry.id,
+    startedAt: Date.now(),
+    match: null,
+    firstSeenAt: 0,
+    lastSeenAt: 0,
+    misses: 0,
+  };
+  resolvePlayMatch(entry)
+    .then((match) => {
+      if (!match || !playSessions.has(entry.id)) {
+        if (playSessions.has(entry.id)) playSessions.delete(entry.id);
+        return;
+      }
+      session.match = match;
+      if (!playInterval) {
+        playInterval = setInterval(() => {
+          pollPlaySessions().catch(() => {});
+        }, 6000);
+        playInterval.unref?.();
+      }
+      setTimeout(() => {
+        pollPlaySessions().catch(() => {});
+      }, 1500).unref?.();
+    })
+    .catch(() => {
+      playSessions.delete(entry.id);
+    });
+  playSessions.set(entry.id, session);
+}
+
 async function ensureInitialized() {
   await mkdir(UPLOAD_DIR, { recursive: true });
   await mkdir(BACKUP_DIR, { recursive: true });
@@ -768,7 +1602,8 @@ async function migrateLibraryShape() {
 async function cleanupOrphanUploads() {
   try {
     const store = await readStore();
-    const used = usedImageRefs(store);
+    const hub = await readHubStore().catch(() => null);
+    const used = usedImageRefs(store, hub);
     const files = await readdir(UPLOAD_DIR);
     const cutoff = Date.now() - 24 * 60 * 60 * 1000;
     for (const name of files) {
@@ -789,7 +1624,8 @@ async function cleanupOrphanUploads() {
 async function removeUnreferencedImages(paths) {
   if (!paths.length) return;
   const store = await readStore();
-  const used = usedImageRefs(store);
+  const hub = await readHubStore().catch(() => null);
+  const used = usedImageRefs(store, hub);
   for (const ref of new Set(paths.filter(Boolean))) {
     if (used.has(ref)) continue;
     const name = mediaName(ref);
@@ -805,6 +1641,13 @@ async function removeUnreferencedImages(paths) {
 function normalizeCollection(input, existing = null, fallbackColor = COLLECTION_COLORS[0]) {
   const now = new Date().toISOString();
   const name = cleanLine(input?.name ?? existing?.name ?? '', 60);
+  const cover = cleanShelfImage(input?.cover ?? existing?.cover ?? null);
+  const coverChanged = Boolean(input && Object.prototype.hasOwnProperty.call(input, 'cover') && cover !== (existing?.cover || null));
+  const coverCrop = input && Object.prototype.hasOwnProperty.call(input, 'coverCrop')
+    ? normalizeCoverCrop(input.coverCrop)
+    : coverChanged
+      ? null
+      : normalizeCoverCrop(existing?.coverCrop);
   return {
     id: existing?.id || makeId('col'),
     name,
@@ -813,6 +1656,8 @@ function normalizeCollection(input, existing = null, fallbackColor = COLLECTION_
       cleanColor(input?.color, existing?.color || fallbackColor) ||
       existing?.color ||
       fallbackColor,
+    cover,
+    coverCrop,
     createdAt: existing?.createdAt || validIsoDate(input?.createdAt, now),
   };
 }
@@ -838,6 +1683,9 @@ function normalizeItem(input, collections, existing = null, options = {}) {
     url,
     source: cleanLine(input?.source ?? existing?.source ?? '', 120),
     image,
+    coverCrop: input && Object.prototype.hasOwnProperty.call(input, 'coverCrop')
+      ? normalizeCoverCrop(input.coverCrop)
+      : normalizeCoverCrop(existing?.coverCrop),
     imageAlt: cleanLine(input?.imageAlt ?? existing?.imageAlt ?? '', 240),
     backgroundColor:
       input && Object.prototype.hasOwnProperty.call(input, 'backgroundColor')
@@ -1878,6 +2726,566 @@ function parseDiscoveryTopics(value) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Backup, restore, and rolling snapshots                             */
+/* ------------------------------------------------------------------ */
+
+function isValidBackupObject(backup) {
+  return Boolean(
+    backup &&
+      typeof backup === 'object' &&
+      !Array.isArray(backup) &&
+      BACKUP_APPS.has(backup.app) &&
+      backup.version === 1 &&
+      backup.library &&
+      Array.isArray(backup.library.items) &&
+      Array.isArray(backup.library.collections)
+  );
+}
+
+async function collectBackupData({ includeMedia = true } = {}) {
+  const store = await readStore();
+  const shelf = publicShelf(store);
+  const settings = publicSettings(store);
+  const hubStore = await readHubStore();
+  const imageRefs = new Set([
+    ...store.items.map((item) => item.image).filter(Boolean),
+    ...shelf.map((entry) => entry.image).filter(Boolean),
+    ...store.collections.map((collection) => collection.cover).filter(Boolean),
+    ...hubStore.projects.map((project) => project.cover).filter(Boolean),
+  ]);
+  const images = {};
+  if (includeMedia) {
+    for (const ref of imageRefs) {
+      const name = mediaName(ref);
+      if (!name) continue;
+      try {
+        const buffer = await readFile(path.join(UPLOAD_DIR, name));
+        const ext = path.extname(name).toLowerCase();
+        images[ref] = {
+          mime: EXT_MIME[ext] || 'application/octet-stream',
+          data: buffer.toString('base64'),
+        };
+      } catch {
+        // A missing image does not stop the rest of the backup.
+      }
+    }
+  }
+  const launcherStore = await readLauncherStore();
+  const launcherMediaRefs = new Set();
+  const launcherMedia = {};
+  for (const entry of launcherStore.entries) {
+    for (const ref of [entry.cover, entry.icon]) {
+      if (!ref) continue;
+      launcherMediaRefs.add(ref);
+      if (!includeMedia) continue;
+      const name = launcherMediaName(ref);
+      if (!name || launcherMedia[ref]) continue;
+      try {
+        const buffer = await readFile(path.join(LAUNCHER_MEDIA_DIR, name));
+        const ext = path.extname(name).toLowerCase();
+        launcherMedia[ref] = {
+          mime: EXT_MIME[ext] || 'application/octet-stream',
+          data: buffer.toString('base64'),
+        };
+      } catch {
+        // A missing cover or icon does not stop the rest of the backup.
+      }
+    }
+  }
+  const remindersStore = await readRemindersStore();
+  const backup = {
+    app: 'beast',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    library: { ...store, shelf, settings },
+    images,
+    launcher: { entries: launcherStore.entries, media: launcherMedia },
+    reminders: remindersStore.reminders,
+    hub: {
+      projects: hubStore.projects,
+      workflows: hubStore.workflows,
+      deviceProfiles: hubStore.deviceProfiles,
+    },
+  };
+  return {
+    backup,
+    imageRefs: [...imageRefs],
+    launcherMediaRefs: [...launcherMediaRefs],
+  };
+}
+
+async function buildBackupPayload() {
+  const { backup } = await collectBackupData({ includeMedia: true });
+  return backup;
+}
+
+function countBackupContents(backup, overrides = {}) {
+  const library = backup?.library && typeof backup.library === 'object' ? backup.library : {};
+  const hub = backup?.hub && typeof backup.hub === 'object' ? backup.hub : {};
+  const launcher = backup?.launcher && typeof backup.launcher === 'object' ? backup.launcher : {};
+  const shelf = Array.isArray(library.shelf) ? library.shelf : [];
+  return {
+    items: Array.isArray(library.items) ? library.items.length : 0,
+    collections: Array.isArray(library.collections) ? library.collections.length : 0,
+    shelves: shelf.length,
+    shelfImages: shelf.filter((entry) => entry && entry.image).length,
+    launcherEntries: Array.isArray(launcher.entries) ? launcher.entries.length : 0,
+    projects: Array.isArray(hub.projects) ? hub.projects.length : 0,
+    workflows: Array.isArray(hub.workflows) ? hub.workflows.length : 0,
+    deviceProfiles: Array.isArray(hub.deviceProfiles) ? hub.deviceProfiles.length : 0,
+    reminders: Array.isArray(backup?.reminders) ? backup.reminders.length : 0,
+    images:
+      overrides.images ?? (backup?.images && typeof backup.images === 'object' ? Object.keys(backup.images).length : 0),
+    launcherMedia:
+      overrides.launcherMedia ??
+      (launcher.media && typeof launcher.media === 'object' ? Object.keys(launcher.media).length : 0),
+  };
+}
+
+function snapshotMeta(id, backup, sizeBytes, fallbackTime = Date.now()) {
+  const kind = id.startsWith('auto-') ? 'auto' : 'manual';
+  const createdAt =
+    typeof backup?.snapshot?.createdAt === 'string' && !Number.isNaN(Date.parse(backup.snapshot.createdAt))
+      ? backup.snapshot.createdAt
+      : new Date(fallbackTime).toISOString();
+  return { id, kind, createdAt, sizeBytes, counts: countBackupContents(backup) };
+}
+
+function snapshotFilePath(id) {
+  if (typeof id !== 'string' || !SNAPSHOT_ID_PATTERN.test(id)) {
+    throw new HttpError(404, 'That snapshot was not found.');
+  }
+  return path.join(SNAPSHOT_DIR, `${id}.json`);
+}
+
+async function listSnapshots() {
+  let names = [];
+  try {
+    names = await readdir(SNAPSHOT_DIR);
+  } catch {
+    return [];
+  }
+  const snapshots = [];
+  for (const name of names) {
+    if (!name.endsWith('.json')) continue;
+    const id = name.slice(0, -5);
+    if (!SNAPSHOT_ID_PATTERN.test(id)) continue;
+    try {
+      const filePath = path.join(SNAPSHOT_DIR, name);
+      const info = await stat(filePath);
+      const backup = JSON.parse(await readFile(filePath, 'utf8'));
+      if (!isValidBackupObject(backup)) continue;
+      snapshots.push(snapshotMeta(id, backup, info.size, info.mtimeMs));
+    } catch {
+      /* Skip a damaged or partial snapshot instead of breaking the list. */
+    }
+  }
+  snapshots.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || b.id.localeCompare(a.id));
+  return snapshots;
+}
+
+async function readSnapshot(id) {
+  const filePath = snapshotFilePath(id);
+  let raw;
+  let info;
+  try {
+    [raw, info] = await Promise.all([readFile(filePath, 'utf8'), stat(filePath)]);
+  } catch {
+    throw new HttpError(404, 'That snapshot was not found.');
+  }
+  let backup;
+  try {
+    backup = JSON.parse(raw);
+  } catch {
+    throw new HttpError(400, 'That snapshot file could not be read.');
+  }
+  if (!isValidBackupObject(backup)) {
+    throw new HttpError(400, 'That snapshot file is not a valid beast backup.');
+  }
+  return { backup, meta: snapshotMeta(id, backup, info.size, info.mtimeMs) };
+}
+
+async function pruneSnapshots() {
+  let names = [];
+  try {
+    names = await readdir(SNAPSHOT_DIR);
+  } catch {
+    return;
+  }
+  const auto = names.filter((name) => /^auto-\d{4}-\d{2}-\d{2}\.json$/.test(name)).sort();
+  const manual = names
+    .filter((name) => /^manual-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z\.json$/.test(name))
+    .sort();
+  for (const name of auto.slice(0, Math.max(0, auto.length - SNAPSHOT_AUTO_KEEP))) {
+    await unlink(path.join(SNAPSHOT_DIR, name)).catch(() => {});
+  }
+  for (const name of manual.slice(0, Math.max(0, manual.length - SNAPSHOT_MANUAL_KEEP))) {
+    await unlink(path.join(SNAPSHOT_DIR, name)).catch(() => {});
+  }
+}
+
+let snapshotQueue = Promise.resolve();
+function runSnapshotTask(task) {
+  const run = snapshotQueue.then(task);
+  snapshotQueue = run.catch(() => {});
+  return run;
+}
+
+function createSnapshot(kind = 'manual') {
+  return runSnapshotTask(async () => {
+    if (kind !== 'auto' && kind !== 'manual') throw new HttpError(400, 'Unknown snapshot type.');
+    await mkdir(SNAPSHOT_DIR, { recursive: true });
+    const now = new Date();
+    const iso = now.toISOString();
+    const id = kind === 'auto' ? `auto-${iso.slice(0, 10)}` : `manual-${iso.replace(/[:.]/g, '-')}`;
+    const filePath = snapshotFilePath(id);
+    if (kind === 'auto') {
+      try {
+        const info = await stat(filePath);
+        const backup = JSON.parse(await readFile(filePath, 'utf8'));
+        if (info.isFile() && isValidBackupObject(backup)) return snapshotMeta(id, backup, info.size, info.mtimeMs);
+      } catch {
+        /* The snapshot for today does not exist yet. */
+      }
+    }
+    const backup = await buildBackupPayload();
+    backup.snapshot = { id, kind, createdAt: iso };
+    const raw = JSON.stringify(backup);
+    const temp = `${filePath}.${randomBytes(4).toString('hex')}.tmp`;
+    await writeFile(temp, raw, 'utf8');
+    await rename(temp, filePath);
+    await pruneSnapshots();
+    return snapshotMeta(id, backup, Buffer.byteLength(raw, 'utf8'));
+  });
+}
+
+async function ensureDailySnapshot() {
+  await mkdir(SNAPSHOT_DIR, { recursive: true });
+  const id = `auto-${new Date().toISOString().slice(0, 10)}`;
+  try {
+    if ((await stat(snapshotFilePath(id))).isFile()) return null;
+  } catch {
+    /* Create today's snapshot below. */
+  }
+  return createSnapshot('auto');
+}
+
+function startSnapshotScheduler() {
+  const tick = () => {
+    ensureDailySnapshot().catch((error) => console.error('[snapshots]', error?.message || error));
+  };
+  tick();
+  const timer = setInterval(tick, 15 * 60 * 1000);
+  timer.unref?.();
+}
+
+function indexBackupEntries(list, labelFor) {
+  const map = new Map();
+  for (const entry of Array.isArray(list) ? list : []) {
+    if (!entry || typeof entry !== 'object' || typeof entry.id !== 'string' || !entry.id) continue;
+    let label = '';
+    try {
+      label = String(labelFor(entry) || entry.id).slice(0, 80);
+    } catch {
+      label = entry.id;
+    }
+    map.set(entry.id, { signature: JSON.stringify(entry), label });
+  }
+  return map;
+}
+
+function diffBackupEntries(currentList, snapshotList, labelFor) {
+  const current = indexBackupEntries(currentList, labelFor);
+  const target = indexBackupEntries(snapshotList, labelFor);
+  const added = [];
+  const removed = [];
+  const changed = [];
+  for (const [id, entry] of target) {
+    if (!current.has(id)) added.push(entry.label);
+    else if (current.get(id).signature !== entry.signature) changed.push(entry.label);
+  }
+  for (const [id, entry] of current) {
+    if (!target.has(id)) removed.push(entry.label);
+  }
+  return {
+    added: added.length,
+    removed: removed.length,
+    changed: changed.length,
+    examples: {
+      added: added.slice(0, 3),
+      removed: removed.slice(0, 3),
+      changed: changed.slice(0, 3),
+    },
+  };
+}
+
+function itemPreviewLabel(item) {
+  return item.title || String(item.note || '').trim().slice(0, 48) || 'Untitled item';
+}
+
+async function previewSnapshot(meta, backup) {
+  const currentData = await collectBackupData({ includeMedia: false });
+  const currentBackup = currentData.backup;
+  const currentCounts = countBackupContents(currentBackup, {
+    images: currentData.imageRefs.length,
+    launcherMedia: currentData.launcherMediaRefs.length,
+  });
+  const snapshotCounts = countBackupContents(backup);
+  const currentShelf = Array.isArray(currentBackup.library.shelf) ? currentBackup.library.shelf : [];
+  const snapshotShelf = Array.isArray(backup.library.shelf) ? backup.library.shelf : [];
+  let shelfChanged = 0;
+  for (let index = 0; index < SHELF_SLOTS; index += 1) {
+    if (JSON.stringify(currentShelf[index] || null) !== JSON.stringify(snapshotShelf[index] || null)) shelfChanged += 1;
+  }
+  const currentImages = new Set(currentData.imageRefs);
+  const snapshotImages = new Set(backup.images && typeof backup.images === 'object' ? Object.keys(backup.images) : []);
+  const imageAdded = [...snapshotImages].filter((ref) => !currentImages.has(ref)).length;
+  const imageRemoved = [...currentImages].filter((ref) => !snapshotImages.has(ref)).length;
+  const currentLauncherMedia = new Set(currentData.launcherMediaRefs);
+  const snapshotLauncherMedia = new Set(
+    backup.launcher?.media && typeof backup.launcher.media === 'object' ? Object.keys(backup.launcher.media) : []
+  );
+  const launcherMediaAdded = [...snapshotLauncherMedia].filter((ref) => !currentLauncherMedia.has(ref)).length;
+  const launcherMediaRemoved = [...currentLauncherMedia].filter((ref) => !snapshotLauncherMedia.has(ref)).length;
+  const currentSettings = JSON.stringify(currentBackup.library.settings || null);
+  const snapshotSettings = JSON.stringify(backup.library.settings || null);
+  return {
+    snapshot: meta,
+    current: { counts: currentCounts },
+    next: { counts: snapshotCounts },
+    changes: {
+      items: diffBackupEntries(currentBackup.library.items, backup.library.items, itemPreviewLabel),
+      collections: diffBackupEntries(currentBackup.library.collections, backup.library.collections, (entry) => entry.name || 'Untitled collection'),
+      shelves: { changed: shelfChanged },
+      projects: diffBackupEntries(currentBackup.hub.projects, backup.hub?.projects, (entry) => entry.name || 'Untitled project'),
+      workflows: diffBackupEntries(currentBackup.hub.workflows, backup.hub?.workflows, (entry) => entry.name || 'Untitled workflow'),
+      deviceProfiles: diffBackupEntries(
+        currentBackup.hub.deviceProfiles,
+        backup.hub?.deviceProfiles,
+        (entry) => entry.name || 'Untitled audio profile'
+      ),
+      launcherEntries: diffBackupEntries(
+        currentBackup.launcher.entries,
+        backup.launcher?.entries,
+        (entry) => entry.name || 'Untitled game or app'
+      ),
+      reminders: diffBackupEntries(currentBackup.reminders, backup.reminders, (entry) => entry.title || 'Untitled reminder'),
+      images: { added: imageAdded, removed: imageRemoved, current: currentImages.size, snapshot: snapshotImages.size },
+      launcherMedia: {
+        added: launcherMediaAdded,
+        removed: launcherMediaRemoved,
+        current: currentLauncherMedia.size,
+        snapshot: snapshotLauncherMedia.size,
+      },
+      settings: { changed: currentSettings !== snapshotSettings },
+    },
+  };
+}
+
+async function importBackupPayload(backup, { safetyLabel = 'import' } = {}) {
+  const label = /^[a-z0-9-]{1,24}$/.test(safetyLabel) ? safetyLabel : 'import';
+  const runImport = mutationQueue.then(async () => {
+    await mkdir(BACKUP_DIR, { recursive: true });
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const safetyName = `library-before-${label}-${stamp}.json`;
+    await copyFile(LIBRARY_FILE, path.join(BACKUP_DIR, safetyName));
+    for (const [sourcePath, prefix] of [
+      [LAUNCHER_FILE, 'launcher'],
+      [REMINDERS_FILE, 'reminders'],
+      [HUB_FILE, 'hub'],
+    ]) {
+      if (existsSync(sourcePath)) {
+        await copyFile(sourcePath, path.join(BACKUP_DIR, `${prefix}-before-${label}-${stamp}.json`));
+      }
+    }
+
+    let importedImages = 0;
+    const images = backup.images && typeof backup.images === 'object' ? backup.images : {};
+    for (const [rawRef, entry] of Object.entries(images)) {
+      const name = mediaName(rawRef);
+      if (!name || !entry || typeof entry.data !== 'string') continue;
+      let buffer;
+      try {
+        buffer = Buffer.from(entry.data, 'base64');
+      } catch {
+        continue;
+      }
+      if (!buffer.length || buffer.length > LIMITS.upload) continue;
+      await writeFile(path.join(UPLOAD_DIR, name), buffer);
+      importedImages += 1;
+    }
+
+    const idMap = new Map();
+    const usedCollectionIds = new Set();
+    const importedCollections = [];
+    backup.library.collections.forEach((raw, index) => {
+      let candidateId = isValidId(raw?.id) && !usedCollectionIds.has(raw.id) ? raw.id : null;
+      if (!candidateId) candidateId = makeId('col');
+      usedCollectionIds.add(candidateId);
+      if (raw?.id && raw.id !== candidateId) idMap.set(raw.id, candidateId);
+      const fallbackColor = COLLECTION_COLORS[index % COLLECTION_COLORS.length];
+      const collection = normalizeCollection({ ...raw, id: candidateId }, null, fallbackColor);
+      collection.id = candidateId;
+      importedCollections.push(collection);
+    });
+
+    const importedShelf = Array.from({ length: SHELF_SLOTS }, (_, index) => {
+      const rawEntry = Array.isArray(backup.library.shelf) ? backup.library.shelf[index] : null;
+      const entry = rawEntry && typeof rawEntry === 'object' ? rawEntry : { image: rawEntry };
+      const mappedCollectionId =
+        typeof entry.collectionId === 'string' ? idMap.get(entry.collectionId) || entry.collectionId : null;
+      return normalizeShelfSlot({ ...entry, collectionId: mappedCollectionId }, importedCollections);
+    });
+    const importedSettings = normalizeSettings(
+      backup.library.settings || backup.settings || null,
+      DEFAULT_SETTINGS
+    );
+
+    const usedItemIds = new Set();
+    const importedItems = [];
+    backup.library.items.forEach((raw) => {
+      let candidateId = isValidId(raw?.id) && !usedItemIds.has(raw.id) ? raw.id : makeId('itm');
+      usedItemIds.add(candidateId);
+      const rawCollectionId = raw?.collectionId;
+      const mappedCollectionId = idMap.get(rawCollectionId) || rawCollectionId;
+      const input = { ...raw, id: candidateId, collectionId: mappedCollectionId };
+      let image = cleanMediaPath(raw?.image);
+      if (image && !mediaExists(image)) image = null;
+      const item = normalizeItem({ ...input, image }, importedCollections, null, {
+        preserveStarter: true,
+      });
+      item.id = candidateId;
+      importedItems.push(item);
+    });
+
+    const nextStore = {
+      version: 1,
+      updatedAt: new Date().toISOString(),
+      collections: importedCollections,
+      items: importedItems,
+      shelf: importedShelf,
+      settings: importedSettings,
+    };
+    await writeStore(nextStore);
+    let importedLauncher = 0;
+    if (backup.launcher && Array.isArray(backup.launcher.entries)) {
+      await mkdir(LAUNCHER_MEDIA_DIR, { recursive: true });
+      const media = backup.launcher.media && typeof backup.launcher.media === 'object' ? backup.launcher.media : {};
+      for (const [rawRef, item] of Object.entries(media)) {
+        const name = launcherMediaName(rawRef);
+        if (!name || !item || typeof item.data !== 'string') continue;
+        let buffer;
+        try {
+          buffer = Buffer.from(item.data, 'base64');
+        } catch {
+          continue;
+        }
+        if (!buffer.length || buffer.length > LIMITS.launcherMedia) continue;
+        await writeFile(path.join(LAUNCHER_MEDIA_DIR, name), buffer);
+      }
+      const entries = [];
+      for (const raw of backup.launcher.entries) {
+        try {
+          entries.push(normalizeLauncherEntry(raw, raw));
+        } catch {
+          /* Skip an invalid launcher entry in an older or damaged backup. */
+        }
+      }
+      await writeLauncherStore({ entries });
+      await cleanupLauncherMedia();
+      importedLauncher = entries.length;
+    }
+    let importedProjects = 0;
+    let importedWorkflows = 0;
+    let importedDeviceProfiles = 0;
+    if (backup.hub && typeof backup.hub === 'object') {
+      const launcherStore = await readLauncherStore();
+      const launcherIds = new Set(launcherStore.entries.map((entry) => entry.id));
+      const workflows = [];
+      for (const raw of Array.isArray(backup.hub.workflows) ? backup.hub.workflows : []) {
+        try {
+          const workflow = normalizeWorkflow(raw, raw);
+          workflow.actions = workflow.actions.filter((action) => {
+            if (action.launcherId && !launcherIds.has(action.launcherId)) {
+              if (!action.target) return false;
+              action.launcherId = '';
+            }
+            return true;
+          });
+          workflows.push(workflow);
+        } catch {
+          /* Skip a damaged workflow in an older or damaged backup. */
+        }
+      }
+      const workflowIds = new Set(workflows.map((workflow) => workflow.id));
+      const projects = [];
+      for (const raw of Array.isArray(backup.hub.projects) ? backup.hub.projects : []) {
+        try {
+          const project = normalizeProject(raw, raw);
+          project.itemIds = project.itemIds
+            .map((itemId) => idMap.get(itemId) || itemId)
+            .filter((itemId) => importedItems.some((item) => item.id === itemId));
+          project.collectionIds = project.collectionIds
+            .map((collectionId) => idMap.get(collectionId) || collectionId)
+            .filter((collectionId) => importedCollections.some((collection) => collection.id === collectionId));
+          project.launcherIds = project.launcherIds.filter((launcherId) => launcherIds.has(launcherId));
+          if (project.gameId && !launcherIds.has(project.gameId)) project.gameId = '';
+          if (project.workflowId && !workflowIds.has(project.workflowId)) project.workflowId = '';
+          projects.push(project);
+        } catch {
+          /* Skip a damaged project in an older or damaged backup. */
+        }
+      }
+      const deviceProfiles = [];
+      for (const raw of Array.isArray(backup.hub.deviceProfiles) ? backup.hub.deviceProfiles : []) {
+        try {
+          deviceProfiles.push(normalizeDeviceProfile(raw, raw));
+        } catch {
+          /* Skip a damaged device profile in an older or damaged backup. */
+        }
+      }
+      await writeHubStore({ projects, workflows, deviceProfiles });
+      importedProjects = projects.length;
+      importedWorkflows = workflows.length;
+      importedDeviceProfiles = deviceProfiles.length;
+    }
+    let importedReminders = 0;
+    if (Array.isArray(backup.reminders)) {
+      const reminders = [];
+      for (const raw of backup.reminders) {
+        try {
+          const rawLink = raw?.link && typeof raw.link === 'object' ? raw.link : null;
+          let link = parseReminderLink(rawLink);
+          if (link?.type === 'item') {
+            link = { type: 'item', id: idMap.get(link.id) || link.id };
+          }
+          if (link && !(await reminderLinkExists(link))) link = null;
+          const reminder = normalizeReminder({ ...raw, link }, raw);
+          reminders.push(reminder);
+        } catch {
+          /* Skip an invalid reminder in an older or damaged backup. */
+        }
+      }
+      await writeRemindersStore({ reminders });
+      importedReminders = reminders.length;
+    }
+    return {
+      items: importedItems.length,
+      collections: importedCollections.length,
+      images: importedImages,
+      launcherEntries: importedLauncher,
+      reminders: importedReminders,
+      projects: importedProjects,
+      workflows: importedWorkflows,
+      deviceProfiles: importedDeviceProfiles,
+      safetyName,
+    };
+  });
+  mutationQueue = runImport.catch(() => {});
+  return runImport;
+}
+
+/* ------------------------------------------------------------------ */
 /* API routes                                                          */
 /* ------------------------------------------------------------------ */
 
@@ -1901,14 +3309,214 @@ async function handleApi(req, res, url) {
       sendJson(res, 200, {
         ok: true,
         version: APP_VERSION,
+        build: getBuildInfo(),
         dataDir: DATA_DIR,
         libraryFile: LIBRARY_FILE,
         uploadsDir: UPLOAD_DIR,
         backupsDir: BACKUP_DIR,
+        snapshotsDir: SNAPSHOT_DIR,
         launcherFile: LAUNCHER_FILE,
         launcherMediaDir: LAUNCHER_MEDIA_DIR,
         remindersFile: REMINDERS_FILE,
+        hubFile: HUB_FILE,
+        updateLogFile: USER_CHANGELOG_FILE,
       });
+      return;
+    }
+
+    if (method === 'GET' && pathname === '/api/update-log') {
+      let content = '';
+      try {
+        content = await readFile(USER_CHANGELOG_FILE, 'utf8');
+      } catch {
+        content = '';
+      }
+      sendJson(res, 200, { ok: true, version: APP_VERSION, content });
+      return;
+    }
+
+    if (method === 'GET' && pathname === '/api/hub') {
+      const hub = await readHubStore();
+      sendJson(res, 200, { ok: true, ...hub });
+      return;
+    }
+
+    if (method === 'POST' && pathname === '/api/projects') {
+      const body = await readJson(req, 128 * 1024);
+      const project = await mutateHub((hub) => {
+        if (hub.projects.length >= 100) throw new HttpError(400, 'You have reached the 100 project limit.');
+        const created = normalizeProject(body);
+        hub.projects.unshift(created);
+        return created;
+      });
+      sendJson(res, 201, { ok: true, project });
+      return;
+    }
+
+    const projectMatch = pathname.match(/^\/api\/projects\/([A-Za-z0-9_-]+)$/);
+    if (projectMatch) {
+      const id = projectMatch[1];
+      if (method === 'PATCH') {
+        const body = await readJson(req, 128 * 1024);
+        let previousCover = null;
+        const project = await mutateHub((hub) => {
+          const index = hub.projects.findIndex((entry) => entry.id === id);
+          if (index === -1) throw new HttpError(404, 'That project no longer exists.');
+          const existing = hub.projects[index];
+          previousCover = existing.cover || null;
+          const merged = { ...existing, ...body };
+          if (body.cover !== undefined && body.coverCrop === undefined && body.cover !== existing.cover) merged.coverCrop = null;
+          const updated = normalizeProject(merged, existing);
+          if (body.activity === undefined) {
+            updated.activity = [{ at: new Date().toISOString(), text: 'Workspace updated' }, ...updated.activity].slice(0, 30);
+          }
+          hub.projects[index] = updated;
+          return updated;
+        });
+        if (previousCover && previousCover !== project.cover) await removeUnreferencedImages([previousCover]);
+        sendJson(res, 200, { ok: true, project });
+        return;
+      }
+      if (method === 'DELETE') {
+        let removedCover = null;
+        await mutateHub((hub) => {
+          const index = hub.projects.findIndex((entry) => entry.id === id);
+          if (index === -1) throw new HttpError(404, 'That project no longer exists.');
+          removedCover = hub.projects[index].cover || null;
+          hub.projects.splice(index, 1);
+        });
+        if (removedCover) await removeUnreferencedImages([removedCover]);
+        try {
+          const remindersStore = await readRemindersStore();
+          let changed = false;
+          for (const reminder of remindersStore.reminders) {
+            if (reminder.link?.type === 'project' && reminder.link.id === id) {
+              reminder.link = null;
+              changed = true;
+            }
+          }
+          if (changed) await writeRemindersStore(remindersStore);
+        } catch {
+          /* the project is gone even if cleaning reminder links failed */
+        }
+        sendJson(res, 200, { ok: true, id });
+        return;
+      }
+    }
+
+    if (method === 'POST' && pathname === '/api/workflows') {
+      const body = await readJson(req, 128 * 1024);
+      const workflow = await mutateHub((hub) => {
+        if (hub.workflows.length >= 100) throw new HttpError(400, 'You have reached the 100 workflow limit.');
+        const created = normalizeWorkflow(body);
+        hub.workflows.push(created);
+        return created;
+      });
+      sendJson(res, 201, { ok: true, workflow });
+      return;
+    }
+
+    if (method === 'POST' && pathname === '/api/workflows/reorder') {
+      const body = await readJson(req, 32 * 1024);
+      if (!Array.isArray(body.order)) {
+        sendError(res, 400, 'Workflow order must be a list.');
+        return;
+      }
+      const workflows = await mutateHub((hub) => {
+        const byId = new Map(hub.workflows.map((workflow) => [workflow.id, workflow]));
+        const ordered = [];
+        for (const id of body.order) {
+          if (typeof id === 'string' && byId.has(id)) {
+            ordered.push(byId.get(id));
+            byId.delete(id);
+          }
+        }
+        for (const workflow of hub.workflows) if (byId.has(workflow.id)) ordered.push(workflow);
+        hub.workflows = ordered;
+        return hub.workflows;
+      });
+      sendJson(res, 200, { ok: true, workflows });
+      return;
+    }
+
+    const workflowMatch = pathname.match(/^\/api\/workflows\/([A-Za-z0-9_-]+)$/);
+    if (workflowMatch) {
+      const id = workflowMatch[1];
+      if (method === 'PATCH') {
+        const body = await readJson(req, 128 * 1024);
+        const workflow = await mutateHub((hub) => {
+          const index = hub.workflows.findIndex((entry) => entry.id === id);
+          if (index === -1) throw new HttpError(404, 'That workflow no longer exists.');
+          const existing = hub.workflows[index];
+          const updated = normalizeWorkflow({ ...existing, ...body }, existing);
+          hub.workflows[index] = updated;
+          return updated;
+        });
+        sendJson(res, 200, { ok: true, workflow });
+        return;
+      }
+      if (method === 'DELETE') {
+        await mutateHub((hub) => {
+          const index = hub.workflows.findIndex((entry) => entry.id === id);
+          if (index === -1) throw new HttpError(404, 'That workflow no longer exists.');
+          hub.workflows.splice(index, 1);
+          for (const project of hub.projects) if (project.workflowId === id) project.workflowId = '';
+        });
+        sendJson(res, 200, { ok: true, id });
+        return;
+      }
+    }
+
+    if (method === 'POST' && pathname === '/api/device-profiles') {
+      const body = await readJson(req, 128 * 1024);
+      const profile = await mutateHub((hub) => {
+        if (hub.deviceProfiles.length >= 20) throw new HttpError(400, 'You have reached the 20 device profile limit.');
+        const created = normalizeDeviceProfile(body);
+        hub.deviceProfiles.unshift(created);
+        return created;
+      });
+      sendJson(res, 201, { ok: true, profile });
+      return;
+    }
+
+    const deviceProfileMatch = pathname.match(/^\/api\/device-profiles\/([A-Za-z0-9_-]+)$/);
+    if (deviceProfileMatch) {
+      const id = deviceProfileMatch[1];
+      if (method === 'PATCH') {
+        const body = await readJson(req, 128 * 1024);
+        const profile = await mutateHub((hub) => {
+          const index = hub.deviceProfiles.findIndex((entry) => entry.id === id);
+          if (index === -1) throw new HttpError(404, 'That device profile no longer exists.');
+          const existing = hub.deviceProfiles[index];
+          const updated = normalizeDeviceProfile({ ...existing, ...body }, existing);
+          hub.deviceProfiles[index] = updated;
+          return updated;
+        });
+        sendJson(res, 200, { ok: true, profile });
+        return;
+      }
+      if (method === 'DELETE') {
+        await mutateHub((hub) => {
+          const index = hub.deviceProfiles.findIndex((entry) => entry.id === id);
+          if (index === -1) throw new HttpError(404, 'That device profile no longer exists.');
+          hub.deviceProfiles.splice(index, 1);
+        });
+        sendJson(res, 200, { ok: true, id });
+        return;
+      }
+    }
+
+    if (method === 'GET' && pathname === '/api/devices') {
+      const force = url.searchParams.get('refresh') === '1';
+      const result = await scanPeripheralDevices({ force });
+      sendJson(res, 200, { ok: true, ...result });
+      return;
+    }
+
+    if (method === 'POST' && pathname === '/api/steam/stats') {
+      const body = await readJson(req, 32 * 1024);
+      const result = await fetchSteamStats({ apiKey: body.apiKey, steamId: body.steamId });
+      sendJson(res, 200, result);
       return;
     }
 
@@ -2150,6 +3758,7 @@ async function handleApi(req, res, url) {
           entry.launchCount = (Number.isInteger(entry.launchCount) ? entry.launchCount : 0) + 1;
           updated = entry;
         });
+        startPlaySession(updated);
         sendJson(res, 200, { ok: true, entry: publicLauncherEntry(updated) });
         return;
       }
@@ -2535,7 +4144,7 @@ async function handleApi(req, res, url) {
         const shelf = await mutateStore((store) => {
           const current = publicShelf(store);
           previous = current[slot].image;
-          current[slot] = { ...current[slot], image };
+          current[slot] = { ...current[slot], image, coverCrop: null };
           store.shelf = current;
           return current;
         });
@@ -2570,7 +4179,9 @@ async function handleApi(req, res, url) {
             if (!image) throw new HttpError(400, 'Upload an image before adding it to the shelf.');
             previousImage = existing.image;
             next.image = image;
+            if (body.coverCrop === undefined && image !== existing.image) next.coverCrop = null;
           }
+          if (body.coverCrop !== undefined) next.coverCrop = normalizeCoverCrop(body.coverCrop);
           current[slot] = next;
           store.shelf = current;
           return current;
@@ -2587,7 +4198,7 @@ async function handleApi(req, res, url) {
         const shelf = await mutateStore((store) => {
           const current = publicShelf(store);
           removed = current[slot].image;
-          current[slot] = { ...current[slot], image: null };
+          current[slot] = { ...current[slot], image: null, coverCrop: null };
           store.shelf = current;
           return current;
         });
@@ -2638,6 +4249,117 @@ async function handleApi(req, res, url) {
           return;
         }
         body.shortcuts = checked.shortcuts;
+      }
+      if (body.globalShortcuts !== undefined) {
+        if (!body.globalShortcuts || typeof body.globalShortcuts !== 'object' || Array.isArray(body.globalShortcuts)) {
+          sendError(res, 400, 'Global shortcuts must be an object.');
+          return;
+        }
+        const current = publicSettings(await readStore());
+        const merged = { ...current.globalShortcuts };
+        for (const key of ['commandPalette', 'quickCapture']) {
+          if (body.globalShortcuts[key] === undefined) continue;
+          const canonical = normalizeGlobalShortcutValue(body.globalShortcuts[key], null);
+          if (!canonical) {
+            sendError(res, 400, 'Use a shortcut like Ctrl+Alt+Space with at least one modifier (Ctrl, Alt, Shift, or Win) and a key.');
+            return;
+          }
+          merged[key] = canonical;
+          body.globalShortcuts[key] = canonical;
+        }
+        if (merged.commandPalette.toLowerCase() === merged.quickCapture.toLowerCase()) {
+          sendError(res, 400, 'Choose different shortcuts for the command palette and quick capture.');
+          return;
+        }
+      }
+      if (body.modules !== undefined) {
+        if (!body.modules || typeof body.modules !== 'object' || Array.isArray(body.modules)) {
+          sendError(res, 400, 'Module settings must be an object.');
+          return;
+        }
+        for (const [key, value] of Object.entries(body.modules)) {
+          if (!MODULE_IDS.includes(key) || typeof value !== 'boolean') {
+            sendError(res, 400, 'Choose a valid module and on or off.');
+            return;
+          }
+        }
+      }
+      if (body.navOrder !== undefined) {
+        if (!Array.isArray(body.navOrder) || body.navOrder.length > NAV_PAGE_IDS.length) {
+          sendError(res, 400, 'Navigation order must be a list.');
+          return;
+        }
+        const seenPages = new Set();
+        for (const pageId of body.navOrder) {
+          if (typeof pageId !== 'string' || !NAV_PAGE_IDS.includes(pageId) || seenPages.has(pageId)) {
+            sendError(res, 400, 'Choose a valid navigation page.');
+            return;
+          }
+          seenPages.add(pageId);
+        }
+      }
+      if (body.navLayout !== undefined && !NAV_LAYOUT_IDS.includes(body.navLayout)) {
+        sendError(res, 400, 'Choose a horizontal top bar or a vertical side bar.');
+        return;
+      }
+      if (body.hiddenPages !== undefined) {
+        if (!Array.isArray(body.hiddenPages) || body.hiddenPages.length > NAV_PAGE_IDS.length) {
+          sendError(res, 400, 'Hidden pages must be a list.');
+          return;
+        }
+        const seenHidden = new Set();
+        for (const pageId of body.hiddenPages) {
+          if (typeof pageId !== 'string' || !NAV_PAGE_IDS.includes(pageId) || seenHidden.has(pageId)) {
+            sendError(res, 400, 'Choose a valid page to hide.');
+            return;
+          }
+          seenHidden.add(pageId);
+        }
+      }
+      if (body.seasonalEffect !== undefined && !SEASONAL_EFFECT_IDS.includes(body.seasonalEffect)) {
+        sendError(res, 400, 'Choose a valid seasonal effect.');
+        return;
+      }
+      if (body.buttonStyle !== undefined && !BUTTON_STYLE_IDS.includes(body.buttonStyle)) {
+        sendError(res, 400, 'Choose a valid button style.');
+        return;
+      }
+      if (body.homePanels !== undefined) {
+        if (!Array.isArray(body.homePanels) || body.homePanels.length > HOME_PANEL_IDS.length) {
+          sendError(res, 400, 'Home panels must be a list.');
+          return;
+        }
+        const seenPanels = new Set();
+        for (const panel of body.homePanels) {
+          if (!panel || typeof panel !== 'object' || !HOME_PANEL_IDS.includes(panel.id) || seenPanels.has(panel.id)) {
+            sendError(res, 400, 'Choose a valid Home panel.');
+            return;
+          }
+          seenPanels.add(panel.id);
+        }
+      }
+      if (body.steam !== undefined) {
+        if (!body.steam || typeof body.steam !== 'object' || Array.isArray(body.steam)) {
+          sendError(res, 400, 'Steam settings must be an object.');
+          return;
+        }
+        if (body.steam.steamId !== undefined) {
+          const steamId = String(body.steam.steamId ?? '').trim();
+          if (steamId && !/^\d{17}$/.test(steamId)) {
+            sendError(res, 400, 'SteamID64 must be exactly 17 digits, or blank.');
+            return;
+          }
+        }
+      }
+      if (body.privacy !== undefined) {
+        if (!body.privacy || typeof body.privacy !== 'object' || Array.isArray(body.privacy)) {
+          sendError(res, 400, 'Privacy settings must be an object.');
+          return;
+        }
+        if (body.privacy.allowLinkPreviews !== undefined && typeof body.privacy.allowLinkPreviews !== 'boolean') {
+          sendError(res, 400, 'The link preview privacy setting must be true or false.');
+          return;
+        }
       }
       const settings = await mutateStore((store) => {
         store.settings = normalizeSettings(body, publicSettings(store));
@@ -2695,7 +4417,9 @@ async function handleApi(req, res, url) {
           const index = store.items.findIndex((item) => item.id === id);
           if (index === -1) throw new HttpError(404, 'That item no longer exists.');
           const existing = store.items[index];
-          const next = normalizeItem({ ...existing, ...body }, store.collections, existing);
+          const merged = { ...existing, ...body };
+          if (body.image !== undefined && body.image !== existing.image && body.coverCrop === undefined) merged.coverCrop = null;
+          const next = normalizeItem(merged, store.collections, existing);
           next.id = existing.id;
           next.createdAt = existing.createdAt;
           next.starter = false; // An edited starter item is now yours; it is kept when starters are removed.
@@ -2746,10 +4470,12 @@ async function handleApi(req, res, url) {
 
       if (method === 'PATCH') {
         const body = await readJson(req, 64 * 1024);
+        let previousCover = null;
         const updated = await mutateStore((store) => {
           const index = store.collections.findIndex((collection) => collection.id === id);
           if (index === -1) throw new HttpError(404, 'That collection no longer exists.');
           const existing = store.collections[index];
+          previousCover = existing.cover || null;
           const name = body.name === undefined ? existing.name : cleanLine(body.name, 60);
           if (!name) throw new HttpError(400, 'Give the collection a name.');
           const next = normalizeCollection({ ...body, name }, existing);
@@ -2758,6 +4484,7 @@ async function handleApi(req, res, url) {
           store.collections[index] = next;
           return next;
         });
+        if (previousCover && previousCover !== updated.cover) await removeUnreferencedImages([previousCover]);
         sendJson(res, 200, { ok: true, collection: updated });
         return;
       }
@@ -2766,6 +4493,7 @@ async function handleApi(req, res, url) {
         const result = await mutateStore((store) => {
           const index = store.collections.findIndex((collection) => collection.id === id);
           if (index === -1) throw new HttpError(404, 'That collection no longer exists.');
+          const removedCover = store.collections[index].cover || null;
           let moved = 0;
           for (const item of store.items) {
             if (item.collectionId === id) {
@@ -2778,8 +4506,9 @@ async function handleApi(req, res, url) {
             entry.collectionId === id ? { ...entry, collectionId: null } : entry
           );
           store.collections.splice(index, 1);
-          return { moved };
+          return { moved, removedCover };
         });
+        if (result.removedCover) await removeUnreferencedImages([result.removedCover]);
         sendJson(res, 200, { ok: true, moved: result.moved });
         return;
       }
@@ -2797,56 +4526,7 @@ async function handleApi(req, res, url) {
     }
 
     if (method === 'GET' && pathname === '/api/export') {
-      const store = await readStore();
-      const shelf = publicShelf(store);
-      const settings = publicSettings(store);
-      const images = {};
-      const refs = new Set([
-        ...store.items.map((item) => item.image).filter(Boolean),
-        ...shelf.map((entry) => entry.image).filter(Boolean),
-      ]);
-      for (const ref of refs) {
-        const name = mediaName(ref);
-        if (!name) continue;
-        try {
-          const buffer = await readFile(path.join(UPLOAD_DIR, name));
-          const ext = path.extname(name).toLowerCase();
-          images[ref] = {
-            mime: EXT_MIME[ext] || 'application/octet-stream',
-            data: buffer.toString('base64'),
-          };
-        } catch {
-          // A missing image does not stop the rest of the backup.
-        }
-      }
-      const launcherStore = await readLauncherStore();
-      const launcherMedia = {};
-      for (const entry of launcherStore.entries) {
-        for (const ref of [entry.cover, entry.icon]) {
-          const name = launcherMediaName(ref);
-          if (!name || launcherMedia[ref]) continue;
-          try {
-            const buffer = await readFile(path.join(LAUNCHER_MEDIA_DIR, name));
-            const ext = path.extname(name).toLowerCase();
-            launcherMedia[ref] = {
-              mime: EXT_MIME[ext] || 'application/octet-stream',
-              data: buffer.toString('base64'),
-            };
-          } catch {
-            // A missing cover or icon does not stop the backup.
-          }
-        }
-      }
-      const remindersStore = await readRemindersStore();
-      const backup = {
-        app: 'beast',
-        version: 1,
-        exportedAt: new Date().toISOString(),
-        library: { ...store, shelf, settings },
-        images,
-        launcher: { entries: launcherStore.entries, media: launcherMedia },
-        reminders: remindersStore.reminders,
-      };
+      const backup = await buildBackupPayload();
       const filename = `beast-backup-${new Date().toISOString().slice(0, 10)}.json`;
       const body = JSON.stringify(backup);
       res.writeHead(200, {
@@ -2854,167 +4534,63 @@ async function handleApi(req, res, url) {
         'Content-Disposition': `attachment; filename="${filename}"`,
         'Cache-Control': 'no-store',
         'X-Content-Type-Options': 'nosniff',
+        'Referrer-Policy': 'no-referrer',
+        'Cross-Origin-Resource-Policy': 'same-origin',
       });
       res.end(body);
       return;
     }
 
+    if (method === 'GET' && pathname === '/api/snapshots') {
+      const snapshots = await listSnapshots();
+      sendJson(res, 200, { ok: true, snapshots });
+      return;
+    }
+
+    if (method === 'POST' && pathname === '/api/snapshots') {
+      const snapshot = await createSnapshot('manual');
+      sendJson(res, 201, { ok: true, snapshot });
+      return;
+    }
+
+    const snapshotPreviewMatch = pathname.match(/^\/api\/snapshots\/([^/]+)\/preview$/);
+    if (method === 'GET' && snapshotPreviewMatch) {
+      const id = safeDecode(snapshotPreviewMatch[1]);
+      const { backup, meta } = await readSnapshot(id);
+      const preview = await previewSnapshot(meta, backup);
+      sendJson(res, 200, { ok: true, ...preview });
+      return;
+    }
+
+    const snapshotRestoreMatch = pathname.match(/^\/api\/snapshots\/([^/]+)\/restore$/);
+    if (method === 'POST' && snapshotRestoreMatch) {
+      const id = safeDecode(snapshotRestoreMatch[1]);
+      const { backup } = await readSnapshot(id);
+      const imported = await importBackupPayload(backup, { safetyLabel: 'restore' });
+      sendJson(res, 200, {
+        ok: true,
+        snapshotId: id,
+        items: imported.items,
+        collections: imported.collections,
+        images: imported.images,
+        launcherEntries: imported.launcherEntries || 0,
+        reminders: imported.reminders || 0,
+        projects: imported.projects || 0,
+        workflows: imported.workflows || 0,
+        deviceProfiles: imported.deviceProfiles || 0,
+        safetyBackup: `backups/${imported.safetyName}`,
+      });
+      return;
+    }
+
     if (method === 'POST' && pathname === '/api/import') {
       const backup = await readJson(req, LIMITS.import);
-      if (
-        !BACKUP_APPS.has(backup.app) ||
-        backup.version !== 1 ||
-        !backup.library ||
-        !Array.isArray(backup.library.items) ||
-        !Array.isArray(backup.library.collections)
-      ) {
+      if (!isValidBackupObject(backup)) {
         sendError(res, 400, 'This file is not a beast backup.');
         return;
       }
 
-      // The whole import is one queued mutation so the safety copy, imported images,
-      // and the library replacement cannot interleave with another write.
-      const runImport = mutationQueue.then(async () => {
-      await mkdir(BACKUP_DIR, { recursive: true });
-      const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-      const safetyName = `library-before-import-${stamp}.json`;
-      await copyFile(LIBRARY_FILE, path.join(BACKUP_DIR, safetyName));
-      if (existsSync(LAUNCHER_FILE)) {
-        await copyFile(LAUNCHER_FILE, path.join(BACKUP_DIR, `launcher-before-import-${stamp}.json`));
-      }
-      if (existsSync(REMINDERS_FILE)) {
-        await copyFile(REMINDERS_FILE, path.join(BACKUP_DIR, `reminders-before-import-${stamp}.json`));
-      }
-
-      let importedImages = 0;
-      const images = backup.images && typeof backup.images === 'object' ? backup.images : {};
-      for (const [rawRef, entry] of Object.entries(images)) {
-        const name = mediaName(rawRef);
-        if (!name || !entry || typeof entry.data !== 'string') continue;
-        let buffer;
-        try {
-          buffer = Buffer.from(entry.data, 'base64');
-        } catch {
-          continue;
-        }
-        if (!buffer.length || buffer.length > LIMITS.upload) continue;
-        await writeFile(path.join(UPLOAD_DIR, name), buffer);
-        importedImages += 1;
-      }
-
-      const idMap = new Map();
-      const usedCollectionIds = new Set();
-      const importedCollections = [];
-      backup.library.collections.forEach((raw, index) => {
-        let candidateId = isValidId(raw?.id) && !usedCollectionIds.has(raw.id) ? raw.id : null;
-        if (!candidateId) candidateId = makeId('col');
-        usedCollectionIds.add(candidateId);
-        if (raw?.id && raw.id !== candidateId) idMap.set(raw.id, candidateId);
-        const fallbackColor = COLLECTION_COLORS[index % COLLECTION_COLORS.length];
-        const collection = normalizeCollection({ ...raw, id: candidateId }, null, fallbackColor);
-        collection.id = candidateId;
-        importedCollections.push(collection);
-      });
-
-      const importedShelf = Array.from({ length: SHELF_SLOTS }, (_, index) => {
-        const rawEntry = Array.isArray(backup.library.shelf) ? backup.library.shelf[index] : null;
-        const entry = rawEntry && typeof rawEntry === 'object' ? rawEntry : { image: rawEntry };
-        const mappedCollectionId =
-          typeof entry.collectionId === 'string'
-            ? idMap.get(entry.collectionId) || entry.collectionId
-            : null;
-        return normalizeShelfSlot({ ...entry, collectionId: mappedCollectionId }, importedCollections);
-      });
-      const importedSettings = normalizeSettings(
-        backup.library.settings || backup.settings || null,
-        DEFAULT_SETTINGS
-      );
-
-      const usedItemIds = new Set();
-      const importedItems = [];
-      backup.library.items.forEach((raw) => {
-        let candidateId = isValidId(raw?.id) && !usedItemIds.has(raw.id) ? raw.id : makeId('itm');
-        usedItemIds.add(candidateId);
-        const rawCollectionId = raw?.collectionId;
-        const mappedCollectionId = idMap.get(rawCollectionId) || rawCollectionId;
-        const input = { ...raw, id: candidateId, collectionId: mappedCollectionId };
-        let image = cleanMediaPath(raw?.image);
-        if (image && !mediaExists(image)) image = null;
-        const item = normalizeItem({ ...input, image }, importedCollections, null, {
-          preserveStarter: true,
-        });
-        item.id = candidateId;
-        importedItems.push(item);
-      });
-
-      const nextStore = {
-        version: 1,
-        updatedAt: new Date().toISOString(),
-        collections: importedCollections,
-        items: importedItems,
-        shelf: importedShelf,
-        settings: importedSettings,
-      };
-      await writeStore(nextStore);
-      let importedLauncher = 0;
-      if (backup.launcher && Array.isArray(backup.launcher.entries)) {
-        await mkdir(LAUNCHER_MEDIA_DIR, { recursive: true });
-        const media = backup.launcher.media && typeof backup.launcher.media === 'object' ? backup.launcher.media : {};
-        for (const [rawRef, item] of Object.entries(media)) {
-          const name = launcherMediaName(rawRef);
-          if (!name || !item || typeof item.data !== 'string') continue;
-          let buffer;
-          try {
-            buffer = Buffer.from(item.data, 'base64');
-          } catch {
-            continue;
-          }
-          if (!buffer.length || buffer.length > LIMITS.launcherMedia) continue;
-          await writeFile(path.join(LAUNCHER_MEDIA_DIR, name), buffer);
-        }
-        const entries = [];
-        for (const raw of backup.launcher.entries) {
-          try {
-            entries.push(normalizeLauncherEntry(raw, raw));
-          } catch {
-            /* Skip an invalid launcher entry in an older or damaged backup. */
-          }
-        }
-        await writeLauncherStore({ entries });
-        await cleanupLauncherMedia();
-        importedLauncher = entries.length;
-      }
-      let importedReminders = 0;
-      if (Array.isArray(backup.reminders)) {
-        const reminders = [];
-        for (const raw of backup.reminders) {
-          try {
-            const rawLink = raw?.link && typeof raw.link === 'object' ? raw.link : null;
-            let link = parseReminderLink(rawLink);
-            if (link?.type === 'item') {
-              link = { type: 'item', id: idMap.get(link.id) || link.id };
-            }
-            if (link && !(await reminderLinkExists(link))) link = null;
-            const reminder = normalizeReminder({ ...raw, link }, raw);
-            reminders.push(reminder);
-          } catch {
-            /* Skip an invalid reminder in an older or damaged backup. */
-          }
-        }
-        await writeRemindersStore({ reminders });
-        importedReminders = reminders.length;
-      }
-      return {
-        items: importedItems.length,
-        collections: importedCollections.length,
-        images: importedImages,
-        launcherEntries: importedLauncher,
-        reminders: importedReminders,
-        safetyName,
-      };
-      });
-      mutationQueue = runImport.catch(() => {});
-      const imported = await runImport;
+      const imported = await importBackupPayload(backup, { safetyLabel: 'import' });
 
       sendJson(res, 200, {
         ok: true,
@@ -3023,6 +4599,9 @@ async function handleApi(req, res, url) {
         images: imported.images,
         launcherEntries: imported.launcherEntries || 0,
         reminders: imported.reminders || 0,
+        projects: imported.projects || 0,
+        workflows: imported.workflows || 0,
+        deviceProfiles: imported.deviceProfiles || 0,
         safetyBackup: `backups/${imported.safetyName}`,
       });
       return;
@@ -3051,7 +4630,7 @@ function safeDecode(value) {
   }
 }
 
-async function serveFile(res, filePath, cacheControl, method = 'GET') {
+async function serveFile(req, res, filePath, cacheControl, method = 'GET') {
   let info;
   try {
     info = await stat(filePath);
@@ -3060,12 +4639,33 @@ async function serveFile(res, filePath, cacheControl, method = 'GET') {
   }
   if (!info.isFile()) return false;
   const ext = path.extname(filePath).toLowerCase();
+  const etag = `"${info.size.toString(16)}-${Math.floor(info.mtimeMs).toString(16)}"`;
+  const ifNoneMatch = String(req?.headers?.['if-none-match'] || '');
+  if (ifNoneMatch) {
+    const matched = ifNoneMatch.split(',').some((value) => {
+      const candidate = value.trim();
+      return candidate === '*' || candidate.replace(/^W\//, '') === etag;
+    });
+    if (matched) {
+      res.writeHead(304, {
+        ETag: etag,
+        'Cache-Control': cacheControl,
+        'Referrer-Policy': 'no-referrer',
+        'Cross-Origin-Resource-Policy': 'same-origin',
+      });
+      res.end();
+      return true;
+    }
+  }
   res.writeHead(200, {
     'Content-Type': EXT_MIME[ext] || 'application/octet-stream',
     'Content-Length': info.size,
     'Cache-Control': cacheControl,
+    ETag: etag,
+    'Last-Modified': info.mtime.toUTCString(),
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'no-referrer',
+    'Cross-Origin-Resource-Policy': 'same-origin',
     'Content-Security-Policy': CONTENT_SECURITY_POLICY,
   });
   if (method === 'HEAD') {
@@ -3079,11 +4679,11 @@ async function serveFile(res, filePath, cacheControl, method = 'GET') {
 async function serveStatic(req, res, url) {
   const method = req.method || 'GET';
   const decoded = safeDecode(url.pathname);
-  if (decoded === null) {
-    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
-    res.end('Bad request');
-    return;
-  }
+      if (decoded === null) {
+      res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8', 'Referrer-Policy': 'no-referrer' });
+      res.end('Bad request');
+      return;
+    }
 
   if (decoded.startsWith('/launcher-media/')) {
     const name = decoded.slice('/launcher-media/'.length);
@@ -3092,7 +4692,7 @@ async function serveStatic(req, res, url) {
       res.end('Not found');
       return;
     }
-    const served = await serveFile(res, path.join(LAUNCHER_MEDIA_DIR, name), 'public, max-age=86400', method);
+    const served = await serveFile(req, res, path.join(LAUNCHER_MEDIA_DIR, name), 'public, max-age=86400', method);
     if (!served) {
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
       res.end('Not found');
@@ -3107,7 +4707,7 @@ async function serveStatic(req, res, url) {
       res.end('Not found');
       return;
     }
-    const served = await serveFile(res, path.join(UPLOAD_DIR, name), 'public, max-age=86400', method);
+    const served = await serveFile(req, res, path.join(UPLOAD_DIR, name), 'public, max-age=86400', method);
     if (!served) {
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
       res.end('Not found');
@@ -3125,7 +4725,7 @@ async function serveStatic(req, res, url) {
 
   const ext = path.extname(filePath).toLowerCase();
   const cache = ext === '.woff2' ? 'public, max-age=31536000, immutable' : 'no-cache';
-  const served = await serveFile(res, filePath, cache, method);
+  const served = await serveFile(req, res, filePath, cache, method);
   if (!served) {
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('Not found');
@@ -3155,6 +4755,10 @@ const server = http.createServer(async (req, res) => {
     }
     const url = new URL(req.url || '/', `http://${req.headers.host || '127.0.0.1'}`);
     if (url.pathname.startsWith('/api/')) {
+      if (requestCrossSite(req) || !requestOriginAllowed(req)) {
+        sendJson(res, 403, { ok: false, error: 'Cross-origin requests to the local API are not allowed.' });
+        return;
+      }
       await handleApi(req, res, url);
       return;
     }
@@ -3185,6 +4789,7 @@ server.on('error', (error) => {
 });
 
 await ensureInitialized();
+startSnapshotScheduler();
 
 server.listen(PORT, HOST, () => {
   console.log('');
@@ -3193,6 +4798,7 @@ server.listen(PORT, HOST, () => {
   console.log(`  Data:     ${LIBRARY_FILE}`);
   console.log(`  Uploads:  ${UPLOAD_DIR}`);
   console.log(`  Backups:  ${BACKUP_DIR}`);
+  console.log(`  Snapshots: ${SNAPSHOT_DIR}`);
   console.log('');
 });
 

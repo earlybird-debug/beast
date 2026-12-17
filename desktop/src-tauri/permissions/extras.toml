@@ -1,0 +1,23 @@
+[[permission]]
+identifier = "allow-extras"
+description = "Allows beast's hub to read the clipboard, open folders and Windows settings pages, pick project files, use endpoint and per-app volume/mute, audio profile shortcuts, global shortcuts, and the Windows credential store."
+commands.allow = [
+  "clipboard_read",
+  "pick_project_path",
+  "open_folder",
+  "open_settings_page",
+  "manufacturer_app_status",
+  "open_manufacturer_app",
+  "secret_set",
+  "secret_get",
+  "secret_delete",
+  "audio_list_devices",
+  "audio_set_volume",
+  "audio_set_mute",
+  "audio_list_sessions",
+  "audio_set_session_volume",
+  "audio_set_session_mute",
+  "audio_profile_shortcut_status",
+  "set_audio_profile_shortcut",
+  "set_global_shortcuts",
+]

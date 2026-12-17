@@ -1,6 +1,6 @@
 [package]
 name = "beast-desktop"
-version = "0.2.0"
+version = "0.3.1"
 description = "Desktop launcher for beast"
 authors = ["beast"]
 edition = "2021"
@@ -12,6 +12,8 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = ["image-png", "tray-icon"] }
 tauri-plugin-updater = "2.14.1"
+tauri-plugin-global-shortcut = "2"
+arboard = "3"
 rfd = "0.18.0"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -29,12 +31,18 @@ windows = { version = "0.62", features = [
   "Foundation",
   "Data_Xml_Dom",
   "UI_Notifications",
+  "Win32_Devices_FunctionDiscovery",
   "Win32_Foundation",
   "Win32_Graphics_Gdi",
+  "Win32_Media_Audio",
+  "Win32_Media_Audio_Endpoints",
   "Win32_Storage_FileSystem",
   "Win32_System_Com",
+  "Win32_System_Com_StructuredStorage",
   "Win32_System_Registry",
+  "Win32_System_Threading",
   "Win32_UI_Shell",
   "Win32_UI_Shell_Common",
+  "Win32_UI_Shell_PropertiesSystem",
   "Win32_UI_WindowsAndMessaging",
 ] }

@@ -9,8 +9,11 @@ import {
   collectionById,
   showToast,
 } from './core.js';
-import { esc, icon, safeColor, countLabel } from './utils.js';
+import { esc, icon, safeColor, countLabel, localImageSrc } from './utils.js';
 import { refreshAfterWrite } from './views.js';
+import { coverCropStyle } from './covers.js';
+import { openCoverAdjuster } from './cover-adjust.js';
+import { prepareImageFile } from './capture-fields.js';
 
 /* Keep this list in the same order as COLLECTION_COLORS in server.js. */
 const COLLECTION_SWATCHES = [
@@ -61,6 +64,16 @@ export function openCollectionModal(collectionId = null, trigger = null, { onCre
           <span class="field-label">Description <span class="opt">Optional</span></span>
           <textarea id="collection-desc" rows="3" maxlength="320" placeholder="What belongs here?">${esc(existing?.description || '')}</textarea>
         </label>
+        <div class="collection-cover-field">
+          <span class="field-label">Cover image <span class="opt">Optional</span></span>
+          <div class="collection-cover-preview" id="collection-cover-preview"></div>
+          <div class="launcher-media-actions">
+            <label class="btn btn-outline btn-small launcher-file-btn">${icon('upload', 14)} <span class="launcher-file-label">${existing?.cover ? 'Replace cover' : 'Choose cover'}</span><input id="collection-cover-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif" /></label>
+            <button type="button" class="btn btn-quiet btn-small" id="collection-cover-adjust" hidden>Adjust cover</button>
+            <button type="button" class="btn btn-quiet btn-small" id="collection-cover-remove" hidden>Remove</button>
+          </div>
+          <p class="field-help">Without a cover, the card shows up to three item thumbnails. The original image is kept.</p>
+        </div>
         <fieldset class="swatch-field">
           <legend class="field-label">Colour</legend>
           <div class="swatches" role="group" aria-label="Colour presets">${swatchMarkup}</div>
@@ -107,6 +120,78 @@ export function openCollectionModal(collectionId = null, trigger = null, { onCre
       const colorPicker = layer.querySelector('#collection-color-picker');
       const colorHex = layer.querySelector('#collection-color-hex');
       const colorRadios = Array.from(form.querySelectorAll('input[name="collection-color"]'));
+      const coverPreview = layer.querySelector('#collection-cover-preview');
+      const coverFile = layer.querySelector('#collection-cover-file');
+      const coverAdjust = layer.querySelector('#collection-cover-adjust');
+      const coverRemove = layer.querySelector('#collection-cover-remove');
+      let cover = existing?.cover || '';
+      let coverCrop = existing?.coverCrop || null;
+
+      const renderCover = () => {
+        coverPreview.innerHTML = cover
+          ? `<img class="${coverCrop ? 'is-cropped' : ''}" src="${esc(localImageSrc(cover))}"${coverCropStyle(coverCrop)} alt="Collection cover preview">`
+          : `<span class="collection-cover-empty">${icon('image', 22)}<small>No cover yet</small></span>`;
+        coverPreview.classList.toggle('has-cover', Boolean(cover));
+        coverAdjust.hidden = !cover;
+        coverRemove.hidden = !cover;
+      };
+      renderCover();
+
+      coverFile.addEventListener(
+        'change',
+        async () => {
+          const file = coverFile.files?.[0];
+          coverFile.value = '';
+          if (!file) return;
+          if (!/^image\//.test(file.type || '')) {
+            showError('Choose an image file (PNG, JPG, WebP, GIF, or AVIF).');
+            return;
+          }
+          errorElement.hidden = true;
+          try {
+            const prepared = await prepareImageFile(file);
+            const uploaded = await api('/api/upload', {
+              method: 'POST',
+              body: prepared,
+              headers: { 'Content-Type': prepared.type || 'image/jpeg' },
+            });
+            if (!uploaded?.image) throw new Error('The image could not be uploaded.');
+            cover = uploaded.image;
+            coverCrop = null;
+            renderCover();
+          } catch (error) {
+            showError(error?.message || 'That image could not be used.', coverFile.closest('label'));
+          }
+        },
+        { signal }
+      );
+      coverAdjust.addEventListener(
+        'click',
+        () => {
+          if (!cover) return;
+          openCoverAdjuster({
+            src: localImageSrc(cover),
+            crop: coverCrop,
+            aspect: 5 / 2,
+            title: nameInput.value.trim() || 'Collection',
+            destination: 'the collection card',
+            onSave: (crop) => {
+              coverCrop = crop;
+              renderCover();
+            },
+          });
+        },
+        { signal }
+      );
+      coverRemove.addEventListener(
+        'click',
+        () => {
+          cover = '';
+          coverCrop = null;
+          renderCover();
+        },
+        { signal }
+      );
 
       const showError = (message, focusElement) => {
         errorElement.textContent = message;
@@ -159,7 +244,13 @@ export function openCollectionModal(collectionId = null, trigger = null, { onCre
             showError('Choose a colour as a 6-digit hex code, like #29335c.', colorHex);
             return;
           }
-          const payload = { name, description: descInput.value.trim(), color };
+          const payload = {
+            name,
+            description: descInput.value.trim(),
+            color,
+            cover: cover || null,
+            coverCrop: cover ? coverCrop : null,
+          };
           active.busy = true;
           saveButton.disabled = true;
           const originalLabel = saveButton.textContent;

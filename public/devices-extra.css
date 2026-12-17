@@ -1,0 +1,132 @@
+/* Devices extras: per-app volume rows and audio profile shortcut controls. */
+
+.app-volume-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 4px 0 10px;
+}
+
+.app-volume-head .field-help {
+  flex: 1 1 280px;
+  margin: 0;
+}
+
+.app-volume-head .btn {
+  flex: 0 0 auto;
+  white-space: normal;
+}
+
+.app-volume-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.app-volume-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  background: rgba(242, 236, 223, 0.022);
+}
+
+.app-volume-name {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 140px;
+  flex: 1 1 180px;
+}
+
+.app-volume-name strong {
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--paper);
+  overflow-wrap: anywhere;
+}
+
+.app-volume-name small {
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  color: var(--muted-2);
+}
+
+.app-volume-controls {
+  flex: 1 1 230px;
+  max-width: 360px;
+  min-width: 0;
+}
+
+.device-profile-shortcut {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.device-profile-shortcut-head h3 {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 4px;
+  font-family: var(--font-label);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--paper-dim);
+}
+
+.device-profile-shortcut > .field-help {
+  margin: 0 0 10px;
+}
+
+.device-profile-shortcut-row {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.device-profile-shortcut-row .field {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.device-profile-shortcut-row select,
+.device-profile-shortcut-row input {
+  width: 100%;
+  min-width: 0;
+}
+
+.device-profile-shortcut-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+#device-profile-shortcut-status {
+  margin: 0;
+}
+
+@media (max-width: 640px) {
+  .app-volume-controls {
+    max-width: none;
+    flex-basis: 100%;
+  }
+  .device-profile-shortcut-actions {
+    width: 100%;
+  }
+  .device-profile-shortcut-actions .btn {
+    flex: 1 1 auto;
+  }
+}

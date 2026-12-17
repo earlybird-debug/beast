@@ -16,6 +16,7 @@ export function appIconSettingsMarkup() {
         <label class="range-field"><span class="range-top"><span class="field-label">Zoom</span><output id="settings-icon-zoom-value">1.0×</output></span><input id="settings-icon-zoom" type="range" min="1" max="3" step="0.05" value="1" /></label>
         <label class="range-field"><span class="range-top"><span class="field-label">Horizontal position</span><output id="settings-icon-x-value">0</output></span><input id="settings-icon-x" type="range" min="-100" max="100" step="1" value="0" /></label>
         <label class="range-field"><span class="range-top"><span class="field-label">Vertical position</span><output id="settings-icon-y-value">0</output></span><input id="settings-icon-y" type="range" min="-100" max="100" step="1" value="0" /></label>
+        <p class="field-help" id="settings-icon-pan-hint">Choose an image to pan. A square crop needs Zoom above 1.0× before a slider has room to move.</p>
         <p class="form-error" id="settings-icon-error" role="alert" hidden></p>
         <div class="app-icon-actions"><button type="button" class="btn btn-accent btn-small" id="settings-icon-apply" disabled>Apply icon</button><button type="button" class="btn btn-quiet btn-small" id="settings-icon-reset">Reset to default</button></div>
       </div>
@@ -107,9 +108,34 @@ export function bindAppIconSettings(layer, signal) {
     const zoomValue = layer.querySelector('#settings-icon-zoom-value');
     const xValue = layer.querySelector('#settings-icon-x-value');
     const yValue = layer.querySelector('#settings-icon-y-value');
+    const panHint = layer.querySelector('#settings-icon-pan-hint');
     if (zoomValue) zoomValue.textContent = `${Number(zoomInput?.value || 1).toFixed(2)}×`;
     if (xValue) xValue.textContent = String(xInput?.value || 0);
     if (yValue) yValue.textContent = String(yInput?.value || 0);
+    let canPanX = false;
+    let canPanY = false;
+    if (image && image.naturalWidth && image.naturalHeight && canvas) {
+      const base = Math.max(canvas.width / image.naturalWidth, canvas.height / image.naturalHeight);
+      canPanX = image.naturalWidth * base * zoom - canvas.width > 0.5;
+      canPanY = image.naturalHeight * base * zoom - canvas.height > 0.5;
+    }
+    if (xInput) {
+      xInput.disabled = !canPanX;
+      if (!canPanX) xInput.value = '0';
+    }
+    if (yInput) {
+      yInput.disabled = !canPanY;
+      if (!canPanY) yInput.value = '0';
+    }
+    if (xValue) xValue.textContent = xInput?.disabled ? 'No room to pan' : String(xInput?.value || 0);
+    if (yValue) yValue.textContent = yInput?.disabled ? 'No room to pan' : String(yInput?.value || 0);
+    if (panHint) {
+      if (!image) panHint.textContent = 'Choose an image to pan. A square crop needs Zoom above 1.0× before a slider has room to move.';
+      else if (!canPanX && !canPanY) panHint.textContent = 'This image fills the square with no spare room. Zoom in to pan in either direction.';
+      else if (!canPanX) panHint.textContent = 'Zoom in to pan left and right. The vertical slider is active.';
+      else if (!canPanY) panHint.textContent = 'Zoom in to pan up and down. The horizontal slider is active.';
+      else panHint.textContent = 'Both position sliders are active. Move them to choose which part of the image shows.';
+    }
   };
 
   fileInput?.addEventListener('change', () => {
@@ -237,6 +263,5 @@ export function bindAppIconSettings(layer, signal) {
     }
   }, { signal });
 
-  drawIcon(canvas, null, 1, 0, 0);
-  smallCanvases.forEach(([small, size]) => drawIcon(small, null, 1, 0, 0, size));
+  redraw();
 }

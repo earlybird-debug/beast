@@ -28,6 +28,74 @@ function colorField({ id, label, value, help = '' }) {
   </div>`;
 }
 
+const SEASONAL_OPTIONS = [
+  ['off', 'Off'],
+  ['falling', 'Gentle falling snow'],
+  ['caps', 'Snow piled on buttons'],
+  ['both', 'Both effects'],
+];
+
+const SEASONAL_LABELS = Object.fromEntries(SEASONAL_OPTIONS);
+const BUTTON_STYLE_LABELS = { current: 'Current style', experimental: 'Experimental style' };
+
+function seasonalFlakesMarkup() {
+  return Array.from({ length: 10 }, (_, index) => `<span class="seasonal-preview-flake" style="--pf-x:${(index * 37 + 9) % 100}%;--pf-y:${8 + ((index * 29) % 78)}%;--pf-d:${4 + ((index * 3) % 5)}s;--pf-delay:-${(index * 0.7).toFixed(1)}s;--pf-s:${3 + (index % 3)}px"></span>`).join('');
+}
+
+function seasonalSettingsMarkup(current) {
+  return `<div class="settings-subsection" id="settings-seasonal">
+    <div class="settings-subhead"><h4>Seasonal effect <span class="exp-tag">Experimental</span></h4><span class="fine">Off by default</span></div>
+    <p class="field-help">Preview a subtle winter touch before applying it. Snowflakes are small and translucent, never block clicks, and stay out of the way of text. "Snow piled on buttons" rests a soft, lumpy cap along the top edge of selected buttons. Your chosen snow still falls when Windows reduced motion is on; the in-app Reduce motion setting turns it off. You can turn it off at any time.</p>
+    <div class="seasonal-options" role="radiogroup" aria-label="Seasonal effect">
+      ${SEASONAL_OPTIONS.map(([value, label]) => `<label class="seasonal-option${current.seasonalEffect === value ? ' is-active' : ''}"><input type="radio" name="settings-seasonal" value="${value}" ${current.seasonalEffect === value ? 'checked' : ''} /><span>${esc(label)}</span></label>`).join('')}
+    </div>
+    <div class="seasonal-preview-box" id="seasonal-preview" data-preview-effect="${esc(current.seasonalEffect)}" aria-label="Seasonal effect preview">
+      <div class="seasonal-preview-sky" aria-hidden="true">${seasonalFlakesMarkup()}</div>
+      <div class="seasonal-preview-samples">
+        <span class="btn btn-accent btn-small seasonal-demo-btn">Capture</span>
+        <span class="btn btn-outline btn-small seasonal-demo-btn">Open shelf</span>
+        <span class="btn btn-quiet btn-small seasonal-demo-btn">Later</span>
+      </div>
+      <span class="seasonal-preview-caption" id="seasonal-preview-caption">Preview only · not applied</span>
+    </div>
+    <div class="appearance-effect-actions">
+      <button type="button" class="btn btn-accent btn-small" id="settings-seasonal-apply">Apply seasonal effect</button>
+      <button type="button" class="btn btn-quiet btn-small" id="settings-seasonal-off">Turn off</button>
+      <span class="fine" id="settings-seasonal-status" role="status"></span>
+    </div>
+  </div>`;
+}
+
+function buttonStyleMarkup(current) {
+  return `<div class="settings-subsection" id="settings-button-style">
+    <div class="settings-subhead"><h4>Button style <span class="exp-tag">Experimental</span></h4><span class="fine">Current style stays until you opt in</span></div>
+    <p class="field-help">Compare the current style with a more expressive treatment: a filled accent for the active page and primary action, quiet dark outlined secondary buttons, slightly rounded corners, a small hover lift, and a short pressed state. Keyboard focus stays visible and reduced motion turns off the lift.</p>
+    <div class="button-style-options" role="radiogroup" aria-label="Button style preview">
+      ${['current', 'experimental']
+        .map((value) => {
+          const active = current.buttonStyle === value ? ' is-active' : '';
+          return `<label class="button-style-option${active}" data-button-style-option="${value}">
+            <span class="button-style-option-head"><input type="radio" name="settings-button-style" value="${value}" ${current.buttonStyle === value ? 'checked' : ''} /><span><b>${esc(BUTTON_STYLE_LABELS[value])}</b><small>${value === 'current' ? 'Quiet, flat, and understated.' : 'Filled active page, outlined secondary actions, slight depth.'}</small></span></span>
+            <span class="bs-preview" data-preview-button-style="${value}">
+              <span class="bs-preview-nav"><i class="bs-demo-active">Home</i><i>Library</i><i>Inbox</i></span>
+              <span class="bs-preview-actions">
+                <span class="btn btn-accent btn-small">Capture <kbd>C</kbd></span>
+                <span class="btn btn-outline btn-small">Open shelf</span>
+                <span class="btn btn-quiet btn-small">Later</span>
+              </span>
+            </span>
+          </label>`;
+        })
+        .join('')}
+    </div>
+    <div class="appearance-effect-actions">
+      <button type="button" class="btn btn-accent btn-small" id="settings-button-style-apply">Apply button style</button>
+      <button type="button" class="btn btn-quiet btn-small" id="settings-button-style-current">Use current style</button>
+      <span class="fine" id="settings-button-style-status" role="status"></span>
+    </div>
+  </div>`;
+}
+
 export function appearanceSettingsMarkup(settings) {
   const current = normalizeAppSettings(settings);
   const collections = state.library.collections || [];
@@ -48,6 +116,8 @@ export function appearanceSettingsMarkup(settings) {
       <div class="settings-subhead"><h4>Collection palettes</h4><span class="fine">Used for collection headers, tags, and captures without photos</span></div>
       ${collections.length ? `<div class="collection-palette-list">${collections.map((collection) => `<div class="collection-palette-row" data-collection-palette="${esc(collection.id)}"><span class="collection-palette-name"><i style="background:${esc(safeColor(collection.color))}"></i>${esc(collection.name)}</span><label class="color-picker"><input type="color" value="${esc(safeColor(collection.color))}" data-collection-color="${esc(collection.id)}" aria-label="Colour for ${esc(collection.name)}" /><span>Colour</span></label><button type="button" class="link-btn link-btn--muted" data-reset-collection="${esc(collection.id)}">Reset</button></div>`).join('')}</div>` : '<p class="field-help">No collections yet.</p>'}
     </div>
+    ${seasonalSettingsMarkup(current)}
+    ${buttonStyleMarkup(current)}
     <div class="appearance-reset-row"><button type="button" class="btn btn-outline btn-small" id="settings-reset-appearance">Reset all appearance settings</button><span class="fine">Shows a preview before applying.</span></div>
   </section>
 
@@ -69,6 +139,8 @@ function remember(current) {
     imageFit: current.imageFit,
     labelFont: current.labelFont,
     colorPresets: [...current.colorPresets],
+    seasonalEffect: current.seasonalEffect,
+    buttonStyle: current.buttonStyle,
   };
 }
 
@@ -84,9 +156,49 @@ export function bindAppearanceSettings(layer, signal, active) {
     if (undoButton) undoButton.disabled = !lastAppearance;
   };
   syncUndo();
+  let seasonalPreview = normalizeAppSettings(state.library.settings).seasonalEffect;
+  let buttonStylePreview = normalizeAppSettings(state.library.settings).buttonStyle;
+
+  const updateEffectPreviews = () => {
+    const current = normalizeAppSettings(state.library.settings);
+    layer.querySelectorAll('input[name="settings-seasonal"]').forEach((input) => {
+      input.checked = input.value === seasonalPreview;
+      input.closest('.seasonal-option')?.classList.toggle('is-active', input.checked);
+    });
+    const seasonalBox = layer.querySelector('#seasonal-preview');
+    if (seasonalBox) seasonalBox.dataset.previewEffect = seasonalPreview;
+    const seasonalCaption = layer.querySelector('#seasonal-preview-caption');
+    if (seasonalCaption) {
+      seasonalCaption.textContent =
+        seasonalPreview === current.seasonalEffect
+          ? `Showing the applied effect: ${SEASONAL_LABELS[seasonalPreview]}`
+          : `Preview only: ${SEASONAL_LABELS[seasonalPreview]} · not applied yet`;
+    }
+    const seasonalStatus = layer.querySelector('#settings-seasonal-status');
+    if (seasonalStatus) seasonalStatus.textContent = `Currently: ${SEASONAL_LABELS[current.seasonalEffect]}`;
+    const seasonalApply = layer.querySelector('#settings-seasonal-apply');
+    if (seasonalApply) seasonalApply.disabled = seasonalPreview === current.seasonalEffect;
+    const seasonalOff = layer.querySelector('#settings-seasonal-off');
+    if (seasonalOff) seasonalOff.disabled = current.seasonalEffect === 'off' && seasonalPreview === 'off';
+
+    layer.querySelectorAll('input[name="settings-button-style"]').forEach((input) => {
+      input.checked = input.value === buttonStylePreview;
+      input.closest('.button-style-option')?.classList.toggle('is-active', input.checked);
+    });
+    const buttonStatus = layer.querySelector('#settings-button-style-status');
+    if (buttonStatus) {
+      buttonStatus.textContent = `Currently: ${BUTTON_STYLE_LABELS[current.buttonStyle]}${buttonStylePreview !== current.buttonStyle ? ` · previewing ${BUTTON_STYLE_LABELS[buttonStylePreview]}` : ''}`;
+    }
+    const buttonApply = layer.querySelector('#settings-button-style-apply');
+    if (buttonApply) buttonApply.disabled = buttonStylePreview === current.buttonStyle;
+    const buttonCurrent = layer.querySelector('#settings-button-style-current');
+    if (buttonCurrent) buttonCurrent.disabled = current.buttonStyle === 'current' && buttonStylePreview === 'current';
+  };
 
   const syncAppearanceControls = () => {
     const current = normalizeAppSettings(state.library.settings);
+    seasonalPreview = current.seasonalEffect;
+    buttonStylePreview = current.buttonStyle;
     const setColor = (id, value) => {
       const picker = layer.querySelector(`#${id}-picker`);
       const hex = layer.querySelector(`#${id}-hex`);
@@ -118,6 +230,7 @@ export function bindAppearanceSettings(layer, signal, active) {
         .map((hex) => `<span class="color-preset-wrap"><button type="button" class="color-preset" data-use-preset="${esc(hex)}" style="--swatch:${esc(hex)}" aria-label="Use ${esc(hex)}"></button><button type="button" class="preset-remove" data-remove-preset="${esc(hex)}" aria-label="Remove ${esc(hex)}">×</button></span>`)
         .join('');
     }
+    updateEffectPreviews();
   };
 
   let writeQueue = Promise.resolve();
@@ -192,6 +305,42 @@ export function bindAppearanceSettings(layer, signal, active) {
   };
   bindColor('settings-accent', 'accent');
   bindColor('settings-capture-bg', 'captureBg');
+
+  layer.querySelectorAll('input[name="settings-seasonal"]').forEach((input) => {
+    input.addEventListener('change', () => {
+      if (!input.checked) return;
+      seasonalPreview = SEASONAL_LABELS[input.value] ? input.value : 'off';
+      updateEffectPreviews();
+    }, { signal });
+  });
+  layer.querySelector('#settings-seasonal-apply')?.addEventListener('click', async () => {
+    const value = seasonalPreview;
+    const ok = await persist({ seasonalEffect: value }, value === 'off' ? 'Seasonal effect turned off.' : 'Seasonal effect applied.');
+    if (ok) updateEffectPreviews();
+  }, { signal });
+  layer.querySelector('#settings-seasonal-off')?.addEventListener('click', async () => {
+    seasonalPreview = 'off';
+    const ok = await persist({ seasonalEffect: 'off' }, 'Seasonal effect turned off.');
+    if (ok) updateEffectPreviews();
+  }, { signal });
+
+  layer.querySelectorAll('input[name="settings-button-style"]').forEach((input) => {
+    input.addEventListener('change', () => {
+      if (!input.checked) return;
+      buttonStylePreview = input.value === 'experimental' ? 'experimental' : 'current';
+      updateEffectPreviews();
+    }, { signal });
+  });
+  layer.querySelector('#settings-button-style-apply')?.addEventListener('click', async () => {
+    const ok = await persist({ buttonStyle: buttonStylePreview }, buttonStylePreview === 'experimental' ? 'Experimental button style applied.' : 'Current button style applied.');
+    if (ok) updateEffectPreviews();
+  }, { signal });
+  layer.querySelector('#settings-button-style-current')?.addEventListener('click', async () => {
+    buttonStylePreview = 'current';
+    const ok = await persist({ buttonStyle: 'current' }, 'Current button style restored.');
+    if (ok) updateEffectPreviews();
+  }, { signal });
+  updateEffectPreviews();
 
   layer.querySelector('#settings-add-preset')?.addEventListener('click', () => {
     const current = normalizeAppSettings(state.library.settings);
@@ -293,7 +442,7 @@ export function bindAppearanceSettings(layer, signal, active) {
     openConfirm({
       eyebrow: 'Reset appearance',
       title: 'Reset all appearance settings?',
-      bodyHtml: `<p>This will reset the accent, default capture background, saved colour presets, card density, image fit, and label font. Collection palettes and the #000505 canvas stay unchanged.</p><div class="reset-preview"><span style="background:${esc(SHELF_DEFAULTS.accent)}"></span><span style="background:${esc(SHELF_DEFAULTS.captureBg)}"></span><span>Default accent and capture background</span></div>`,
+      bodyHtml: `<p>This will reset the accent, default capture background, saved colour presets, card density, image fit, label font, seasonal effect, and button style. Collection palettes and the #000505 canvas stay unchanged.</p><div class="reset-preview"><span style="background:${esc(SHELF_DEFAULTS.accent)}"></span><span style="background:${esc(SHELF_DEFAULTS.captureBg)}"></span><span>Default accent and capture background</span></div>`,
       confirmLabel: 'Reset appearance',
       danger: false,
       onConfirm: async () => {
@@ -307,6 +456,8 @@ export function bindAppearanceSettings(layer, signal, active) {
             imageFit: SHELF_DEFAULTS.imageFit,
             colorPresets: SHELF_DEFAULTS.colorPresets,
             labelFont: SHELF_DEFAULTS.labelFont,
+            seasonalEffect: SHELF_DEFAULTS.seasonalEffect,
+            buttonStyle: SHELF_DEFAULTS.buttonStyle,
           },
         });
         state.library.settings = normalizeAppSettings(data.settings);

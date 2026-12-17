@@ -9,6 +9,41 @@ function themeKey(item) {
   return `${item.id || ''}|${item.url || ''}|${item.title || ''}|${item.note || ''}`;
 }
 
+export function normalizeCropValue(crop) {
+  if (!crop || typeof crop !== 'object') return null;
+  const x = Number(crop.x);
+  const y = Number(crop.y);
+  const w = Number(crop.w);
+  const h = Number(crop.h);
+  if (![x, y, w, h].every(Number.isFinite)) return null;
+  const width = Math.min(1, Math.max(0.05, w));
+  const height = Math.min(1, Math.max(0.05, h));
+  return {
+    x: Math.min(1 - width, Math.max(0, x)),
+    y: Math.min(1 - height, Math.max(0, y)),
+    w: width,
+    h: height,
+  };
+}
+
+/** Non-destructive crop applied with CSS only; the original image file is never changed. */
+export function coverCropClass(crop) {
+  return normalizeCropValue(crop) ? ' is-cropped' : '';
+}
+
+export function coverCropStyle(crop) {
+  const value = normalizeCropValue(crop);
+  if (!value) return '';
+  // --crop-view is applied through object-view-box + object-fit: cover so the
+  // selected area never stretches when a destination container has another shape.
+  const view = `inset(${(value.y * 100).toFixed(4)}% ${((1 - value.x - value.w) * 100).toFixed(4)}% ${((1 - value.y - value.h) * 100).toFixed(4)}% ${(value.x * 100).toFixed(4)}%)`;
+  const left = ((-value.x / value.w) * 100).toFixed(4);
+  const top = ((-value.y / value.h) * 100).toFixed(4);
+  const width = (100 / value.w).toFixed(4);
+  const height = (100 / value.h).toFixed(4);
+  return ` style="--crop-view:${view};--crop-left:${left}%;--crop-top:${top}%;--crop-w:${width}%;--crop-h:${height}%"`;
+}
+
 function linkCoverInner(item) {
   const label =
     hostOf(item.url) ||
@@ -51,7 +86,7 @@ export function coverMarkup(item, { background = '' } = {}) {
     return [
       '<span class="cover cover--image" aria-hidden="true">',
       `<span class="cover-fallback cover--link theme-${darkTheme}">${linkCoverInner(item)}</span>`,
-      `<img class="card-cover-img" src="${esc(image)}" alt="" loading="lazy" decoding="async">`,
+      `<img class="card-cover-img${coverCropClass(item.coverCrop)}" src="${esc(image)}"${coverCropStyle(item.coverCrop)} alt="" loading="lazy" decoding="async">`,
       '</span>',
     ].join('');
   }
@@ -60,7 +95,7 @@ export function coverMarkup(item, { background = '' } = {}) {
 }
 
 /** Large visual for the inspector: image, typographic link cover, or a typeset thought. */
-export function inspectorVisualMarkup(item, { background = '' } = {}) {
+export function inspectorVisualMarkup(item, { background = '', headline = '' } = {}) {
   const type = item.type || 'link';
   const custom = background && /^#[0-9a-fA-F]{6}$/.test(background);
   const customStyle = custom
@@ -69,11 +104,15 @@ export function inspectorVisualMarkup(item, { background = '' } = {}) {
 
   if (type === 'thought') {
     const theme = PAPER_THEMES[hashIndex(themeKey(item), PAPER_THEMES.length)];
-    const text = String(item.note || item.title || 'A thought').trim();
+    const note = String(item.note || '');
+    const hasNote = Boolean(note.trim());
     return [
       `<div class="visual-thought paper-${theme}${customStyle}">`,
       '<span class="thought-quote" aria-hidden="true">“</span>',
-      `<blockquote class="visual-thought-text">${esc(text)}</blockquote>`,
+      headline,
+      '<div class="thought-note-area" id="thought-note-area">',
+      `<div class="visual-thought-text${hasNote ? '' : ' is-empty'}" id="thought-note-preview" role="button" tabindex="0" aria-label="Edit note" aria-expanded="false" title="Click to edit note">${esc(hasNote ? note : 'Add a note…')}</div>`,
+      '</div>',
       `<div class="visual-thought-foot"><span class="thought-dot" aria-hidden="true"></span><span>${esc(typeLabel('thought'))}</span></div>`,
       '</div>',
     ].join('');
@@ -86,7 +125,7 @@ export function inspectorVisualMarkup(item, { background = '' } = {}) {
     return [
       '<div class="cover cover--image cover--inspector" aria-hidden="true">',
       `<div class="cover-fallback cover--link theme-${darkTheme}">${linkCoverInner(item)}</div>`,
-      `<img class="visual-img" src="${esc(image)}" alt="${esc(item.imageAlt || item.title || '')}" decoding="async">`,
+      `<img class="visual-img${coverCropClass(item.coverCrop)}" src="${esc(image)}"${coverCropStyle(item.coverCrop)} alt="${esc(item.imageAlt || item.title || '')}" decoding="async">`,
       '</div>',
     ].join('');
   }

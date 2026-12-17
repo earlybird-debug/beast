@@ -13,19 +13,30 @@ import {
   applyAppPreferences,
   markSettingsWrite,
 } from './core.js';
-import { esc, icon, pad2, countLabel } from './utils.js';
-import { shelfArtMarkup } from './cards.js';
+import { esc, icon, pad2, countLabel, localImageSrc } from './utils.js';
+import { shelfArtMarkup, shelfDisplayTitle } from './cards.js';
+import { openCoverAdjuster } from './cover-adjust.js';
 import { hydrateImages } from './covers.js';
 import { refreshAfterWrite, selectOptions } from './views.js';
 import { prepareImageFile } from './capture-fields.js';
 import { openDataModal } from './data.js';
 import { LABEL_FONT_GROUPS, labelFontById, normalizeLabelFont } from './fonts.js';
 import { appearanceSettingsMarkup, bindAppearanceSettings } from './appearance.js';
+import { navigationSettingsMarkup, bindNavigationSettings } from './navigation.js';
 import { contextMenuSettingsMarkup, bindContextMenuSettings } from './context-menu.js';
 import { appIconSettingsMarkup, bindAppIconSettings } from './app-icon.js';
 import { pinterestSettingsMarkup, bindPinterestSettings } from './pinterest.js';
 import { shortcutSettingsMarkup, bindShortcutSettings } from './shortcut-settings.js';
 import { updaterSettingsMarkup, bindUpdaterSettings } from './updater.js';
+import { steamSettingsMarkup, bindSteamSettings } from './steam.js';
+import {
+  modulesSettingsMarkup,
+  globalShortcutsSettingsMarkup,
+  privacySettingsMarkup,
+  bindModulesSettings,
+  bindGlobalShortcutSettings,
+  bindPrivacySettings,
+} from './settings-extra.js';
 import { openOnboarding } from './onboarding.js';
 
 function labelFontMarkup(current) {
@@ -46,6 +57,98 @@ function labelFontMarkup(current) {
       </div>
     </div>`
   ).join('');
+}
+
+const SETTINGS_PAGES = [
+  {
+    id: 'shelves',
+    label: 'Opening shelves',
+    hint: 'Images & tiles',
+    icon: 'collections',
+    sections: ['settings-shelves'],
+  },
+  {
+    id: 'appearance',
+    label: 'Appearance',
+    hint: 'Colors, motion & fonts',
+    icon: 'sparkle',
+    sections: ['settings-appearance', 'settings-layout', 'settings-motion', 'settings-fonts', 'settings-app-icon'],
+  },
+  {
+    id: 'navigation',
+    label: 'Navigation',
+    hint: 'Bars & page order',
+    icon: 'layers',
+    sections: ['settings-navigation'],
+  },
+  {
+    id: 'modules',
+    label: 'Modules & Home',
+    hint: 'What beast shows',
+    icon: 'grid',
+    sections: ['settings-modules'],
+  },
+  {
+    id: 'shortcuts',
+    label: 'Shortcuts & menus',
+    hint: 'Keys, clicks & right-click',
+    icon: 'keyboard',
+    sections: ['settings-shortcuts', 'settings-global-shortcuts', 'settings-context-menus'],
+  },
+  {
+    id: 'integrations',
+    label: 'Integrations',
+    hint: 'Steam & Pinterest',
+    icon: 'link',
+    sections: ['settings-integrations', 'settings-pinterest'],
+  },
+  {
+    id: 'data',
+    label: 'Data & privacy',
+    hint: 'Backups, safety & tray',
+    icon: 'shield',
+    sections: ['settings-data', 'settings-privacy', 'settings-tray'],
+  },
+  {
+    id: 'updates',
+    label: 'Updates & help',
+    hint: 'Build & Help pages',
+    icon: 'help',
+    sections: ['settings-updates', 'settings-help'],
+  },
+];
+
+const SETTINGS_SECTION_PAGE = Object.fromEntries(
+  SETTINGS_PAGES.flatMap((page) => page.sections.map((sectionId) => [sectionId, page.id]))
+);
+
+const SETTINGS_SECTION_ALIASES = {
+  suites: 'settings-shelves',
+  shelves: 'settings-shelves',
+  appearance: 'settings-appearance',
+  layout: 'settings-layout',
+  navigation: 'settings-navigation',
+  nav: 'settings-navigation',
+  motion: 'settings-motion',
+  tray: 'settings-tray',
+  fonts: 'settings-fonts',
+  appIcon: 'settings-app-icon',
+  'app-icon': 'settings-app-icon',
+  shortcuts: 'settings-global-shortcuts',
+  modules: 'settings-modules',
+  integrations: 'settings-integrations',
+  steam: 'settings-integrations',
+  privacy: 'settings-privacy',
+  data: 'settings-data',
+  pinterest: 'settings-pinterest',
+  updates: 'settings-updates',
+  help: 'settings-help',
+};
+
+function resolveSettingsSectionId(section) {
+  if (!section) return '';
+  if (SETTINGS_SECTION_PAGE[section]) return section;
+  return SETTINGS_SECTION_ALIASES[section] || `settings-${section}`;
 }
 
 export function openSettingsModal(trigger = null, { slot = null, section = null, discoveryItemId = null } = {}) {
@@ -70,6 +173,22 @@ export function openSettingsModal(trigger = null, { slot = null, section = null,
     ['', 'Not assigned yet'],
     ...collections.map((collection) => [collection.id, collection.name]),
   ];
+  const initialSectionId = section ? resolveSettingsSectionId(section) : '';
+  const initialPage = (initialSectionId && SETTINGS_SECTION_PAGE[initialSectionId]) || 'shelves';
+  const pagesMarkup = SETTINGS_PAGES.map((page) => {
+    const active = page.id === initialPage;
+    return `<button type="button" class="settings-page-tab${active ? ' is-active' : ''}" id="settings-page-tab-${page.id}" role="tab" aria-selected="${active}" aria-controls="settings-page-${page.id}" tabindex="${active ? '0' : '-1'}" data-settings-page-tab="${page.id}">
+      <span class="settings-page-icon">${icon(page.icon, 16)}</span>
+      <span class="settings-page-copy"><span class="settings-page-name">${esc(page.label)}</span><span class="settings-page-hint">${esc(page.hint)}</span></span>
+      <span class="settings-page-match" data-page-match="${page.id}" hidden></span>
+    </button>`;
+  }).join('');
+  const pagesContentMarkup = SETTINGS_PAGES.map((page) => {
+    const active = page.id === initialPage;
+    return `<div class="settings-page" id="settings-page-${page.id}" data-settings-page="${page.id}" role="tabpanel" aria-labelledby="settings-page-tab-${page.id}"${active ? '' : ' hidden'}>
+      <p class="settings-search-page-label" hidden></p>
+    </div>`;
+  }).join('');
 
   const tabsMarkup = drafts
     .map((draft, index) => {
@@ -91,7 +210,18 @@ export function openSettingsModal(trigger = null, { slot = null, section = null,
       <button type="button" class="icon-btn" data-close-modal aria-label="Close settings">${icon('close', 18)}</button>
     </header>
     <div class="sheet-body settings-body">
-      <div class="settings-search-row"><label class="search-box">${icon('search', 16)}<span class="sr-only">Search settings</span><input id="settings-search" type="search" placeholder="Search settings…" autocomplete="off" spellcheck="false" /></label></div>
+      <div class="settings-shell" data-settings-shell data-settings-page="${initialPage}">
+        <nav class="settings-pages" role="tablist" aria-label="Settings pages" aria-orientation="vertical">${pagesMarkup}</nav>
+        <div class="settings-pages-content">
+          <div class="settings-search-row">
+            <label class="search-box">${icon('search', 16)}<span class="sr-only">Search settings</span><input id="settings-search" type="search" placeholder="Search settings…" autocomplete="off" spellcheck="false" /></label>
+            <button type="button" class="settings-search-clear" id="settings-search-clear" hidden>Clear</button>
+          </div>
+          <p class="settings-search-note" id="settings-search-note" role="status" hidden></p>
+          ${pagesContentMarkup}
+        </div>
+      </div>
+      <div id="settings-section-pool" hidden>
       <section class="settings-section" id="settings-shelves" aria-labelledby="settings-shelves-title">
         <div class="settings-section-head">
           <div>
@@ -132,6 +262,7 @@ export function openSettingsModal(trigger = null, { slot = null, section = null,
               </div>
               <div class="image-actions">
                 <button type="button" class="link-btn" id="settings-shelf-image-choose">Add image</button>
+                <button type="button" class="link-btn" id="settings-shelf-image-adjust" hidden>Adjust cover</button>
                 <button type="button" class="link-btn link-btn--muted" id="settings-shelf-image-remove">Remove</button>
               </div>
             </div>
@@ -172,6 +303,8 @@ export function openSettingsModal(trigger = null, { slot = null, section = null,
       </section>
 
       ${appearanceSettingsMarkup(settings)}
+
+      ${navigationSettingsMarkup(settings)}
 
       <section class="settings-section" id="settings-motion" aria-labelledby="settings-motion-title">
         <div class="settings-section-head">
@@ -234,6 +367,14 @@ export function openSettingsModal(trigger = null, { slot = null, section = null,
 
       ${shortcutSettingsMarkup(settings)}
 
+      ${modulesSettingsMarkup(settings)}
+
+      ${globalShortcutsSettingsMarkup(settings)}
+
+      ${steamSettingsMarkup()}
+
+      ${privacySettingsMarkup(settings)}
+
       <section class="settings-section" id="settings-data" aria-labelledby="settings-data-title">
         <div class="settings-section-head">
           <div>
@@ -255,14 +396,15 @@ export function openSettingsModal(trigger = null, { slot = null, section = null,
         <div class="settings-section-head">
           <div>
             <p class="eyebrow">12 <span class="eyebrow-slash">/</span> Help &amp; welcome</p>
-            <h3 id="settings-help-title">Show the welcome page again</h3>
+            <h3 id="settings-help-title">Open the Help pages again</h3>
           </div>
         </div>
         <div class="settings-data-row">
-          <p class="settings-lede">Open the welcome page again for a short note about what beast is and where it is going.</p>
-          <button type="button" class="btn btn-outline" id="settings-open-onboarding">${icon('help', 15)} Open welcome page</button>
+          <p class="settings-lede">Reopen the welcome note and the short tour of Capture, shelves, Inbox &amp; Library, Games &amp; Apps, and settings. Six pages in all.</p>
+          <button type="button" class="btn btn-outline" id="settings-open-onboarding">${icon('help', 15)} Open Help pages</button>
         </div>
       </section>
+      </div>
     </div>
     <footer class="sheet-foot">
       <p class="foot-note">Settings save to this library on this device.</p>
@@ -281,7 +423,9 @@ export function openSettingsModal(trigger = null, { slot = null, section = null,
     initialFocus:
       section === 'pinterest'
         ? (layer) => (layer.querySelector('#settings-pinterest-form')?.hidden === false ? layer.querySelector('#settings-pinterest-token') : layer.querySelector('.settings-modal'))
-        : '#settings-shelf-title',
+        : initialPage !== 'shelves'
+          ? (layer) => layer.querySelector(`#settings-page-tab-${initialPage}`) || layer.querySelector('.settings-modal')
+          : '#settings-shelf-title',
     onReady: (layer, signal, active) => {
       let activeSlot = startSlot;
       let busy = false;
@@ -298,6 +442,7 @@ export function openSettingsModal(trigger = null, { slot = null, section = null,
       const collectionSelect = layer.querySelector('#settings-shelf-collection');
       const imageStatus = layer.querySelector('#settings-shelf-image-status');
       const chooseButton = layer.querySelector('#settings-shelf-image-choose');
+      const adjustButton = layer.querySelector('#settings-shelf-image-adjust');
       const removeButton = layer.querySelector('#settings-shelf-image-remove');
       const saveButton = layer.querySelector('#settings-shelf-save');
       const errorElement = layer.querySelector('#settings-shelf-error');
@@ -313,6 +458,190 @@ export function openSettingsModal(trigger = null, { slot = null, section = null,
       const fontRadios = Array.from(layer.querySelectorAll('input[name="settings-label-font"]'));
       const fontCurrent = layer.querySelector('#settings-font-current');
       let fontSeq = 0;
+
+      /* Settings pages: move every existing section into its page, then wire the rail and search. */
+      const pagesContent = layer.querySelector('.settings-pages-content');
+      const sectionPool = layer.querySelector('#settings-section-pool');
+      const pageTabs = Array.from(layer.querySelectorAll('[data-settings-page-tab]'));
+      const pages = Array.from(layer.querySelectorAll('.settings-page'));
+      const searchInput = layer.querySelector('#settings-search');
+      const searchClear = layer.querySelector('#settings-search-clear');
+      const searchNote = layer.querySelector('#settings-search-note');
+      let activePage = initialPage;
+      const pageById = (pageId) => pages.find((page) => page.dataset.settingsPage === pageId) || null;
+      const pageInfoById = (pageId) => SETTINGS_PAGES.find((page) => page.id === pageId) || null;
+
+      if (sectionPool) {
+        for (const page of SETTINGS_PAGES) {
+          const pageElement = pageById(page.id);
+          if (!pageElement) continue;
+          for (const sectionId of page.sections) {
+            const sectionElement = sectionPool.querySelector(`#${CSS.escape(sectionId)}`);
+            if (sectionElement) pageElement.appendChild(sectionElement);
+          }
+        }
+        sectionPool.remove();
+      }
+
+      const resetSearchMarks = () => {
+        pages.forEach((page) => {
+          const label = page.querySelector('.settings-search-page-label');
+          if (label) {
+            label.hidden = true;
+            label.textContent = '';
+          }
+          page.querySelectorAll('.settings-section').forEach((section) => {
+            section.hidden = false;
+          });
+        });
+        layer.querySelectorAll('[data-page-match]').forEach((badge) => {
+          badge.hidden = true;
+          badge.textContent = '';
+        });
+        pageTabs.forEach((tab) => tab.classList.remove('has-matches'));
+      };
+
+      const showPage = (pageId, { focusTab = false, scroll = true } = {}) => {
+        const nextPage = pageById(pageId) ? pageId : 'shelves';
+        activePage = nextPage;
+        pagesContent.classList.remove('is-searching');
+        if (searchNote) searchNote.hidden = true;
+        resetSearchMarks();
+        pageTabs.forEach((tab) => {
+          const on = tab.dataset.settingsPageTab === nextPage;
+          tab.classList.toggle('is-active', on);
+          tab.setAttribute('aria-selected', String(on));
+          tab.tabIndex = on ? 0 : -1;
+        });
+        pages.forEach((page) => {
+          page.hidden = page.dataset.settingsPage !== nextPage;
+        });
+        layer.querySelector('.settings-shell')?.setAttribute('data-settings-page', nextPage);
+        layer.querySelector('.settings-modal')?.setAttribute('data-settings-page', nextPage);
+        pagesContent.scrollTop = 0;
+        if (focusTab) pageTabs.find((tab) => tab.dataset.settingsPageTab === nextPage)?.focus({ preventScroll: true });
+        if (scroll) {
+          const pageElement = pageById(nextPage);
+          if (pageElement) pageElement.scrollTop = 0;
+        }
+      };
+
+      const runSearch = () => {
+        const raw = searchInput?.value.trim() || '';
+        const query = raw.toLowerCase();
+        if (searchClear) searchClear.hidden = !raw;
+        if (!query) {
+          showPage(activePage, { scroll: false });
+          return;
+        }
+        pagesContent.classList.add('is-searching');
+        if (searchNote) searchNote.hidden = false;
+        pageTabs.forEach((tab) => {
+          const on = tab.dataset.settingsPageTab === activePage;
+          tab.classList.remove('is-active', 'has-matches');
+          tab.setAttribute('aria-selected', 'false');
+          tab.tabIndex = on ? 0 : -1;
+        });
+        let total = 0;
+        let matchedPageCount = 0;
+        pages.forEach((page) => {
+          let matches = 0;
+          page.querySelectorAll('.settings-section').forEach((section) => {
+            const match = section.textContent.toLowerCase().includes(query);
+            section.hidden = !match;
+            if (match) matches += 1;
+          });
+          const pageInfo = pageInfoById(page.dataset.settingsPage);
+          const label = page.querySelector('.settings-search-page-label');
+          if (label) {
+            label.hidden = matches === 0;
+            label.textContent = matches
+              ? `${pageInfo?.label || 'Settings'} · ${matches} ${matches === 1 ? 'match' : 'matches'}`
+              : '';
+          }
+          const badge = layer.querySelector(`[data-page-match="${page.dataset.settingsPage}"]`);
+          if (badge) {
+            badge.hidden = matches === 0;
+            badge.textContent = String(matches);
+          }
+          if (matches > 0) {
+            pageTabs.find((tab) => tab.dataset.settingsPageTab === page.dataset.settingsPage)?.classList.add('has-matches');
+          }
+          page.hidden = matches === 0;
+          if (matches > 0) {
+            total += matches;
+            matchedPageCount += 1;
+          }
+        });
+        if (searchNote) {
+          searchNote.textContent = total
+            ? `${total} ${total === 1 ? 'setting' : 'settings'} on ${matchedPageCount} ${matchedPageCount === 1 ? 'page' : 'pages'} match “${raw}”.`
+            : `No settings match “${raw}”.`;
+        }
+        pagesContent.scrollTop = 0;
+      };
+
+      pageTabs.forEach((tab, index) => {
+        tab.addEventListener(
+          'click',
+          () => {
+            if (searchInput?.value) {
+              searchInput.value = '';
+              if (searchClear) searchClear.hidden = true;
+            }
+            showPage(tab.dataset.settingsPageTab);
+          },
+          { signal }
+        );
+        tab.addEventListener(
+          'keydown',
+          (event) => {
+            if (!['ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return;
+            event.preventDefault();
+            let nextIndex = index;
+            if (event.key === 'Home') nextIndex = 0;
+            else if (event.key === 'End') nextIndex = pageTabs.length - 1;
+            else if (event.key === 'ArrowDown' || event.key === 'ArrowRight') nextIndex = (index + 1) % pageTabs.length;
+            else nextIndex = (index - 1 + pageTabs.length) % pageTabs.length;
+            const nextTab = pageTabs[nextIndex];
+            if (searchInput?.value) {
+              searchInput.value = '';
+              if (searchClear) searchClear.hidden = true;
+            }
+            showPage(nextTab.dataset.settingsPageTab, { focusTab: true });
+          },
+          { signal }
+        );
+      });
+
+      searchInput?.addEventListener('input', runSearch, { signal });
+      searchInput?.addEventListener(
+        'keydown',
+        (event) => {
+          if (event.key === 'Escape' && searchInput.value) {
+            event.preventDefault();
+            event.stopPropagation();
+            searchInput.value = '';
+            if (searchClear) searchClear.hidden = true;
+            showPage(activePage, { scroll: false });
+            searchInput.focus();
+          }
+        },
+        { signal }
+      );
+      searchClear?.addEventListener(
+        'click',
+        () => {
+          if (!searchInput) return;
+          searchInput.value = '';
+          searchClear.hidden = true;
+          showPage(activePage, { scroll: false });
+          searchInput.focus();
+        },
+        { signal }
+      );
+
+      showPage(initialPage, { scroll: false });
 
       const showShelfError = (message) => {
         errorElement.textContent = message;
@@ -335,6 +664,7 @@ export function openSettingsModal(trigger = null, { slot = null, section = null,
           subtitle: draft.subtitle,
           collectionId: draft.collectionId || null,
           image: state.library.shelf[activeSlot]?.image || null,
+          coverCrop: state.library.shelf[activeSlot]?.coverCrop || null,
         };
         const collection = draft.collectionId ? collectionById(draft.collectionId) : null;
         preview.className = `placeholder-panel shelf-tile shelf-editor-preview ${
@@ -360,9 +690,11 @@ export function openSettingsModal(trigger = null, { slot = null, section = null,
         subtitleInput.value = draft.subtitle;
         collectionSelect.value = draft.collectionId || '';
         imageStatus.textContent = entry.image
-          ? 'Custom image set. It is cropped to fill the shelf.'
+          ? 'Custom image set. The original image is kept; adjust its cover position any time.'
           : 'No image yet — the shelf uses a neutral panel.';
         chooseButton.textContent = entry.image ? 'Choose image' : 'Add image';
+        adjustButton.hidden = !entry.image;
+        adjustButton.disabled = !entry.image;
         removeButton.hidden = !entry.image;
         removeButton.disabled = false;
         showShelfError('');
@@ -447,6 +779,7 @@ export function openSettingsModal(trigger = null, { slot = null, section = null,
           active.busy = true;
           saveButton.disabled = true;
           chooseButton.disabled = true;
+          adjustButton.disabled = true;
           removeButton.disabled = true;
           showShelfError('');
           const originalLabel = saveButton.textContent;
@@ -476,6 +809,7 @@ export function openSettingsModal(trigger = null, { slot = null, section = null,
               saveButton.disabled = false;
               saveButton.textContent = originalLabel;
               chooseButton.disabled = false;
+              adjustButton.disabled = !(state.library.shelf[activeSlot]?.image);
               removeButton.disabled = !(state.library.shelf[activeSlot]?.image);
             }
           }
@@ -494,6 +828,33 @@ export function openSettingsModal(trigger = null, { slot = null, section = null,
         { signal }
       );
 
+      adjustButton.addEventListener(
+        'click',
+        () => {
+          if (busy) return;
+          const slot = activeSlot;
+          const entry = state.library.shelf[slot];
+          if (!entry?.image) return;
+          openCoverAdjuster({
+            src: localImageSrc(entry.image),
+            crop: entry.coverCrop || null,
+            aspect: 3 / 4.05,
+            title: shelfDisplayTitle(entry, slot),
+            destination: 'opening shelf tiles',
+            onSave: async (coverCrop) => {
+              await api(`/api/shelf/${slot}`, { method: 'PATCH', body: { coverCrop } });
+              await refreshAfterWrite();
+              // The adjuster is the top modal while this runs; update the still-mounted Settings layer beneath it.
+              if (active.layer.isConnected) {
+                if (activeSlot === slot) loadEditor();
+              }
+              showToast(coverCrop ? `Shelf ${pad2(slot + 1)} cover position saved.` : `Shelf ${pad2(slot + 1)} cover position reset.`);
+            },
+          });
+        },
+        { signal }
+      );
+
       fileInput.addEventListener(
         'change',
         async () => {
@@ -506,6 +867,7 @@ export function openSettingsModal(trigger = null, { slot = null, section = null,
           active.busy = true;
           saveButton.disabled = true;
           chooseButton.disabled = true;
+          adjustButton.disabled = true;
           removeButton.disabled = true;
           showShelfError('');
           imageStatus.textContent = 'Uploading image…';
@@ -529,7 +891,7 @@ export function openSettingsModal(trigger = null, { slot = null, section = null,
               showShelfError(error?.message || 'That image could not be added to the shelf.');
               if (activeSlot === slot) {
                 imageStatus.textContent = state.library.shelf[slot]?.image
-                  ? 'Custom image set. It is cropped to fill the shelf.'
+                  ? 'Custom image set. The original image is kept; adjust its cover position any time.'
                   : 'No image yet — the shelf uses a neutral panel.';
               }
             }
@@ -539,6 +901,7 @@ export function openSettingsModal(trigger = null, { slot = null, section = null,
               active.busy = false;
               saveButton.disabled = false;
               chooseButton.disabled = false;
+              adjustButton.disabled = !(state.library.shelf[activeSlot]?.image);
               removeButton.disabled = !(state.library.shelf[activeSlot]?.image);
             }
           }
@@ -556,6 +919,7 @@ export function openSettingsModal(trigger = null, { slot = null, section = null,
           active.busy = true;
           saveButton.disabled = true;
           chooseButton.disabled = true;
+          adjustButton.disabled = true;
           removeButton.disabled = true;
           showShelfError('');
           const open = () => state.modal === active;
@@ -574,6 +938,7 @@ export function openSettingsModal(trigger = null, { slot = null, section = null,
               active.busy = false;
               saveButton.disabled = false;
               chooseButton.disabled = false;
+              adjustButton.disabled = !(state.library.shelf[activeSlot]?.image);
               removeButton.disabled = !(state.library.shelf[activeSlot]?.image);
             }
           }
@@ -800,9 +1165,16 @@ export function openSettingsModal(trigger = null, { slot = null, section = null,
       );
 
       bindAppearanceSettings(layer, signal, active);
+      bindNavigationSettings(layer, signal);
       bindContextMenuSettings(layer, signal, active);
       bindAppIconSettings(layer, signal);
       bindShortcutSettings(layer, signal, active);
+      bindModulesSettings(layer, signal, active);
+      bindGlobalShortcutSettings(layer, signal, active);
+      bindSteamSettings(layer, signal, active, {
+        onChanged: () => window.dispatchEvent(new CustomEvent('beast:steam-changed')),
+      });
+      bindPrivacySettings(layer, signal);
       bindPinterestSettings(layer, signal, { focusOnLoad: section === 'pinterest', discoveryItemId, trigger });
       bindUpdaterSettings(layer, signal, active);
       layer.querySelector('#settings-open-onboarding')?.addEventListener(
@@ -815,30 +1187,23 @@ export function openSettingsModal(trigger = null, { slot = null, section = null,
         { signal }
       );
 
-      const search = layer.querySelector('#settings-search');
-      search?.addEventListener(
-        'input',
-        () => {
-          const query = search.value.trim().toLowerCase();
-          layer.querySelectorAll('.settings-section').forEach((section) => {
-            section.hidden = Boolean(query) && !section.textContent.toLowerCase().includes(query);
-          });
-        },
-        { signal }
-      );
-
       loadEditor();
-      if (section === 'pinterest') {
-        const target = layer.querySelector('#settings-pinterest');
-        if (target) {
-          requestAnimationFrame(() => {
-            target.scrollIntoView({ block: 'start' });
+      const targetId = initialSectionId;
+      const target = targetId ? layer.querySelector(`#${CSS.escape(targetId)}`) : null;
+      if (target) {
+        const targetPage = SETTINGS_SECTION_PAGE[targetId] || initialPage;
+        showPage(targetPage, { scroll: false });
+        requestAnimationFrame(() => {
+          target.scrollIntoView({ block: 'start' });
+          if (section === 'pinterest') {
             const tokenField = layer.querySelector('#settings-pinterest-token');
             if (state.modal === active && tokenField && layer.querySelector('#settings-pinterest-form')?.hidden === false) {
               tokenField.focus({ preventScroll: true });
             }
-          });
-        }
+          } else if (section === 'integrations') {
+            layer.querySelector('#settings-steam-id')?.focus({ preventScroll: true });
+          }
+        });
       }
     },
   });

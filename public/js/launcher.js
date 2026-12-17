@@ -1,7 +1,11 @@
 /* Games & Apps: a local shortcut catalog with cover art, icons, and launch actions. */
 
-import { state, api, openBaseModal, closeBaseModal, openConfirm, showToast } from './core.js';
+import { state, api, openBaseModal, closeBaseModal, openConfirm, showToast, formatPlaytime } from './core.js';
 import { esc, icon } from './utils.js';
+import { coverCropClass, coverCropStyle } from './covers.js';
+import { openCoverAdjuster } from './cover-adjust.js';
+import { formatRelative, formatShortDate } from './hub.js';
+import { refreshSteamStats } from './steam.js';
 
 const LINK_PRESETS = [
   ['steam://rungameid/', 'Steam game (steam://rungameid/…)'],
@@ -12,6 +16,8 @@ const LINK_PRESETS = [
 ];
 
 let loadingPromise = null;
+const LAUNCHER_PAGE_SIZE = 60;
+let launcherVisibleLimit = LAUNCHER_PAGE_SIZE;
 
 function isDesktop() {
   return typeof (window.__TAURI_INTERNALS__?.invoke || window.__TAURI__?.core?.invoke) === 'function';
@@ -28,7 +34,24 @@ export async function loadLauncher() {
   loadingPromise = (async () => {
     try {
       const data = await api('/api/launcher');
+      const previous = state.launcher.entries || [];
       state.launcher = { entries: Array.isArray(data.entries) ? data.entries : [], loaded: true, error: '' };
+      for (const entry of state.launcher.entries) {
+        const old = previous.find((item) => item.id === entry.id);
+        const playtime = document.querySelector(`[data-launcher-playtime="${CSS.escape(entry.id)}"]`);
+        if (playtime) {
+          playtime.textContent = `Beast time: ${entry.playtimeMs ? formatPlaytime(entry.playtimeMs) : old ? formatPlaytime(old.playtimeMs) : 'Not tracked yet'}`;
+        }
+        if (entry.lastPlayedAt) {
+          let lastPlayed = document.querySelector(`[data-launcher-lastplayed="${CSS.escape(entry.id)}"]`);
+          if (!lastPlayed && playtime?.parentElement) {
+            lastPlayed = document.createElement('span');
+            lastPlayed.dataset.launcherLastplayed = entry.id;
+            playtime.insertAdjacentElement('afterend', lastPlayed);
+          }
+          if (lastPlayed) lastPlayed.textContent = `Last played ${formatRelative(entry.lastPlayedAt)}`;
+        }
+      }
     } catch (error) {
       state.launcher = { entries: [], loaded: true, error: error?.message || 'Could not load Games & Apps.' };
     }
@@ -38,6 +61,15 @@ export async function loadLauncher() {
     return await loadingPromise;
   } finally {
     loadingPromise = null;
+  }
+}
+
+export async function ensureLauncher() {
+  if (state.launcher.loaded) return state.launcher.entries;
+  try {
+    return await loadLauncher();
+  } catch {
+    return state.launcher.entries || [];
   }
 }
 
@@ -68,11 +100,20 @@ function targetLabel(entry) {
   return parts[parts.length - 1] || entry.target;
 }
 
+function steamGameFor(entry) {
+  if (!entry.steamAppId || !state.steamStats) return null;
+  const owned = Array.isArray(state.steamStats.ownedGames) ? state.steamStats.ownedGames : [];
+  return owned.find((game) => String(game.appid) === String(entry.steamAppId)) || null;
+}
+
 function cardMarkup(entry) {
   const initial = (entry.name || '?').trim().charAt(0).toUpperCase() || '?';
+  const steam = steamGameFor(entry);
+  const friendsPlaying = steam && state.steamStats?.friends?.available ? Number(state.steamStats.friends.playingByAppId?.[entry.steamAppId]) || 0 : 0;
+  const steamLastPlayed = steam?.lastPlayed ? formatShortDate(new Date(steam.lastPlayed * 1000).toISOString()) : '';
   return `<article class="launcher-card${entry.favorite ? ' is-favorite' : ''}${entry.targetMissing ? ' has-warning' : ''}" data-launcher-card="${esc(entry.id)}">
     <div class="launcher-cover${entry.cover ? '' : ' launcher-cover--placeholder'}">
-      ${entry.cover ? `<img src="${esc(entry.cover)}" alt="" loading="lazy" decoding="async" />` : `<span class="launcher-cover-initial" aria-hidden="true">${esc(initial)}</span>`}
+      ${entry.cover ? `<img class="launcher-cover-img${coverCropClass(entry.coverCrop)}" src="${esc(entry.cover)}"${coverCropStyle(entry.coverCrop)} alt="" loading="lazy" decoding="async" />` : `<span class="launcher-cover-initial" aria-hidden="true">${esc(initial)}</span>`}
       <span class="launcher-icon" aria-hidden="true">${entry.icon ? `<img src="${esc(entry.icon)}" alt="" loading="lazy" decoding="async" />` : icon('gamepad', 18)}</span>
       <button type="button" class="launcher-fav${entry.favorite ? ' is-active' : ''}" data-launcher-favorite="${esc(entry.id)}" aria-label="${entry.favorite ? 'Remove from favorites' : 'Add to favorites'}" aria-pressed="${entry.favorite ? 'true' : 'false'}">${icon('star', 16)}</button>
       ${entry.targetMissing ? `<span class="launcher-warning">${icon('alert', 13)} Shortcut missing</span>` : ''}
@@ -83,14 +124,35 @@ function cardMarkup(entry) {
         <span class="launcher-category">${esc(entry.category)}</span>
       </div>
       <p class="launcher-target" title="${esc(entry.target)}">${esc(targetLabel(entry))}</p>
+      <div class="launcher-meta">
+        <span data-launcher-playtime="${esc(entry.id)}">Beast time: ${entry.playtimeMs ? formatPlaytime(entry.playtimeMs) : 'Not tracked yet'}</span>
+        ${entry.lastPlayedAt ? `<span data-launcher-lastplayed="${esc(entry.id)}">Last played ${esc(formatRelative(entry.lastPlayedAt))}</span>` : ''}
+        ${steam ? `<span>Steam: ${esc(formatPlaytime(steam.playtimeForever * 60000))} total${steam.playtimeTwoWeeks ? ` · ${esc(formatPlaytime(steam.playtimeTwoWeeks * 60000))} recent` : ''}${steamLastPlayed ? ` · last ${esc(steamLastPlayed)}` : ''}${friendsPlaying ? ` · ${friendsPlaying} ${friendsPlaying === 1 ? 'friend' : 'friends'} playing` : ''}</span>` : entry.steamAppId && state.steamStats ? '<span>Steam: not in owned games or hidden</span>' : ''}
+      </div>
       ${entry.targetMissing ? `<p class="launcher-missing">${esc(entry.targetError || 'This shortcut no longer works.')} <button type="button" class="link-btn" data-launcher-edit="${esc(entry.id)}">Update target</button></p>` : ''}
       <div class="launcher-actions">
         <button type="button" class="btn btn-accent btn-small" data-launcher-launch="${esc(entry.id)}">${icon('play', 14)} Launch</button>
+        <button type="button" class="btn btn-quiet btn-small" data-launcher-workspace="${esc(entry.id)}">${icon('folder', 14)} Workspace</button>
         <button type="button" class="btn btn-quiet btn-small" data-launcher-edit="${esc(entry.id)}">${icon('pencil', 14)} Edit</button>
         <button type="button" class="btn btn-quiet btn-small launcher-remove" data-launcher-remove="${esc(entry.id)}" aria-label="Remove ${esc(entry.name)}">${icon('trash', 14)}</button>
       </div>
     </div>
   </article>`;
+}
+
+function steamSummaryMarkup() {
+  const stats = state.steamStats;
+  if (!stats) {
+    return `<div class="steam-summary"><span>${icon('gamepad', 14)} Steam stats are optional. Add your own Web API key in Settings to see Steam playtime and friend activity alongside Beast-tracked time.</span><button type="button" class="link-btn" data-steam-open>Set up Steam</button></div>`;
+  }
+  const friends = stats.friends || {};
+  const online = Array.isArray(friends.online) ? friends.online : [];
+  const friendsText = friends.available
+    ? `${friends.onlineCount || 0} ${friends.onlineCount === 1 ? 'friend' : 'friends'} online`
+    : friends.reason || 'Friend activity unavailable.';
+  return `<div class="steam-summary"><span>${icon('gamepad', 14)} Steam stats loaded for ${esc(stats.steamId)} · ${esc(friendsText)}</span>
+    ${friends.available && online.length ? `<details class="steam-friends"><summary>Show online friends</summary><ul>${online.map((friend) => `<li><span>${esc(friend.name)}</span>${friend.gameName ? `<small>${esc(friend.gameName)}</small>` : '<small>Online</small>'}</li>`).join('')}</ul></details>` : ''}
+    <button type="button" class="link-btn" data-steam-refresh>${icon('refresh', 13)} Refresh Steam stats</button><button type="button" class="link-btn" data-steam-open>Steam setup</button></div>`;
 }
 
 export function launcherMarkup() {
@@ -105,6 +167,11 @@ export function launcherMarkup() {
   const cats = categories();
   if (filter !== 'all' && filter !== 'favorites' && !cats.includes(filter)) state.launcherFilter = 'all';
   const entries = filteredEntries();
+  const visibleEntries = entries.slice(0, launcherVisibleLimit);
+  const remaining = entries.length - visibleEntries.length;
+  const moreMarkup = remaining > 0
+    ? `<div class="empty-actions library-more" style="justify-content:center;margin-top:18px;gap:12px"><button type="button" class="btn btn-outline btn-small" data-launcher-more>Show ${Math.min(LAUNCHER_PAGE_SIZE, remaining)} more ${remaining === 1 ? 'entry' : 'entries'}</button><span class="fine">Showing ${visibleEntries.length} of ${entries.length}</span></div>`
+    : '';
   const total = state.launcher.entries.length;
   const chips = [
     ['all', 'All', total],
@@ -121,12 +188,13 @@ export function launcherMarkup() {
       </div>
     </header>
     <p class="launcher-lede">A shortcut catalog for games and programs. beast launches them where they are; it does not move, install, or change them. Use <strong>Find installed games</strong> to look in common, limited places on this PC.</p>
+    ${steamSummaryMarkup()}
     ${state.launcher.error ? `<p class="form-error" role="alert">${esc(state.launcher.error)} <button type="button" class="link-btn" data-launcher-retry>Try again</button></p>` : ''}
     ${total ? `<div class="launcher-filters" role="group" aria-label="Filter Games & Apps">
       ${chips.map(([value, label, count]) => `<button type="button" class="launcher-filter${filter === value ? ' is-active' : ''}" data-launcher-filter="${esc(value)}" aria-pressed="${filter === value ? 'true' : 'false'}">${esc(label)} <span>${count}</span></button>`).join('')}
     </div>` : ''}
     ${entries.length
-      ? `<div class="launcher-grid">${entries.map(cardMarkup).join('')}</div>`
+      ? `<div class="launcher-grid">${visibleEntries.map(cardMarkup).join('')}</div>${moreMarkup}`
       : `<div class="launcher-empty">
           <span class="launcher-empty-icon" aria-hidden="true">${icon('gamepad', 38)}</span>
           <h2>${total ? 'Nothing matches this filter.' : 'Bring your games and apps together.'}</h2>
@@ -136,8 +204,9 @@ export function launcherMarkup() {
   </section>`;
 }
 
-export function renderLauncherView() {
+export function renderLauncherView({ resetPage = false } = {}) {
   if (state.route !== 'games') return;
+  if (resetPage) launcherVisibleLimit = LAUNCHER_PAGE_SIZE;
   const view = document.querySelector('#view');
   if (view) view.innerHTML = launcherMarkup();
 }
@@ -167,7 +236,7 @@ async function toggleFavorite(id) {
   }
 }
 
-async function launchEntry(id, trigger) {
+export async function launchEntry(id, trigger) {
   const entry = findEntry(id);
   if (!entry) return;
   if (entry.targetMissing) {
@@ -217,15 +286,44 @@ function removeEntry(id, trigger) {
   if (trigger) trigger.blur();
 }
 
+export function mountLauncherView() {
+  if (state.route !== 'games') return;
+  if (state.modal || document.visibilityState === 'hidden') return;
+  loadLauncher()
+    .then(() => {
+      if (state.route === 'games' && !state.modal) renderLauncherView({ resetPage: true });
+    })
+    .catch(() => {});
+}
+
 export function handleLauncherClick(event) {
   const target = event.target instanceof Element ? event.target : null;
   if (!target) return false;
+  const steamRefresh = target.closest('[data-steam-refresh]');
+  if (steamRefresh) {
+    steamRefresh.disabled = true;
+    refreshSteamStats()
+      .then(() => {
+        renderLauncherView();
+        showToast('Steam stats refreshed.');
+      })
+      .catch((error) => {
+        if (steamRefresh.isConnected) steamRefresh.disabled = false;
+        showToast(typeof error === 'string' ? error : error?.message || 'Could not refresh Steam stats.', { duration: 6500 });
+      });
+    return true;
+  }
   if (target.closest('[data-launcher-find]')) {
     openGameScan(target.closest('[data-launcher-find]'));
     return true;
   }
   if (target.closest('[data-launcher-add]')) {
     openLauncherEditor(null, target.closest('[data-launcher-add]'));
+    return true;
+  }
+  if (target.closest('[data-launcher-more]')) {
+    launcherVisibleLimit += LAUNCHER_PAGE_SIZE;
+    renderLauncherView();
     return true;
   }
   const retry = target.closest('[data-launcher-retry]');
@@ -237,6 +335,7 @@ export function handleLauncherClick(event) {
   const filter = target.closest('[data-launcher-filter]');
   if (filter) {
     state.launcherFilter = filter.dataset.launcherFilter || 'all';
+    launcherVisibleLimit = LAUNCHER_PAGE_SIZE;
     renderLauncherView();
     return true;
   }
@@ -541,6 +640,7 @@ export function openLauncherEditor(entry = null, trigger = null) {
     workingDir: entry?.workingDir || '',
     favorite: Boolean(entry?.favorite),
     cover: entry?.cover || '',
+    coverCrop: entry?.coverCrop || null,
     icon: entry?.icon || '',
   };
   const cats = categories();
@@ -598,10 +698,11 @@ export function openLauncherEditor(entry = null, trigger = null) {
         <div class="launcher-media-field">
           <span class="field-label">Cover art</span>
           <div class="launcher-media-preview launcher-media-preview--cover" id="launcher-cover-preview">
-            ${draft.cover ? `<img src="${esc(draft.cover)}" alt="Cover preview" />` : `<span>${icon('image', 26)}<small>No cover yet</small></span>`}
+            ${draft.cover ? `<img class="${draft.coverCrop ? 'is-cropped' : ''}" src="${esc(draft.cover)}"${coverCropStyle(draft.coverCrop)} alt="Cover preview" />` : `<span>${icon('image', 26)}<small>No cover yet</small></span>`}
           </div>
           <div class="launcher-media-actions">
             <label class="btn btn-outline btn-small launcher-file-btn">${icon('upload', 14)} <span class="launcher-file-label">${draft.cover ? 'Replace cover' : 'Choose cover'}</span><input id="launcher-cover-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif" /></label>
+            <button type="button" class="btn btn-outline btn-small" id="launcher-cover-adjust" ${draft.cover ? '' : 'hidden'}>Adjust cover</button>
             <button type="button" class="btn btn-quiet btn-small" id="launcher-cover-remove" ${draft.cover ? '' : 'hidden'}>Remove</button>
           </div>
           <span class="field-help">A copy is saved in beast’s app-data folder. Your original file is not changed.</span>
@@ -658,6 +759,7 @@ export function openLauncherEditor(entry = null, trigger = null) {
       const iconFile = layer.querySelector('#launcher-icon-file');
       const coverPreview = layer.querySelector('#launcher-cover-preview');
       const iconPreview = layer.querySelector('#launcher-icon-preview');
+      const coverAdjust = layer.querySelector('#launcher-cover-adjust');
       const coverRemove = layer.querySelector('#launcher-cover-remove');
       const iconRemove = layer.querySelector('#launcher-icon-remove');
       const errorElement = layer.querySelector('#launcher-error');
@@ -671,8 +773,9 @@ export function openLauncherEditor(entry = null, trigger = null) {
       };
       const renderCover = () => {
         coverPreview.innerHTML = draft.cover
-          ? `<img src="${esc(draft.cover)}" alt="Cover preview" />`
+          ? `<img class="${draft.coverCrop ? 'is-cropped' : ''}" src="${esc(draft.cover)}"${coverCropStyle(draft.coverCrop)} alt="Cover preview" />`
           : `<span>${icon('image', 26)}<small>No cover yet</small></span>`;
+        if (coverAdjust) coverAdjust.hidden = !draft.cover;
         coverRemove.hidden = !draft.cover;
         const label = coverFile.closest('label')?.querySelector('.launcher-file-label');
         if (label) label.textContent = draft.cover ? 'Replace cover' : 'Choose cover';
@@ -704,8 +807,10 @@ export function openLauncherEditor(entry = null, trigger = null) {
           });
           if (!data?.ref) throw new Error('The image could not be saved.');
           draft[kind] = data.ref;
-          if (kind === 'cover') renderCover();
-          else renderIcon();
+          if (kind === 'cover') {
+            draft.coverCrop = null;
+            renderCover();
+          } else renderIcon();
         } catch (error) {
           showError(error?.message || 'The image could not be saved.');
         }
@@ -745,10 +850,29 @@ export function openLauncherEditor(entry = null, trigger = null) {
 
       coverFile?.addEventListener('change', () => uploadImage(coverFile.files?.[0], 'cover'), { signal });
       iconFile?.addEventListener('change', () => uploadImage(iconFile.files?.[0], 'icon'), { signal });
+      coverAdjust?.addEventListener(
+        'click',
+        () => {
+          if (!draft.cover) return;
+          openCoverAdjuster({
+            src: draft.cover,
+            crop: draft.coverCrop,
+            aspect: 16 / 9,
+            title: nameInput.value.trim() || 'This entry',
+            destination: 'the Games & Apps card',
+            onSave: (coverCrop) => {
+              draft.coverCrop = coverCrop;
+              renderCover();
+            },
+          });
+        },
+        { signal }
+      );
       coverRemove?.addEventListener(
         'click',
         () => {
           draft.cover = '';
+          draft.coverCrop = null;
           coverFile.value = '';
           renderCover();
         },
@@ -777,6 +901,7 @@ export function openLauncherEditor(entry = null, trigger = null) {
             workingDir: workdirInput.value.trim(),
             favorite: favoriteInput.checked,
             cover: draft.cover || null,
+            coverCrop: draft.cover ? draft.coverCrop : null,
             icon: draft.icon || null,
           };
           if (!payload.name) {

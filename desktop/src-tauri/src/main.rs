@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod extras;
 mod games;
 
 use std::collections::HashSet;
@@ -18,6 +19,7 @@ use serde_json::Value;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{image::Image, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 use tauri_plugin_updater::UpdaterExt;
 
 struct RunningServer {
@@ -1432,6 +1434,303 @@ fn record_update_completion(data_dir: &Path, current_version: &str) {
     }
 }
 
+fn library_global_shortcuts(data_dir: &Path) -> (String, String) {
+    let palette_default = "Ctrl+Alt+Space".to_string();
+    let quick_default = "Ctrl+Alt+C".to_string();
+    let raw = fs::read_to_string(data_dir.join("library.json")).unwrap_or_default();
+    let Ok(value) = serde_json::from_str::<Value>(&raw) else {
+        return (palette_default, quick_default);
+    };
+    let map = &value["settings"]["globalShortcuts"];
+    let pick = |key: &str, default: &str| {
+        map.get(key)
+            .and_then(|item| item.as_str())
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| default.to_string())
+    };
+    (
+        pick("commandPalette", &palette_default),
+        pick("quickCapture", &quick_default),
+    )
+}
+
+fn profile_shortcut_path(data_dir: &Path) -> PathBuf {
+    data_dir.join("audio-profile-shortcut.json")
+}
+
+fn read_saved_profile_shortcut(data_dir: &Path) -> (String, String) {
+    let raw = fs::read_to_string(profile_shortcut_path(data_dir)).unwrap_or_default();
+    let Ok(value) = serde_json::from_str::<Value>(&raw) else {
+        return (String::new(), String::new());
+    };
+    let shortcut = value
+        .get("shortcut")
+        .and_then(|item| item.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let profile_id = value
+        .get("profileId")
+        .and_then(|item| item.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    (shortcut, profile_id)
+}
+
+fn register_profile_shortcut(
+    app: &tauri::AppHandle,
+    shortcut_text: &str,
+    profile_id: &str,
+) -> Result<(), String> {
+    let shortcut = shortcut_text
+        .parse::<Shortcut>()
+        .map_err(|error| format!("The audio profile shortcut is not valid: {error}"))?;
+    let manager = app.global_shortcut();
+    let profile_for_callback = profile_id.to_string();
+    manager
+        .on_shortcut(shortcut, move |app, _shortcut, event| {
+            if event.state() != ShortcutState::Pressed {
+                return;
+            }
+            let Some(data_dir) = data_dir_for(app) else {
+                return;
+            };
+            let profile = profile_for_callback.clone();
+            match extras::apply_audio_profile_snapshot(&data_dir, &profile) {
+                Ok(result) => {
+                    let applied = result.get("applied").and_then(|value| value.as_u64()).unwrap_or(0);
+                    let skipped = result.get("skipped").and_then(|value| value.as_u64()).unwrap_or(0);
+                    let ok = result.get("ok").and_then(|value| value.as_bool()).unwrap_or(false);
+                    let name = result
+                        .get("profileName")
+                        .and_then(|value| value.as_str())
+                        .unwrap_or("audio profile")
+                        .to_string();
+                    log_line(
+                        &data_dir,
+                        &format!(
+                            "Audio profile shortcut applied “{name}”: {applied} endpoints changed, {skipped} skipped."
+                        ),
+                    );
+                    let detail = serde_json::json!({
+                        "profileId": profile,
+                        "profileName": name,
+                        "applied": applied,
+                        "skipped": skipped,
+                        "ok": ok,
+                        "failures": result.get("failures").cloned().unwrap_or_else(|| serde_json::json!([])),
+                    });
+                    window_eval(
+                        app,
+                        &format!(
+                            "window.dispatchEvent(new CustomEvent('beast:audio-profile-applied', {{ detail: {} }}));",
+                            detail
+                        ),
+                    );
+                }
+                Err(error) => {
+                    log_line(&data_dir, &format!("Audio profile shortcut failed: {error}"));
+                    let detail = serde_json::json!({
+                        "profileId": profile,
+                        "ok": false,
+                        "error": error,
+                    });
+                    window_eval(
+                        app,
+                        &format!(
+                            "window.dispatchEvent(new CustomEvent('beast:audio-profile-applied', {{ detail: {} }}));",
+                            detail
+                        ),
+                    );
+                }
+            }
+        })
+        .map_err(|error| {
+            format!(
+                "The audio profile shortcut could not be registered. Another app may already use it. ({error})"
+            )
+        })
+}
+
+fn apply_global_shortcuts(app: &tauri::AppHandle, palette: &str, quick: &str) -> Value {
+    let manager = app.global_shortcut();
+    let _ = manager.unregister_all();
+    let mut errors: Vec<String> = Vec::new();
+
+    match palette.parse::<Shortcut>() {
+        Ok(shortcut) => {
+            if let Err(error) = manager.on_shortcut(shortcut, |app, _shortcut, event| {
+                if event.state() == ShortcutState::Pressed {
+                    show_main_window(app, None, None);
+                    window_eval(
+                        app,
+                        "setTimeout(() => window.dispatchEvent(new CustomEvent('beast:open-palette')), 50);",
+                    );
+                }
+            }) {
+                errors.push(format!(
+                    "The command palette shortcut could not be registered. Another app may already use it. ({error})"
+                ));
+            }
+        }
+        Err(error) => errors.push(format!("The command palette shortcut is not valid: {error}")),
+    }
+
+    match quick.parse::<Shortcut>() {
+        Ok(shortcut) => {
+            if let Err(error) = manager.on_shortcut(shortcut, |app, _shortcut, event| {
+                if event.state() == ShortcutState::Pressed {
+                    show_main_window(app, None, None);
+                    window_eval(
+                        app,
+                        "setTimeout(() => window.dispatchEvent(new CustomEvent('beast:quick-capture')), 60);",
+                    );
+                }
+            }) {
+                errors.push(format!(
+                    "The quick capture shortcut could not be registered. Another app may already use it. ({error})"
+                ));
+            }
+        }
+        Err(error) => errors.push(format!("The quick capture shortcut is not valid: {error}")),
+    }
+
+    if let Some(data_dir) = data_dir_for(app) {
+        let (profile_shortcut, profile_id) = read_saved_profile_shortcut(&data_dir);
+        if !profile_shortcut.is_empty() && !profile_id.is_empty() {
+            if profile_shortcut.eq_ignore_ascii_case(palette) || profile_shortcut.eq_ignore_ascii_case(quick) {
+                errors.push(
+                    "The saved audio profile shortcut conflicts with another global shortcut. Choose a new one in Devices."
+                        .to_string(),
+                );
+            } else if let Err(error) = register_profile_shortcut(app, &profile_shortcut, &profile_id) {
+                errors.push(error);
+            }
+        }
+    }
+
+    serde_json::json!({ "ok": errors.is_empty(), "errors": errors })
+}
+
+#[tauri::command]
+fn set_global_shortcuts(app: tauri::AppHandle, shortcuts: Value) -> Result<Value, String> {
+    let palette = shortcuts
+        .get("commandPalette")
+        .and_then(|value| value.as_str())
+        .unwrap_or("")
+        .trim();
+    let quick = shortcuts
+        .get("quickCapture")
+        .and_then(|value| value.as_str())
+        .unwrap_or("")
+        .trim();
+    if palette.is_empty() || quick.is_empty() {
+        return Err("Set both global shortcuts before applying them.".to_string());
+    }
+    if palette.eq_ignore_ascii_case(quick) {
+        return Err("Choose different shortcuts for the command palette and quick capture.".to_string());
+    }
+    if let Some(data_dir) = data_dir_for(&app) {
+        let (profile_shortcut, _) = read_saved_profile_shortcut(&data_dir);
+        if !profile_shortcut.is_empty()
+            && (profile_shortcut.eq_ignore_ascii_case(palette) || profile_shortcut.eq_ignore_ascii_case(quick))
+        {
+            return Err(
+                "Choose a different shortcut for the audio profile or clear its shortcut in Devices first."
+                    .to_string(),
+            );
+        }
+    }
+    Ok(apply_global_shortcuts(&app, palette, quick))
+}
+
+#[tauri::command]
+fn audio_profile_shortcut_status(app: tauri::AppHandle) -> Value {
+    let data_dir = data_dir_for(&app).unwrap_or_default();
+    let (shortcut, profile_id) = read_saved_profile_shortcut(&data_dir);
+    let profile_name = if profile_id.is_empty() {
+        None
+    } else {
+        extras::audio_profile_name(&data_dir, &profile_id)
+    };
+    serde_json::json!({
+        "ok": true,
+        "shortcut": shortcut,
+        "profileId": profile_id,
+        "profileName": profile_name.clone().unwrap_or_default(),
+        "available": !shortcut.is_empty() && profile_name.is_some(),
+    })
+}
+
+#[tauri::command]
+fn set_audio_profile_shortcut(
+    app: tauri::AppHandle,
+    shortcut: String,
+    profile_id: String,
+) -> Result<Value, String> {
+    let data_dir = data_dir_for(&app).ok_or_else(|| "Could not find beast's data folder.".to_string())?;
+    let shortcut = shortcut.trim().to_string();
+    let profile_id = profile_id.trim().to_string();
+    let clearing = shortcut.is_empty();
+    if !clearing {
+        if profile_id.is_empty() {
+            return Err("Choose a saved audio profile first.".to_string());
+        }
+        if extras::audio_profile_name(&data_dir, &profile_id).is_none() {
+            return Err("That audio profile no longer exists.".to_string());
+        }
+        shortcut
+            .parse::<Shortcut>()
+            .map_err(|error| format!("The audio profile shortcut is not valid: {error}"))?;
+        let (palette, quick) = library_global_shortcuts(&data_dir);
+        if shortcut.eq_ignore_ascii_case(&palette) || shortcut.eq_ignore_ascii_case(&quick) {
+            return Err(
+                "Choose a shortcut that is not used by the command palette or quick capture."
+                    .to_string(),
+            );
+        }
+    }
+    let path = profile_shortcut_path(&data_dir);
+    let previous = fs::read_to_string(&path).ok();
+    if clearing {
+        let _ = fs::remove_file(&path);
+    } else {
+        let payload = serde_json::json!({ "shortcut": shortcut, "profileId": profile_id });
+        let body = serde_json::to_string_pretty(&payload)
+            .map_err(|error| format!("Could not save the audio profile shortcut: {error}"))?;
+        fs::write(&path, format!("{body}\n"))
+            .map_err(|error| format!("Could not save the audio profile shortcut: {error}"))?;
+    }
+    let (palette, quick) = library_global_shortcuts(&data_dir);
+    let result = apply_global_shortcuts(&app, &palette, &quick);
+    let errors = result
+        .get("errors")
+        .and_then(|value| value.as_array())
+        .cloned()
+        .unwrap_or_default();
+    let profile_error = errors
+        .iter()
+        .filter_map(|value| value.as_str())
+        .find(|message| message.to_ascii_lowercase().contains("audio profile"))
+        .map(str::to_string);
+    if let Some(error) = profile_error {
+        match previous {
+            Some(body) => {
+                let _ = fs::write(&path, body);
+            }
+            None => {
+                let _ = fs::remove_file(&path);
+            }
+        }
+        let _ = apply_global_shortcuts(&app, &palette, &quick);
+        return Err(error);
+    }
+    Ok(audio_profile_shortcut_status(app))
+}
+
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let config_dir = app
         .path()
@@ -1489,6 +1788,14 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                 log_line(&data_dir, &format!("Could not create the tray icon: {error}"));
             }
             start_reminder_scheduler(app.handle().clone());
+            let (palette, quick) = library_global_shortcuts(&data_dir);
+            let shortcut_result = apply_global_shortcuts(app.handle(), &palette, &quick);
+            if shortcut_result.get("ok").and_then(|value| value.as_bool()) != Some(true) {
+                log_line(
+                    &data_dir,
+                    &format!("Global shortcuts: {}", shortcut_result["errors"]),
+                );
+            }
             Ok(())
         }
         Err(message) => {
@@ -1501,6 +1808,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 fn main() {
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(ServerProcess(Mutex::new(None)))
         .manage(IconHandles(Mutex::new(Vec::new())))
         .manage(UpdaterProgressState(Mutex::new(UpdaterProgress::default())))
@@ -1526,7 +1834,25 @@ fn main() {
             updater_take_completion,
             updater_restart,
             scan_installed_games,
-            cancel_game_scan
+            cancel_game_scan,
+            extras::clipboard_read,
+            extras::pick_project_path,
+            extras::open_folder,
+            extras::open_settings_page,
+            extras::manufacturer_app_status,
+            extras::open_manufacturer_app,
+            extras::secret_set,
+            extras::secret_get,
+            extras::secret_delete,
+            extras::audio_list_devices,
+            extras::audio_set_volume,
+            extras::audio_set_mute,
+            extras::audio_list_sessions,
+            extras::audio_set_session_volume,
+            extras::audio_set_session_mute,
+            audio_profile_shortcut_status,
+            set_audio_profile_shortcut,
+            set_global_shortcuts
         ])
         .on_window_event(|window, event| {
             if window.label() != "main" {

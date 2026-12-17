@@ -11,6 +11,9 @@ import {
   handleTabKey,
   getTopLayer,
   showToast,
+  normalizeGlobalShortcuts,
+  moduleEnabled,
+  MODULE_ROUTES,
 } from './js/core.js';
 import { esc, icon } from './js/utils.js';
 import {
@@ -22,20 +25,34 @@ import {
   toggleFocusedInboxSelection,
   markFocusedInboxReviewed,
 } from './js/views.js';
-import { openCapture } from './js/capture.js';
+import { openCapture, guardUnsavedCapture } from './js/capture.js';
+import { openCommandPalette, isPaletteOpen } from './js/palette.js';
+import { openQuickCapture } from './js/quick-capture.js';
+import { handleProjectsClick, openGameWorkspace } from './js/projects.js';
+import { handleWorkflowsClick } from './js/workflows.js';
+import { handleDevicesClick } from './js/devices.js';
 import { openInspector } from './js/inspector.js';
 import { openCollectionModal } from './js/collections.js';
 import { openDataModal } from './js/data.js';
 import { openSettingsModal } from './js/settings.js';
 import { openDiscovery } from './js/discovery.js';
 import { bindContextMenus } from './js/context-menu.js';
+import { initNavigation } from './js/navigation.js';
 import { closeShelfView, isShelfViewOpen, openShelfView } from './js/shelf.js';
 import { handleLauncherClick } from './js/launcher.js';
 import { handleRemindersClick, initReminders } from './js/reminders.js';
 import { maybeShowOnboarding, openOnboarding } from './js/onboarding.js';
 import { normalizeShortcuts, shortcutMatches } from './js/shortcuts.js';
 
-const ROUTES = ['home', 'library', 'inbox', 'collections', 'games', 'reminders', 'email'];
+const ROUTES = ['home', 'library', 'inbox', 'collections', 'games', 'reminders', 'email', 'projects', 'workflows', 'devices'];
+
+function shortcutComboForMatch(combo) {
+  return String(combo || '')
+    .toLowerCase()
+    .split('+')
+    .map((part) => (part.trim() === 'win' ? 'meta' : part.trim()))
+    .join('+');
+}
 
 /* ------------------------------------------------------------------ */
 /* Routing                                                             */
@@ -50,14 +67,40 @@ function navigate(route, { collection = null } = {}) {
   else location.hash = target;
 }
 
+function closePageMenu({ restoreFocus = false } = {}) {
+  const menu = $('#page-menu');
+  const toggle = $('#page-menu-toggle');
+  if (!menu || menu.hidden) return;
+  menu.hidden = true;
+  menu.classList.remove('is-open');
+  toggle?.setAttribute('aria-expanded', 'false');
+  if (restoreFocus) toggle?.focus({ preventScroll: true });
+}
+
+function openPageMenu() {
+  const menu = $('#page-menu');
+  const toggle = $('#page-menu-toggle');
+  if (!menu || !toggle) return;
+  menu.hidden = false;
+  menu.classList.add('is-open');
+  toggle.setAttribute('aria-expanded', 'true');
+  const target = menu.querySelector('.page-menu-item.is-active') || menu.querySelector('.page-menu-item') || menu.querySelector('button');
+  requestAnimationFrame(() => target?.focus({ preventScroll: true }));
+}
+
 function applyRouteFromHash() {
+  closePageMenu();
   if (state.confirm) closeConfirm({ restoreFocus: false });
   if (state.modal) closeBaseModal({ restoreFocus: false });
 
   const raw = location.hash.replace(/^#\/?/, '');
   const [routePart, query = ''] = raw.split('?');
   const known = ROUTES.includes(routePart);
-  const route = known ? routePart : 'home';
+  let route = known ? routePart : 'home';
+  if (route !== 'home' && MODULE_ROUTES[route] && !moduleEnabled(route)) {
+    route = 'home';
+    history.replaceState(null, '', '#/home');
+  }
   const params = new URLSearchParams(query);
   state.route = route;
   const shelfParam = params.get('shelf');
@@ -99,8 +142,32 @@ function handleDocumentClick(event) {
   // Controls inside an open modal are wired by that modal's own handlers.
   if (target.closest('.modal-layer')) return;
 
+  const pageMenuToggle = target.closest('#page-menu-toggle');
+  if (pageMenuToggle) {
+    event.preventDefault();
+    if ($('#page-menu')?.hidden) openPageMenu();
+    else closePageMenu({ restoreFocus: true });
+    return;
+  }
+  const insidePageMenu = Boolean(target.closest('#page-menu'));
+  if (insidePageMenu && target.closest('[data-nav], [data-action]')) closePageMenu();
+  else if (!target.closest('.brand-menu-wrap')) closePageMenu();
+
   if (handleLauncherClick(event)) return;
   if (handleRemindersClick(event)) return;
+  if (handleProjectsClick(event)) return;
+  if (handleWorkflowsClick(event)) return;
+  if (handleDevicesClick(event)) return;
+
+  const workspaceButton = target.closest('[data-launcher-workspace]');
+  if (workspaceButton) {
+    openGameWorkspace(workspaceButton.dataset.launcherWorkspace, workspaceButton);
+    return;
+  }
+  if (target.closest('[data-steam-open]')) {
+    openSettingsModal(target.closest('[data-steam-open]'), { section: 'integrations' });
+    return;
+  }
 
   const navButton = target.closest('[data-nav]');
   if (navButton) {
@@ -113,7 +180,17 @@ function handleDocumentClick(event) {
   if (actionElement) {
     const action = actionElement.dataset.action;
     if (action === 'open-capture') {
-      openCapture('link', actionElement);
+      guardUnsavedCapture(() => openCapture('link', actionElement));
+      return;
+    }
+    if (action === 'open-palette') {
+      if (isPaletteOpen()) closeBaseModal();
+      else openCommandPalette({ trigger: actionElement });
+      return;
+    }
+    if (action === 'quick-capture') {
+      if (state.modal?.kind === 'quick-capture') closeBaseModal();
+      else openQuickCapture({ trigger: actionElement });
       return;
     }
     if (action === 'new-collection') {
@@ -146,7 +223,7 @@ function handleDocumentClick(event) {
     if (action === 'open-settings') {
       const requested = actionElement.dataset.settingsSlot;
       const slot = requested !== undefined ? Number(requested) : state.shelfSlot !== null ? state.shelfSlot : 0;
-      openSettingsModal(actionElement, { slot });
+      openSettingsModal(actionElement, { slot, section: actionElement.dataset.settingsSection || null });
       return;
     }
     if (action === 'open-onboarding') {
@@ -225,6 +302,29 @@ function handleDocumentClick(event) {
 /* ------------------------------------------------------------------ */
 
 function handleKeydown(event) {
+  const pageMenu = $('#page-menu');
+  if (pageMenu && !pageMenu.hidden) {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closePageMenu({ restoreFocus: true });
+      return;
+    }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End') {
+      const items = Array.from(pageMenu.querySelectorAll('.page-menu-item, .page-menu-manage'));
+      if (items.length) {
+        event.preventDefault();
+        const currentIndex = items.indexOf(document.activeElement);
+        let nextIndex = currentIndex < 0 ? 0 : currentIndex;
+        if (event.key === 'ArrowDown') nextIndex = (currentIndex + 1 + items.length) % items.length;
+        else if (event.key === 'ArrowUp') nextIndex = (currentIndex - 1 + items.length) % items.length;
+        else if (event.key === 'Home') nextIndex = 0;
+        else if (event.key === 'End') nextIndex = items.length - 1;
+        items[nextIndex]?.focus({ preventScroll: true });
+        return;
+      }
+    }
+  }
+
   if (event.key === 'Escape') {
     if (state.confirm) {
       if (!state.confirm.busy) {
@@ -252,6 +352,22 @@ function handleKeydown(event) {
     return;
   }
 
+  if (!state.confirm) {
+    const globalShortcuts = normalizeGlobalShortcuts(state.library.settings?.globalShortcuts);
+    if (shortcutMatches(event, shortcutComboForMatch(globalShortcuts.commandPalette))) {
+      event.preventDefault();
+      if (isPaletteOpen()) closeBaseModal();
+      else openCommandPalette({ trigger: document.activeElement });
+      return;
+    }
+    if (shortcutMatches(event, shortcutComboForMatch(globalShortcuts.quickCapture))) {
+      event.preventDefault();
+      if (state.modal?.kind === 'quick-capture') closeBaseModal();
+      else openQuickCapture({ trigger: document.activeElement });
+      return;
+    }
+  }
+
   if (state.modal || state.confirm) return;
 
   const target = event.target;
@@ -266,7 +382,7 @@ function handleKeydown(event) {
 
   if (shortcutMatches(event, shortcuts.capture)) {
     event.preventDefault();
-    openCapture('link', document.activeElement);
+    guardUnsavedCapture(() => openCapture('link', document.activeElement));
   } else if (shortcutMatches(event, shortcuts.home)) {
     event.preventDefault();
     navigate('home');
@@ -309,6 +425,16 @@ function bindStaticEvents() {
   document.addEventListener('click', handleDocumentClick);
   document.addEventListener('keydown', handleKeydown);
   bindContextMenus();
+  initNavigation();
+  window.addEventListener('beast:re-render', () => {
+    renderNavState();
+    renderView();
+  });
+  window.addEventListener('beast:steam-changed', () => {
+    if (state.route === 'games') renderView();
+  });
+  window.addEventListener('beast:open-palette', () => openCommandPalette());
+  window.addEventListener('beast:quick-capture', () => openQuickCapture());
 }
 
 async function init() {

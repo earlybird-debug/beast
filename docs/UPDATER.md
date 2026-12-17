@@ -63,8 +63,15 @@ Do not print the key or paste it into chat, issues, or logs.
 
 ## Publishing a stable release
 
+**Ask the user before publishing.** Test the build locally and get explicit approval before any push or release. When approved, update GitHub wherever necessary for the release: public repo `main`, release tag and assets, release notes, and README/docs/version links.
+
 1. Update the version consistently in `package.json`, `desktop/package.json`, `desktop/src-tauri/Cargo.toml`, and `desktop/src-tauri/tauri.conf.json`.
-2. Update `CHANGELOG.md` and the release notes.
+2. Update `USER_CHANGELOG.md` (plain-language user notes, also used in Settings → Updates and as the source for GitHub release notes), `CHANGELOG.md` (developer notes), and README/docs. Extract the matching release notes with:
+
+   ```powershell
+   node scripts/release-notes-from-user-changelog.mjs 0.3.1 review/local-release/RELEASE_NOTES.md
+   ```
+
 3. Build with the signing key:
 
    ```powershell
@@ -73,25 +80,25 @@ Do not print the key or paste it into chat, issues, or logs.
 
    This runs `prepare:runtime` and `tauri build`, producing the NSIS installer and its `.sig` signature in `desktop/src-tauri/target/release/bundle/nsis/`.
 
-4. Create `latest.json` for the release with the helper (or write the same shape by hand):
+4. Create `latest.json` for the release with the helper, passing the user-facing release-notes file extracted from `USER_CHANGELOG.md`:
 
    ```powershell
-   node scripts/make-latest-json.mjs 0.2.0 `
-     desktop/src-tauri/target/release/bundle/nsis/beast_0.2.0_x64-setup.exe.sig `
-     beast_0.2.0_x64-setup.exe CHANGELOG.md latest.json
+   node scripts/make-latest-json.mjs 0.3.1 `
+     desktop/src-tauri/target/release/bundle/nsis/beast_0.3.1_x64-setup.exe.sig `
+     beast_0.3.1_x64-setup.exe review/local-release/RELEASE_NOTES.md latest.json
    ```
 
    The manifest has this shape:
 
    ```json
    {
-     "version": "0.2.0",
-     "notes": "Short change summary shown in the app.",
-     "pub_date": "2026-12-16T00:00:00Z",
+     "version": "0.3.1",
+     "notes": "Short user-facing notes from USER_CHANGELOG.md shown in the app.",
+     "pub_date": "2026-12-17T00:00:00Z",
      "platforms": {
        "windows-x86_64": {
-         "signature": "<exact base64 text in beast_0.2.0_x64-setup.exe.sig>",
-         "url": "https://github.com/earlybird-debug/beast/releases/download/v0.2.0/beast_0.2.0_x64-setup.exe"
+         "signature": "<exact base64 text in beast_0.3.1_x64-setup.exe.sig>",
+         "url": "https://github.com/earlybird-debug/beast/releases/download/v0.3.1/beast_0.3.1_x64-setup.exe"
        }
      }
    }
@@ -99,11 +106,11 @@ Do not print the key or paste it into chat, issues, or logs.
 
    The `.sig` file contains the base64-encoded minisign signature; copy its exact text into `signature`. Do not include the private key anywhere in the release.
 
-5. Publish a GitHub Release tagged `v0.2.0` (stable, not a draft or pre-release) and attach:
-   - `beast_0.2.0_x64-setup.exe`
-   - `beast_0.2.0_x64-setup.exe.sig`
+5. After explicit user approval, publish a GitHub Release tagged `vX.Y.Z` (stable, not a draft or pre-release) and attach:
+   - `beast_X.Y.Z_x64-setup.exe`
+   - `beast_X.Y.Z_x64-setup.exe.sig`
    - `latest.json`
-   - optional portable zip (if provided)
+   - `SHA256SUMS.txt`
 
 6. Verify that `https://github.com/earlybird-debug/beast/releases/latest/download/latest.json` returns the manifest. In an installed older build, open **Settings → Updates**, click **Check for updates**, and confirm the version, notes, download progress, and restart confirmation.
 
@@ -119,6 +126,8 @@ The updater plugin exits the process directly after it starts the Windows instal
 
 - Public key: configured in `desktop/src-tauri/tauri.conf.json`.
 - Release endpoint: configured to the GitHub Releases URL above.
-- Private key: generated and stored encrypted with DPAPI at `%LOCALAPPDATA%\beast-updater\beast.key.dpapi`.
-- Release: **v0.2.0 is published** at <https://github.com/earlybird-debug/beast/releases/tag/v0.2.0> with the installer, signature, `latest.json`, and checksums. The public `latest.json` feed was verified reachable and matches the staged manifest. An end-to-end update from an older installed build has not been exercised yet.
+- Private key: generated and stored encrypted with DPAPI at `%LOCALAPPDATA%\beast-updater\beast.key.dpapi`. No plaintext key is kept on disk.
+- Published release: **v0.3.1** at <https://github.com/earlybird-debug/beast/releases/tag/v0.3.1> with the installer, signature, `latest.json`, and checksums. Previous release: v0.2.0 at <https://github.com/earlybird-debug/beast/releases/tag/v0.2.0>. The live feed at `https://github.com/earlybird-debug/beast/releases/latest/download/latest.json` was verified after publishing 0.3.1.
+- **End-to-end update verified (2026-12-16):** a temporary signed 0.1.9 installer was built with the same signing key and installed over the app. In the installed 0.1.9 build, **Settings → Updates → Check for updates** contacted the published GitHub feed, showed **Version 0.2.0 is available** with the published notes, and **Download and install** downloaded the signed 30.5 MB installer, verified it with the embedded public key, stopped the bundled server, ran the NSIS installer, and exited. The installer restarted beast at 0.2.0. The new build consumed `update-pending.json`, showed the completion toast **beast updated to version 0.2.0.**, and **Check for updates** then reported **beast is up to date.** All 16 checks in `review/tools/test-update-e2e.mjs` passed. The temporary 0.1.9 build was removed after the test; 0.3.1 is a separate local build.
+- **0.3.1 feed check:** installed 0.3.1 **Settings → Updates** reads the published stable feed. A full download-and-install of 0.3.1 from an installed 0.2.0 build was not repeated; the 0.2.0 end-to-end path was verified with the same signing key and updater flow.
 - Offline key backup: still recommended before relying on future releases; run `scripts/backup-updater-key.ps1` to a removable drive or password manager and keep it outside this machine.

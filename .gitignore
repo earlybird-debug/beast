@@ -3,6 +3,8 @@ data/
 
 # Review notes, screenshots, backups, and release staging
 review/
+# Creator-only provider/OAuth/account notes stay local and are never published
+review/creator-notes/
 
 # Dependencies and build output
 node_modules/

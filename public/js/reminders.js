@@ -3,6 +3,7 @@
 import { state, api, showToast } from './core.js';
 import { esc, icon, pad2, dateTimeLocalValue, isoFromLocal } from './utils.js';
 import { loadLauncher } from './launcher.js';
+import { ensureHub } from './hub.js';
 
 let tickTimer = null;
 let refreshTimer = null;
@@ -85,6 +86,10 @@ function linkInfo(link) {
     const entry = state.launcher.entries.find((item) => item.id === link.id);
     return { label: entry ? entry.name : 'Game or app no longer exists', exists: Boolean(entry), href: linkValue(link) };
   }
+  if (link.type === 'project') {
+    const project = (state.hub.projects || []).find((item) => item.id === link.id);
+    return { label: project ? project.name : 'Project no longer exists', exists: Boolean(project), href: linkValue(link) };
+  }
   return null;
 }
 
@@ -103,6 +108,12 @@ function linkOptionsMarkup(selected = '') {
     return `<option value="shelf:${slot}"${selected === `shelf:${slot}` ? ' selected' : ''}>Shelf ${pad2(slot + 1)} · ${esc(name)}</option>`;
   }).join('');
   options.push(`<optgroup label="Opening shelves">${shelves}</optgroup>`);
+  const projects = state.hub.projects || [];
+  if (projects.length) {
+    options.push(`<optgroup label="Projects">${projects
+      .map((project) => `<option value="project:${esc(project.id)}"${selected === `project:${project.id}` ? ' selected' : ''}>${esc(project.name)}</option>`)
+      .join('')}</optgroup>`);
+  }
   const entries = state.launcher.entries || [];
   if (entries.length) {
     options.push(`<optgroup label="Games & Apps">${entries
@@ -116,9 +127,14 @@ function fillReminderLinkOptions() {
   for (const id of ['#reminder-link', '#timer-link']) {
     const select = document.querySelector(id);
     if (!select) continue;
-    const current = select.value;
+    let current = select.value;
+    if (!current && id === '#reminder-link' && state.pendingReminderLink) current = state.pendingReminderLink;
     select.innerHTML = linkOptionsMarkup(current);
     if (current && !Array.from(select.options).some((option) => option.value === current)) select.value = '';
+    else if (current) select.value = current;
+  }
+  if (state.pendingReminderLink && document.querySelector('#reminder-link')) {
+    state.pendingReminderLink = '';
   }
 }
 
@@ -343,7 +359,13 @@ async function openReminderLink(value) {
   const link = { type: parts.type, id: parts.id };
   const info = linkInfo(link);
   if (info && !info.exists) {
-    showToast('That linked item, shelf, or game no longer exists.', { duration: 5500 });
+    showToast('That linked item, shelf, project, or game no longer exists.', { duration: 5500 });
+    return;
+  }
+  if (parts.type === 'project') {
+    state.hubFocusProjectId = parts.id;
+    if (location.hash === '#/projects') window.dispatchEvent(new HashChangeEvent('hashchange'));
+    else location.hash = '#/projects';
     return;
   }
   if (parts.type === 'item') {
@@ -510,8 +532,7 @@ export function mountRemindersView() {
       }
     });
   }
-  if (!state.launcher.loaded) loadLauncher().then(() => fillReminderLinkOptions());
-  else fillReminderLinkOptions();
+  Promise.all([state.launcher.loaded ? Promise.resolve() : loadLauncher(), ensureHub()]).then(() => fillReminderLinkOptions()).catch(() => {});
   updateRemindersDom();
   if (tickTimer) clearInterval(tickTimer);
   tickTimer = setInterval(updateCountdowns, 1000);
@@ -526,7 +547,7 @@ export function mountRemindersView() {
 export function initReminders() {
   if (initialized) return;
   initialized = true;
-  loadLauncher().then(() => fillReminderLinkOptions()).catch(() => {});
+  Promise.all([loadLauncher(), ensureHub()]).then(() => fillReminderLinkOptions()).catch(() => {});
   window.addEventListener('beast:reminders-changed', () => {
     refreshReminders();
   });

@@ -1,7 +1,7 @@
 /* Shared client state, local API helper, modal shell, confirm dialog, and toast. */
 
 import { esc } from './utils.js';
-import { hydrateImages } from './covers.js';
+import { hydrateImages, normalizeCropValue } from './covers.js';
 import { LABEL_FONT_DEFAULT, labelFontStack, normalizeLabelFont } from './fonts.js';
 import { SHORTCUT_DEFAULTS, normalizeShortcuts, formatShortcut } from './shortcuts.js';
 
@@ -15,6 +15,44 @@ export const CONTEXT_MENU_DEFAULTS = {
   thought: ['open', 'pin', 'move', 'review', 'copy', 'delete', 'background'],
 };
 export const COLOR_PRESETS = ['#c98f6f', '#7fa392', '#c9ab6e', '#86a4b8', '#b08fa8', '#6f96a3', '#b59d7f', '#b66f55'];
+export const GLOBAL_SHORTCUT_DEFAULTS = { commandPalette: 'Ctrl+Alt+Space', quickCapture: 'Ctrl+Alt+C' };
+export const MODULE_IDS = ['projects', 'workflows', 'devices', 'reminders', 'email', 'games'];
+export const MODULE_LABELS = {
+  projects: 'Project spaces',
+  workflows: 'Workflows',
+  devices: 'Devices & Peripherals',
+  reminders: 'Reminders & timers',
+  email: 'Email plan',
+  games: 'Games & Apps',
+};
+export const MODULE_DEFAULTS = Object.fromEntries(MODULE_IDS.map((id) => [id, true]));
+export const HOME_PANEL_IDS = ['favorites', 'recent', 'projects', 'reminders', 'games', 'devices'];
+export const HOME_PANEL_LABELS = {
+  favorites: 'Favorites',
+  recent: 'Recent items',
+  projects: 'Projects',
+  reminders: 'Upcoming reminders',
+  games: 'Recent games & apps',
+  devices: 'Device status',
+};
+export const HOME_PANEL_DEFAULTS = HOME_PANEL_IDS.map((id) => ({ id, visible: true }));
+export const NAV_PAGE_IDS = ['home', 'library', 'inbox', 'collections', 'projects', 'workflows', 'devices', 'games', 'reminders', 'email'];
+export const NAV_PAGE_LABELS = {
+  home: 'Home',
+  library: 'Library',
+  inbox: 'Inbox',
+  collections: 'Collections',
+  projects: 'Projects',
+  workflows: 'Workflows',
+  devices: 'Devices',
+  games: 'Games',
+  reminders: 'Reminders',
+  email: 'Email',
+};
+export const MODULE_ROUTES = { projects: 'projects', workflows: 'workflows', devices: 'devices', reminders: 'reminders', email: 'email', games: 'games' };
+export const NAV_LAYOUT_IDS = ['top', 'side'];
+export const SEASONAL_EFFECT_IDS = ['off', 'falling', 'caps', 'both'];
+export const BUTTON_STYLE_IDS = ['current', 'experimental'];
 export const SHELF_DEFAULTS = {
   shelfHeight: 300,
   shelfShare: 20,
@@ -29,6 +67,16 @@ export const SHELF_DEFAULTS = {
   shortcuts: SHORTCUT_DEFAULTS,
   onboardingSeen: false,
   closeToTray: true,
+  globalShortcuts: GLOBAL_SHORTCUT_DEFAULTS,
+  modules: MODULE_DEFAULTS,
+  homePanels: HOME_PANEL_DEFAULTS,
+  navOrder: [...NAV_PAGE_IDS],
+  navLayout: 'top',
+  hiddenPages: [],
+  seasonalEffect: 'off',
+  buttonStyle: 'current',
+  steam: { steamId: '' },
+  privacy: { allowLinkPreviews: true },
 };
 export const SHELF_LIMITS = {
   shelfHeight: { min: 220, max: 1600, step: 10 },
@@ -49,9 +97,16 @@ export const state = {
   toastTimer: null,
   selected: new Set(),
   settingsRevision: 0,
-  launcher: { entries: [], loaded: false },
+  launcher: { entries: [], loaded: false, error: '' },
   launcherFilter: 'all',
   reminders: { reminders: [], loaded: false, error: '', focusId: null },
+  hub: { projects: [], workflows: [], deviceProfiles: [], loaded: false, error: '' },
+  hubFocusProjectId: null,
+  pendingReminderLink: '',
+  audio: { devices: [], loaded: false, error: '', supported: true },
+  peripherals: { devices: [], loaded: false, error: '', supported: true },
+  steamStats: null,
+  steamStatus: '',
 };
 
 export function markSettingsWrite() {
@@ -77,6 +132,116 @@ function normalizeContextMenus(raw) {
   return result;
 }
 
+const GLOBAL_SHORTCUT_PATTERN = /^(?:(?:Ctrl|Alt|Shift|Win)\+){1,3}(?:[A-Z0-9]|Space|Tab|Enter|Backspace|Delete|Insert|Home|End|PageUp|PageDown|Up|Down|Left|Right|F(?:[1-9]|1[0-2]))$/;
+
+/** Return a canonical global shortcut string, or null when invalid. */
+export function normalizeGlobalShortcutValue(value, fallback = null) {
+  if (typeof value !== 'string') return fallback;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 60) return fallback;
+  const parts = trimmed.split('+').map((part) => part.trim());
+  const modifiers = new Set();
+  for (const part of parts.slice(0, -1)) {
+    const key = part.toLowerCase();
+    if (key === 'ctrl' || key === 'control') modifiers.add('Ctrl');
+    else if (key === 'alt') modifiers.add('Alt');
+    else if (key === 'shift') modifiers.add('Shift');
+    else if (key === 'win' || key === 'super' || key === 'meta') modifiers.add('Win');
+    else return fallback;
+  }
+  const keyPart = parts[parts.length - 1] || '';
+  const key = keyPart.length === 1 ? keyPart.toUpperCase() : keyPart.charAt(0).toUpperCase() + keyPart.slice(1);
+  const order = ['Ctrl', 'Alt', 'Shift', 'Win'];
+  const canonical = [...order.filter((item) => modifiers.has(item)), key].join('+');
+  return GLOBAL_SHORTCUT_PATTERN.test(canonical) ? canonical : fallback;
+}
+
+export function normalizeGlobalShortcuts(raw, fallback = GLOBAL_SHORTCUT_DEFAULTS) {
+  const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const base = fallback && typeof fallback === 'object' ? fallback : GLOBAL_SHORTCUT_DEFAULTS;
+  return {
+    commandPalette: normalizeGlobalShortcutValue(
+      source.commandPalette ?? base.commandPalette,
+      GLOBAL_SHORTCUT_DEFAULTS.commandPalette
+    ),
+    quickCapture: normalizeGlobalShortcutValue(
+      source.quickCapture ?? base.quickCapture,
+      GLOBAL_SHORTCUT_DEFAULTS.quickCapture
+    ),
+  };
+}
+
+export function normalizeModules(raw, fallback = MODULE_DEFAULTS) {
+  const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const base = fallback && typeof fallback === 'object' ? fallback : MODULE_DEFAULTS;
+  const result = {};
+  for (const id of MODULE_IDS) {
+    result[id] = typeof source[id] === 'boolean' ? source[id] : typeof base[id] === 'boolean' ? base[id] : true;
+  }
+  return result;
+}
+
+export function normalizeHomePanels(raw, fallback = HOME_PANEL_DEFAULTS) {
+  const base = Array.isArray(fallback) ? fallback : HOME_PANEL_DEFAULTS;
+  const source = Array.isArray(raw) ? raw : base;
+  const seen = new Set();
+  const result = [];
+  for (const item of source) {
+    const id = typeof item === 'string' ? item : item?.id;
+    if (!HOME_PANEL_IDS.includes(id) || seen.has(id)) continue;
+    seen.add(id);
+    result.push({ id, visible: item?.visible !== false });
+  }
+  const baseVisible = new Map(base.map((panel) => [panel.id, panel?.visible !== false]));
+  for (const id of HOME_PANEL_IDS) {
+    if (!seen.has(id)) result.push({ id, visible: baseVisible.get(id) ?? false });
+  }
+  return result;
+}
+
+export function normalizeNavOrder(raw, fallback = NAV_PAGE_IDS) {
+  const base = Array.isArray(fallback) ? fallback : NAV_PAGE_IDS;
+  const source = Array.isArray(raw) ? raw : base;
+  const seen = new Set();
+  const result = [];
+  for (const id of source) {
+    if (typeof id !== 'string' || !NAV_PAGE_IDS.includes(id) || seen.has(id)) continue;
+    seen.add(id);
+    result.push(id);
+  }
+  for (const id of NAV_PAGE_IDS) if (!seen.has(id)) result.push(id);
+  return result;
+}
+
+export function normalizeHiddenPages(raw, fallback = []) {
+  const base = Array.isArray(fallback) ? fallback : [];
+  const source = Array.isArray(raw) ? raw : base;
+  const seen = new Set();
+  const result = [];
+  for (const id of source) {
+    if (typeof id !== 'string' || !NAV_PAGE_IDS.includes(id) || seen.has(id)) continue;
+    seen.add(id);
+    result.push(id);
+  }
+  return result;
+}
+
+function normalizeChoice(raw, allowed, fallback) {
+  return allowed.includes(raw) ? raw : fallback;
+}
+
+export function normalizeSteamSettings(raw, fallback = { steamId: '' }) {
+  const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const rawId = String(source.steamId ?? fallback?.steamId ?? '').trim();
+  return { steamId: /^\d{17}$/.test(rawId) ? rawId : '' };
+}
+
+export function normalizePrivacySettings(raw, fallback = { allowLinkPreviews: true }) {
+  const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const value = source.allowLinkPreviews ?? fallback?.allowLinkPreviews;
+  return { allowLinkPreviews: value !== false };
+}
+
 export function normalizeAppSettings(raw) {
   const source = raw && typeof raw === 'object' ? raw : {};
   const presets = Array.isArray(source.colorPresets)
@@ -96,7 +261,76 @@ export function normalizeAppSettings(raw) {
     shortcuts: normalizeShortcuts(source.shortcuts),
     onboardingSeen: source.onboardingSeen === true,
     closeToTray: source.closeToTray !== false,
+    globalShortcuts: normalizeGlobalShortcuts(source.globalShortcuts),
+    modules: normalizeModules(source.modules),
+    homePanels: normalizeHomePanels(source.homePanels),
+    navOrder: normalizeNavOrder(source.navOrder),
+    navLayout: normalizeChoice(source.navLayout, NAV_LAYOUT_IDS, SHELF_DEFAULTS.navLayout),
+    hiddenPages: normalizeHiddenPages(source.hiddenPages),
+    seasonalEffect: normalizeChoice(source.seasonalEffect, SEASONAL_EFFECT_IDS, SHELF_DEFAULTS.seasonalEffect),
+    buttonStyle: normalizeChoice(source.buttonStyle, BUTTON_STYLE_IDS, SHELF_DEFAULTS.buttonStyle),
+    steam: normalizeSteamSettings(source.steam),
+    privacy: normalizePrivacySettings(source.privacy),
   };
+}
+
+export function moduleEnabled(id) {
+  return normalizeAppSettings(state.library.settings).modules[id] !== false;
+}
+
+export function applyModuleVisibility() {
+  const modules = normalizeAppSettings(state.library.settings).modules;
+  document.querySelectorAll('[data-module]').forEach((el) => {
+    if (el.closest('[data-page-menu]')) return;
+    el.hidden = modules[el.dataset.module] === false;
+  });
+}
+
+/** True when a module (and its nav page) is enabled. */
+export function moduleVisible(id) {
+  if (!MODULE_IDS.includes(id)) return true;
+  return normalizeAppSettings(state.library.settings).modules[id] !== false;
+}
+
+export function navPageHidden(id) {
+  return normalizeAppSettings(state.library.settings).hiddenPages.includes(id);
+}
+
+export function pageVisible(id) {
+  if (!NAV_PAGE_IDS.includes(id)) return false;
+  if (MODULE_ROUTES[id] && !moduleVisible(id)) return false;
+  return !navPageHidden(id);
+}
+
+/** Pages for the logo menu: every module-enabled page, including pages hidden from the bar. */
+export function menuNavPages() {
+  const order = normalizeAppSettings(state.library.settings).navOrder;
+  return order.filter((id) => NAV_PAGE_IDS.includes(id) && (MODULE_ROUTES[id] ? moduleVisible(id) : true));
+}
+
+export function orderedNavPages() {
+  const order = normalizeAppSettings(state.library.settings).navOrder;
+  return order.filter((id) => pageVisible(id));
+}
+
+export function isDesktop() {
+  return typeof (window.__TAURI_INTERNALS__?.invoke || window.__TAURI__?.core?.invoke) === 'function';
+}
+
+export async function invokeTauri(command, args = {}) {
+  const invoke = window.__TAURI_INTERNALS__?.invoke || window.__TAURI__?.core?.invoke;
+  if (typeof invoke !== 'function') throw new Error('This action works in the beast desktop app.');
+  return invoke(command, args);
+}
+
+export function formatPlaytime(ms) {
+  const value = Number(ms) || 0;
+  if (value < 60000) return value > 0 ? 'Under 1 min' : '0 min';
+  const minutes = Math.round(value / 60000);
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return rest ? `${hours}h ${rest}m` : `${hours}h`;
 }
 
 function lightenHex(hex, amount = 0.12) {
@@ -105,6 +339,123 @@ function lightenHex(hex, amount = 0.12) {
   return `#${parts
     .map((part) => Math.min(255, Math.round(part + (255 - part) * amount)).toString(16).padStart(2, '0'))
     .join('')}`;
+}
+
+function darkenHex(hex, amount = 0.12) {
+  const value = cleanHex(hex, SHELF_DEFAULTS.accent).slice(1);
+  const parts = [0, 2, 4].map((index) => parseInt(value.slice(index, index + 2), 16));
+  return `#${parts
+    .map((part) => Math.max(0, Math.round(part + (5 - part) * amount)).toString(16).padStart(2, '0'))
+    .join('')}`;
+}
+
+/** Lighten the accent for hover fills, but fall back to a darker shade when lightening would drop ink below AA. */
+function accentHover(hex, ink) {
+  const value = cleanHex(hex, SHELF_DEFAULTS.accent);
+  const light = lightenHex(value, 0.12);
+  if (contrastRatio(light, ink) >= 4.5) return light;
+  for (const amount of [0.08, 0.16, 0.24, 0.32, 0.4]) {
+    const dark = darkenHex(value, amount);
+    if (contrastRatio(dark, ink) >= 4.5) return dark;
+  }
+  return value;
+}
+
+function hexToRgb(hex) {
+  const value = cleanHex(hex, SHELF_DEFAULTS.accent).slice(1);
+  return [0, 2, 4].map((index) => parseInt(value.slice(index, index + 2), 16));
+}
+
+function rgbToHsl(r, g, b) {
+  const red = r / 255;
+  const green = g / 255;
+  const blue = b / 255;
+  const max = Math.max(red, green, blue);
+  const min = Math.min(red, green, blue);
+  const l = (max + min) / 2;
+  if (max === min) return { h: 0, s: 0, l };
+  const d = max - min;
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  let h;
+  if (max === red) h = (green - blue) / d + (green < blue ? 6 : 0);
+  else if (max === green) h = (blue - red) / d + 2;
+  else h = (red - green) / d + 4;
+  return { h: h * 60, s, l };
+}
+
+function hslToHex(h, s, l) {
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+  const m = l - c / 2;
+  let rgb;
+  if (h < 60) rgb = [c, x, 0];
+  else if (h < 120) rgb = [x, c, 0];
+  else if (h < 180) rgb = [0, c, x];
+  else if (h < 240) rgb = [0, x, c];
+  else if (h < 300) rgb = [x, 0, c];
+  else rgb = [c, 0, x];
+  return `#${rgb
+    .map((part) => Math.min(255, Math.max(0, Math.round((part + m) * 255))).toString(16).padStart(2, '0'))
+    .join('')}`;
+}
+
+function relativeLuminance(hex) {
+  const [r, g, b] = hexToRgb(hex).map((value) => {
+    const channel = value / 255;
+    return channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function contrastRatio(a, b) {
+  const first = relativeLuminance(a);
+  const second = relativeLuminance(b);
+  return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
+}
+
+/** Choose ink for accent fills: warm paper when it clears AA, else the stronger of white and near-black. */
+function accentInk(hex) {
+  const value = cleanHex(hex, SHELF_DEFAULTS.accent);
+  if (contrastRatio(value, '#f2ecdf') >= 4.5) return '#f2ecdf';
+  return contrastRatio(value, '#ffffff') >= contrastRatio(value, '#050505') ? '#ffffff' : '#050505';
+}
+
+/** Derive the readable accent tint used for small text, icons, links, focus rings, and borders. */
+function accentHighlight(hex) {
+  const [r, g, b] = hexToRgb(hex);
+  const { h, s, l } = rgbToHsl(r, g, b);
+  const light = Math.max(l, 0.78);
+  const saturation = Math.min(0.85, Math.max(s, l < 0.55 ? 0.5 : s * 0.9));
+  return hslToHex(h, saturation, light);
+}
+
+function syncSnowEffect(settings) {
+  const falling = settings.seasonalEffect === 'falling' || settings.seasonalEffect === 'both';
+  let layer = document.querySelector('.snow-layer');
+  if (!falling) {
+    if (layer) layer.remove();
+    return;
+  }
+  if (!layer) {
+    layer = document.createElement('div');
+    layer.className = 'snow-layer';
+    layer.setAttribute('aria-hidden', 'true');
+    for (let i = 0; i < 22; i += 1) {
+      const flake = document.createElement('span');
+      flake.className = 'snow-flake';
+      const duration = 12 + ((i * 5) % 11);
+      const delay = -((i * 3.7) % duration);
+      flake.style.setProperty('--snow-x', `${(i * 37 + 11) % 100}%`);
+      flake.style.setProperty('--snow-size', `${3 + ((i * 7) % 5)}px`);
+      flake.style.setProperty('--snow-duration', `${duration}s`);
+      flake.style.setProperty('--snow-delay', `${delay.toFixed(2)}s`);
+      flake.style.setProperty('--snow-drift', `${(i % 2 ? 1 : -1) * (12 + ((i * 11) % 32))}px`);
+      flake.style.setProperty('--snow-opacity', (0.24 + ((i * 13) % 34) / 100).toFixed(2));
+      layer.appendChild(flake);
+    }
+    document.body.appendChild(layer);
+  }
+  layer.classList.toggle('is-paused', settings.reduceMotion === true);
 }
 
 export function normalizeShelfEntry(entry, collections = []) {
@@ -116,6 +467,7 @@ export function normalizeShelfEntry(entry, collections = []) {
       : null;
   return {
     image,
+    coverCrop: normalizeCropValue(raw.coverCrop),
     title: typeof raw.title === 'string' ? raw.title : '',
     subtitle: typeof raw.subtitle === 'string' ? raw.subtitle : '',
     collectionId,
@@ -130,15 +482,29 @@ export function applyAppPreferences() {
   document.documentElement.style.setProperty('--shelf-h', `${settings.shelfHeight}px`);
   document.documentElement.style.setProperty('--shelf-share', String(settings.shelfShare));
   document.documentElement.style.setProperty('--font-label', labelFontStack(settings.labelFont));
+  const accentInkColor = accentInk(settings.accent);
   document.documentElement.style.setProperty('--accent', settings.accent);
-  document.documentElement.style.setProperty('--accent-hover', lightenHex(settings.accent));
+  document.documentElement.style.setProperty('--accent-hover', accentHover(settings.accent, accentInkColor));
+  document.documentElement.style.setProperty('--accent-hi', accentHighlight(settings.accent));
+  document.documentElement.style.setProperty('--accent-ink', accentInkColor);
   document.documentElement.style.setProperty('--accent-soft', `color-mix(in srgb, ${settings.accent} 45%, transparent)`);
   document.documentElement.style.setProperty('--capture-bg', settings.captureBg);
   document.documentElement.dataset.cardDensity = settings.cardDensity;
   document.documentElement.dataset.imageFit = settings.imageFit;
+  document.documentElement.dataset.navLayout = settings.navLayout === 'side' ? 'side' : 'top';
+  document.documentElement.dataset.seasonalEffect = settings.seasonalEffect;
+  document.documentElement.dataset.buttonStyle = settings.buttonStyle;
+  syncSnowEffect(settings);
   document.querySelectorAll('[data-shortcut-hint="capture"]').forEach((hint) => {
     hint.textContent = formatShortcut(settings.shortcuts.capture);
   });
+  document.querySelectorAll('[data-global-hint="commandPalette"]').forEach((hint) => {
+    hint.textContent = settings.globalShortcuts.commandPalette;
+  });
+  document.querySelectorAll('[data-global-hint="quickCapture"]').forEach((hint) => {
+    hint.textContent = settings.globalShortcuts.quickCapture;
+  });
+  applyModuleVisibility();
 }
 
 export function prefersReducedMotion() {
@@ -222,9 +588,20 @@ export function setBodyModalState() {
   document.body.classList.toggle('modal-open', Boolean(state.modal || state.confirm));
 }
 
-export function openBaseModal({ kind, html, onReady, onClose = null, initialFocus = null, trigger = null }) {
+const modalParents = [];
+
+export function openBaseModal({ kind, html, onReady, onClose = null, initialFocus = null, trigger = null, beforeClose = null, stacked = false }) {
   if (state.confirm) closeConfirm({ restoreFocus: false });
-  if (state.modal) closeBaseModal({ restoreFocus: false });
+  if (state.modal && !stacked) {
+    if (closeBaseModal({ restoreFocus: false, all: true }) === false) return null;
+  }
+  const parent = stacked ? state.modal : null;
+  if (parent) {
+    parent.layer.inert = true;
+    parent.layer.setAttribute('inert', '');
+    parent.layer.setAttribute('aria-hidden', 'true');
+    parent.layer.classList.add('is-covered');
+  }
 
   const layer = document.createElement('div');
   layer.className = 'modal-layer';
@@ -240,7 +617,10 @@ export function openBaseModal({ kind, html, onReady, onClose = null, initialFocu
     trigger: trigger || document.activeElement,
     busy: false,
     onClose,
+    beforeClose,
+    parent: parent || null,
   };
+  if (parent) modalParents.push(parent);
   state.modal = active;
   document.body.classList.add('modal-open');
   hydrateImages(layer);
@@ -274,11 +654,24 @@ export function openBaseModal({ kind, html, onReady, onClose = null, initialFocu
   return active;
 }
 
-export function closeBaseModal({ restoreFocus = true } = {}) {
+export function closeBaseModal({ restoreFocus = true, force = false, all = false } = {}) {
   if (state.confirm) closeConfirm({ restoreFocus: false });
   const active = state.modal;
-  if (!active) return;
-  state.modal = null;
+  if (!active) return true;
+  if (!force && typeof active.beforeClose === 'function') {
+    const proceed = active.beforeClose({ restoreFocus });
+    if (!proceed) return false;
+  }
+  const parent = active.parent || null;
+  if (parent) {
+    const index = modalParents.lastIndexOf(parent);
+    if (index >= 0) modalParents.splice(index, 1);
+    parent.layer.inert = false;
+    parent.layer.removeAttribute('inert');
+    parent.layer.removeAttribute('aria-hidden');
+    parent.layer.classList.remove('is-covered');
+  }
+  state.modal = parent;
   active.controller.abort();
   active.layer.remove();
   setBodyModalState();
@@ -287,14 +680,23 @@ export function closeBaseModal({ restoreFocus = true } = {}) {
   } catch {
     /* Closing must not fail because a cleanup callback did. */
   }
-  if (restoreFocus) {
+  if (state.modal && all) {
+    closeBaseModal({ restoreFocus: false, force: true, all: true });
+  }
+  if (restoreFocus && !state.modal) {
     const trigger = active.trigger;
     if (trigger && trigger.isConnected && typeof trigger.focus === 'function') {
       trigger.focus({ preventScroll: true });
     } else {
       $('#main')?.focus({ preventScroll: true });
     }
+  } else if (restoreFocus && state.modal) {
+    const trigger = active.trigger;
+    if (trigger && trigger.isConnected && typeof trigger.focus === 'function') {
+      trigger.focus({ preventScroll: true });
+    }
   }
+  return true;
 }
 
 export function closeConfirm({ restoreFocus = true } = {}) {

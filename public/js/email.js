@@ -53,11 +53,11 @@ export function emailMarkup() {
       </section>
 
       <section class="email-plan-card">
-        <p class="eyebrow">03 <span class="eyebrow-slash">/</span> Public app requirements</p>
+        <p class="eyebrow">03 <span class="eyebrow-slash">/</span> Availability</p>
         <h2>Provider review comes before connections.</h2>
         <ul class="email-points">
-          <li><strong>Google:</strong> OAuth consent screen, verified domains and privacy policy, sensitive-scope review for sending, restricted-scope review for reading, and a CASA security assessment. Until then, only test users can connect and Google shows an unverified-app warning.</li>
-          <li><strong>Microsoft:</strong> an Entra app registration, delegated Graph permissions, and a desktop loopback redirect with PKCE. Publisher verification is recommended for a public app; some organisations require administrator consent before a user can connect.</li>
+          <li><strong>Not enabled yet:</strong> Google and Microsoft require app review and security checks before beast can offer real mailbox connections. Until those are complete, <strong>Connect</strong> stays disabled and no data is requested.</li>
+          <li><strong>No setup from you:</strong> you will never need a developer account, client ID, or secret. When the feature is available, you will simply sign in on your provider's normal page. Some work or school accounts may need an administrator's approval.</li>
           <li><strong>Disconnect:</strong> removes tokens and local cache, attempts provider revocation, and shows the provider's permissions page if you need to revoke access yourself.</li>
         </ul>
       </section>

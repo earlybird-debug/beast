@@ -207,6 +207,10 @@ const ICONS = {
   clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
   timer: '<circle cx="12" cy="13" r="7.5"/><path d="M12 9.5V13l2.5 1.5M9 2.5h6M12 2.5V5M18.5 6.5l1.5-1.5"/>',
   mail: '<rect x="3.5" y="5" width="17" height="14" rx="1.5"/><path d="m4.5 7 7.5 6 7.5-6"/>',
+  grid: '<rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/>',
+  devices: '<rect x="3.5" y="5" width="8" height="7" rx="1"/><path d="M5.5 15h4M7.5 12v3"/><rect x="14" y="8" width="6.5" height="11" rx="1.5"/><path d="M17.2 16.5h.01"/>',
+  volume: '<path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16 9.5a3.5 3.5 0 0 1 0 5M18.5 7a7 7 0 0 1 0 10"/>',
+  mute: '<path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="m16 9 5 6M21 9l-5 6"/>',
 };
 
 export function icon(name, size = 18, extraClass = '') {

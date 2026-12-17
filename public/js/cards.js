@@ -1,7 +1,7 @@
 /* Markup for library cards, live preview cards, placeholder panels, and empty states. */
 
 import { esc, hostOf, icon, localImageSrc, pad2, safeColor, statusLabel, typeLabel } from './utils.js';
-import { coverMarkup, coverTone } from './covers.js';
+import { coverMarkup, coverTone, coverCropClass, coverCropStyle } from './covers.js';
 import { collectionById, state } from './core.js';
 
 export function cardInnerMarkup(item, { indexLabel = '01', preview = false } = {}) {
@@ -40,7 +40,7 @@ export function cardInnerMarkup(item, { indexLabel = '01', preview = false } = {
 export function cardMarkup(item, index = 0, options = {}) {
   const collection = collectionById(item.collectionId);
   const collectionColor = collection ? safeColor(collection.color, '#8a9998') : '';
-  return `<button class="item-card" type="button" data-item-id="${esc(item.id)}" data-tone="${coverTone(item)}" data-type="${esc(item.type)}" style="--i:${index};--collection-color:${esc(collectionColor || 'transparent')}">${cardInnerMarkup(item, { indexLabel: pad2(index + 1), ...options })}</button>`;
+  return `<button class="item-card" type="button" data-item-id="${esc(item.id)}" data-tone="${coverTone(item)}" data-type="${esc(item.type)}" style="--i:${index % 24};--collection-color:${esc(collectionColor || 'transparent')}">${cardInnerMarkup(item, { indexLabel: pad2(index + 1), ...options })}</button>`;
 }
 
 export function previewCardMarkup(item) {
@@ -58,16 +58,17 @@ export function shelfDisplayTitle(entry, slot) {
 }
 
 /** Inner visual for an opening shelf tile or its Settings preview. */
-export function shelfArtMarkup(entry, slot, { imageOverride } = {}) {
+export function shelfArtMarkup(entry, slot, { imageOverride, cropOverride } = {}) {
   const no = pad2(slot + 1);
   const collection = entry?.collectionId ? collectionById(entry.collectionId) : null;
   const image = imageOverride !== undefined ? imageOverride : entry?.image;
+  const crop = cropOverride !== undefined ? cropOverride : entry?.coverCrop;
   const title = shelfDisplayTitle(entry, slot);
   const subtitle = String(entry?.subtitle || '').trim();
   const imageSrc = localImageSrc(image);
   return [
     imageSrc
-      ? `<img class="shelf-img" src="${esc(imageSrc)}" alt="" decoding="async">`
+      ? `<img class="shelf-img${coverCropClass(crop)}" src="${esc(imageSrc)}"${coverCropStyle(crop)} alt="" decoding="async">`
       : '',
     '<span class="shelf-shade" aria-hidden="true"></span>',
     `<span class="shelf-tile-top"><span class="shelf-tag">Shelf <span class="shelf-tag-no">${no}</span></span><span class="shelf-collection-tag${collection ? '' : ' is-unassigned'}">${

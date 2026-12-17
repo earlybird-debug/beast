@@ -11,10 +11,11 @@ import {
   normalizeAppSettings,
   markSettingsWrite,
 } from './core.js';
-import { esc, icon, safeColor } from './utils.js';
+import { esc, icon, safeColor, localImageSrc } from './utils.js';
 import { refreshAfterWrite } from './views.js';
 import { openInspector } from './inspector.js';
 import { prepareImageFile } from './capture-fields.js';
+import { openCoverAdjuster } from './cover-adjust.js';
 
 export const CONTEXT_ACTIONS = {
   shelf: [
@@ -38,6 +39,7 @@ export const CONTEXT_ACTIONS = {
     ['open', 'Open item'],
     ['source', 'Open source'],
     ['replace', 'Replace image'],
+    ['adjust', 'Adjust cover'],
     ['pin', 'Pin or unpin'],
     ['move', 'Move to collection'],
     ['review', 'Mark reviewed'],
@@ -78,10 +80,14 @@ function actionLabel(type, id) {
 
 function menuActions(type, item) {
   const settings = normalizeAppSettings(state.library.settings);
-  const configured = settings.contextMenus[type] || CONTEXT_MENU_DEFAULTS[type] || [];
+  const configured = [...(settings.contextMenus[type] || CONTEXT_MENU_DEFAULTS[type] || [])];
+  if (type === 'image' && item?.image && configured.includes('replace') && !configured.includes('adjust')) {
+    configured.splice(configured.indexOf('replace') + 1, 0, 'adjust');
+  }
   return configured.filter((id) => {
     if (!CONTEXT_ACTIONS[type]?.some(([key]) => key === id)) return false;
     if (type === 'image' && id === 'replace') return Boolean(item?.image);
+    if (type === 'image' && id === 'adjust') return Boolean(item?.image);
     if (type === 'image' && id === 'source') return Boolean(item?.url);
     if ((type === 'thought' || type === 'card') && id === 'background') return !item?.image;
     if (type === 'card' && id === 'copy') return Boolean(item?.url || item?.source || item?.title);
@@ -327,6 +333,21 @@ async function runAction(type, action, item) {
     return;
   }
   if (action === 'replace') return replaceImage(item);
+  if (action === 'adjust') {
+    const live = state.library.items.find((entry) => entry.id === item.id) || item;
+    if (!live?.image) return;
+    openCoverAdjuster({
+      src: localImageSrc(live.image),
+      crop: live.coverCrop || null,
+      aspect: 3 / 4.5,
+      title: live.title || 'Item',
+      destination: 'library cards',
+      onSave: async (coverCrop) => {
+        await patchItem(live, { coverCrop }, coverCrop ? 'Cover position saved.' : 'Cover position reset.');
+      },
+    });
+    return;
+  }
   if (action === 'background') return openBackgroundModal(item);
   if (action === 'delete') {
     openConfirm({

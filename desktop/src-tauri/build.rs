@@ -13,6 +13,17 @@ fn main() {
             "updater_restart",
             "scan_installed_games",
             "cancel_game_scan",
+            "clipboard_read",
+            "pick_project_path",
+            "open_folder",
+            "open_settings_page",
+            "secret_set",
+            "secret_get",
+            "secret_delete",
+            "audio_list_devices",
+            "audio_set_volume",
+            "audio_set_mute",
+            "set_global_shortcuts",
         ])),
     )
     .expect("failed to run tauri-build");
