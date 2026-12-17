@@ -9,23 +9,40 @@ beast is a calm, local-first dashboard for links, images, and passing thoughts. 
 ## What it does (for now)
 
 - **Capture** links, thoughts, and images. Paste a screenshot or copied image with `Ctrl+V` in the Image tab.
+
 - **Opening shelves and collections** organize what you save. Five customizable shelves sit on Home and open a collection view with a large image and its items.
+
 - **Search and discovery** find items in your library by title, note, tag, source, or URL. Discovery suggests related images from Safebooru and Openverse, with optional Pinterest and Unsplash support soon.
+
 - **Command palette (`Ctrl+Alt+Space` globally on desktop, or the top-bar button):** fuzzy search captures, projects, shelves, games, apps, reminders, workflows, and actions. Results show their type; you can open content, start a capture/reminder/timer, jump to a Settings section, or run a workflow. Shortcut conflicts are checked when you save shortcuts.
+
 - **Quick capture (`Ctrl+Alt+C` globally on desktop):** bring up a small popover from another app. It reads clipboard text, links, or images, previews what will be saved, and lets you keep it in the Inbox or choose a destination. Replacing or closing an unsaved capture asks first.
+
 - **Project spaces:** optional workspaces for websites, apps, game modding, or other projects. They gather existing captures, links, images, folders, games/apps, reminders, and next steps without copying the underlying items, and show recent activity.
+
 - **Workflows:** named routines built from safe actions — open an app or game, open a folder, or open a web link. Preview the steps before running, and edit, reorder, disable, or delete them. Workflows never run shell commands.
+
 - **Home panels:** show, hide, and reorder panels for favorites, recent items, projects, upcoming reminders, games, and device status. The opening shelves always stay first.
+
 - **Devices & Peripherals:** readable cards with a short status, clear actions, and an expandable **Device support details** section. Devices show exact name, vendor/product IDs, connection type, and one of four capability labels: **Direct control**, **Status only**, **Requires manufacturer software**, or **Unsupported**. Windows audio endpoints support direct volume and mute control, and the desktop app also lists active apps with per-app volume and mute controls. Save, restore, and delete audio profiles, and optionally give a saved profile a global shortcut that applies it even while beast is hidden in the tray. The default playback/recording device opens Windows Sound settings. Scans are read-only; hardware is written only after an explicit action. Supported models, exact limits, and hardware that was not tested are listed in [docs/DEVICES.md](docs/DEVICES.md).
+
 - **Games & Apps hub:** visual catalog with covers, icons, categories, favorites, launch behavior, and safe local discovery (**Find installed games**). Cards show **Beast-tracked playtime** and last-played time for games launched through beast, optional Steam playtime/friend activity when you add your own key, and an optional per-game workspace. See setup and limits below.
+
 - **Reminders and timers:** dated reminders or countdown timers, optionally linked to a saved item, shelf, or game. Windows toasts offer **Snooze 10 min**, **Done**, and **Open**. They keep running while beast is hidden in the tray; **Quit** stops them.
+
 - **Configurable navigation:** **Settings → Navigation** chooses a horizontal top bar or grouped vertical sidebar, reorders pages by drag or **Move up / Move down**, and hides/restores individual pages without deleting data. The top bar shows every visible page and collapses labels to icons when space is tight; the sidebar collapses on narrower windows and the bottom bar returns on small ones. The top-left **b. beast** logo menu lists every available page, including nav-hidden ones, with counts and hidden tags. Right-click a nav item for **Move earlier / Move later / Hide page**. **Home** and **Capture** stay easy to reach. Preferences (`navLayout`, `hiddenPages`) persist across restarts.
+
 - **Adjust cover:** every image cover (captured image items, opening shelves, collections, project cards/pages, and games/apps) has an **Adjust cover** control. Drag the frame or image, resize with corner handles, use the zoom slider, or use keyboard arrows, `+`/`-`, and Shift for larger steps. A live preview shows the destination shape. **Reset position** clears the crop. Each destination stores its own crop values; original images are never modified or replaced.
+
 - **Help pages:** page 1 keeps the **WELCOME** header, supplied copy, and theme-tinted symbol. Five short Help pages follow for Capture, opening shelves, Inbox & Library, Games & Apps, and Settings, with Back/Next, dots, Skip, Close, and arrow-key navigation. Reopen Help from the top bar or Settings → Help.
 - **Email tab (plan only)** explains the proposed local-first mailbox data flow, permissions, token storage, opt-in cloud AI, and disconnect/revocation steps. No mailbox is connected; see [docs/EMAIL.md](docs/EMAIL.md).
+
 - **Windows tray behavior** is on by default: closing hides beast in the tray. The tray menu has **Open beast**, **Reminders**, and **Quit**; **Quit** stops background work. Turn **Settings → Close to tray** off to make closing exit.
+
 - **Customization:** accent and collection colors, card layout, motion, a 20-family label font catalog, context menus, and a custom app icon. Accent changes now drive shared color tokens across navigation, icons, links, badges, outlines, focus rings, selected controls, and hovers, with contrast-checked ink on fills. **Settings → Appearance** also offers an opt-in **Seasonal effect** (off by default: gentle falling snow, soft snow piles on the top edges of selected buttons, or both) and an opt-in **Button style** preview comparing the current style with an experimental accent-filled/outlined treatment. The default icon is the bundled Ichigo artwork described below.
+
 - **Local data and backups** stay in a plain `data/` folder. Export a JSON backup (including hub projects, workflows, device profiles, reminders, and the Games & Apps catalog), copy the folder by hand, or use automatic daily snapshots with restore preview in **Backup & storage**.
+
 - **Secure in-app updates:** Settings → Updates checks the configured signed GitHub release feed only when asked, shows matching release notes from `USER_CHANGELOG.md`, verifies the package signature, and lets you choose when to install.
 
 ## Install
