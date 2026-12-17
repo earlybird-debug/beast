@@ -1,8 +1,9 @@
 # beast
 
-beast is a calm, local-first dashboard for links, images, and passing thoughts. It keeps your library on your own computer — no account, no cloud sync, and no telemetry. (no i have no use nor care for your personal info relax) It is a Windows (no intentions for linux) desktop app with a native window, plus a pretty unpolished browser version that runs from the same local server.
+beast is a calm, local-first dashboard for links, images, and passing thoughts. It keeps your library on your own computer with no account needed, no cloud sync (yet), and no telemetry. (no i have no use nor care for your personal info relax) It is a Windows (no intentions for Linux) desktop app with a native window, plus a pretty unpolished browser version that runs from the same local server.
 
 ***!! IF YOU HAVE ANY SUGGESTIONS/BUG REPORTS, PLEASE FEEL FREE TO MESSAGE ME ON DISCORD @equivalentexchange. !!*** 
+**VERY UNFINISHED/UNPOLISHED.**
 
 > **Status:** version **0.3.1** is the latest published stable release ([v0.3.1](https://github.com/earlybird-debug/beast/releases/tag/v0.3.1)). The desktop installer is unsigned, so Windows SmartScreen may show a warning on first launch. See [Known limitations](#known-limitations) and [Publishing rule](#publishing-rule).
 
