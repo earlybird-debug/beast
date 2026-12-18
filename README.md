@@ -10,17 +10,17 @@
 
 ![Windows 10/11 x64](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-29335c) ![MIT license](https://img.shields.io/badge/license-MIT-29335c) ![Latest release v0.3.3](https://img.shields.io/badge/release-v0.3.3-29335c)
 
-![Beast home screen with opening shelves and optional panels](docs/assets/screenshots/home.jpg)
+![beast home screen with opening shelves and optional panels](docs/assets/screenshots/home.jpg)
 
-Beast is a desktop app and local web app for saving the things you want to keep, finding them later, and keeping your library on your own computer. There is no account, no cloud sync, and no telemetry.
+beast is a desktop app and local web app for saving the things you want to keep, finding them later, and keeping your library on your own computer. There is no account, no cloud sync, and no telemetry.
 
 ## Screenshots
 
 | Library | Collections |
 | --- | --- |
-| ![Beast library with opening shelves, filters, and saved cards](docs/assets/screenshots/library.jpg) | ![Beast collections with cover previews and item counts](docs/assets/screenshots/collections.jpg) |
+| ![beast library with opening shelves, filters, and saved cards](docs/assets/screenshots/library.jpg) | ![beast collections with cover previews and item counts](docs/assets/screenshots/collections.jpg) |
 | **Inbox** | **Listening demo** |
-| ![Beast inbox with sample captures waiting for review](docs/assets/screenshots/inbox.jpg) | ![Beast Listening demo with synthetic sample data](docs/assets/screenshots/listening-demo.jpg) |
+| ![beast inbox with sample captures waiting for review](docs/assets/screenshots/inbox.jpg) | ![beast Listening demo with synthetic sample data](docs/assets/screenshots/listening-demo.jpg) |
 
 The screenshots use a temporary sample library with generated cover art. The Listening image shows **Demo data** with synthetic tracks; live Spotify playback is explained below and in [docs/SPOTIFY.md](docs/SPOTIFY.md).
 
@@ -33,6 +33,7 @@ The screenshots use a temporary sample library with generated cover art. The Lis
 - **Make it yours.** Choose a top bar or sidebar, reorder and hide pages, pick an accent, adjust covers, choose from 20 label fonts, and preview optional seasonal and button styles.
 - **Listen to your music.** Demo data works offline. On Windows desktop, connect your own Spotify Developer app to play Spotify inside Beast, edit playlists, and manage Liked Songs, or index and play local music folders. **Spotify has not reviewed or approved Beast**; live Spotify features are unofficial and need your own Client ID. See [docs/SPOTIFY.md](docs/SPOTIFY.md).
 - **Keep your data local.** Export a backup, import one with a safety copy, or use automatic snapshots. Files live in a plain local data folder.
+- **more unlisted and more in the future**
 
 ## Install
 
@@ -42,11 +43,11 @@ The latest stable release is **v0.3.3**.
 
 1. Open [Releases](https://github.com/earlybird-debug/beast/releases) or use the [direct installer link](https://github.com/earlybird-debug/beast/releases/download/v0.3.3/beast_0.3.3_x64-setup.exe).
 2. Download `beast_0.3.3_x64-setup.exe` and run it.
-3. Launch **Beast** from the Start Menu or Windows Search.
+3. Launch **beast** from the Start Menu or Windows Search.
 
 The installer is unsigned, so Windows SmartScreen may show a warning on first launch. The updater signature is separate from Windows code signing.
 
-Beast installs for the current user and stores data in `%LOCALAPPDATA%\com.beast.desktop\data`. Existing data is kept across updates. The desktop app can check for signed updates from **Settings → Updates**.
+beast installs for the current user and stores data in `%LOCALAPPDATA%\com.beast.desktop\data`. Existing data is kept across updates. The desktop app can check for signed updates from **Settings → Updates**.
 
 Portable copies do not add a Start Menu shortcut automatically. Add one with:
 
