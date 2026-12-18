@@ -12,7 +12,7 @@
 
 ![beast home screen with custom opening shelves and optional panels](docs/assets/screenshots/home.jpg?v=2)
 
-beast is a desktop app and local web app for saving the things you want to keep, finding them later, and keeping your library on your own computer. There is no account, no cloud sync, and no telemetry.
+beast is a desktop app and local web app for organizing and saving your thoughts for later, accessing all your peripherals, managing your agents, listening to music, keeping your library on your own computer, and more. There is no account, no cloud sync, and no telemetry. (no i have no need nor care for your personal info bruh)
 
 ## Screenshots
 
