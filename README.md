@@ -10,7 +10,7 @@
 
 ![Windows 10/11 x64](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-29335c) ![MIT license](https://img.shields.io/badge/license-MIT-29335c) ![Latest release v0.3.4](https://img.shields.io/badge/release-v0.3.4-29335c)
 
-![beast home screen with custom opening shelves and optional panels](docs/assets/screenshots/home.jpg)
+![beast home screen with custom opening shelves and optional panels](docs/assets/screenshots/home.jpg?v=2)
 
 beast is a desktop app and local web app for saving the things you want to keep, finding them later, and keeping your library on your own computer. There is no account, no cloud sync, and no telemetry.
 
