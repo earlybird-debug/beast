@@ -33,7 +33,7 @@ The screenshots use a temporary sample library with generated cover art. The Lis
 - **Make it yours.** Choose a top bar or sidebar, reorder and hide pages, pick an accent, adjust covers, choose from 20 label fonts, and preview optional seasonal and button styles.
 - **Listen to your music.** Demo data works offline. On Windows desktop, connect your own Spotify Developer app to play Spotify inside Beast, edit playlists, and manage Liked Songs, or index and play local music folders. **Spotify has not reviewed or approved Beast**; live Spotify features are unofficial and need your own Client ID. Spotify's five-user limit applies per Developer app Client ID, not to Beast overall. See [docs/SPOTIFY.md](docs/SPOTIFY.md).
 - **Keep your data local.** Export a backup, import one with a safety copy, or use automatic snapshots. Files live in a plain local data folder.
-- **more unlisted and more in the future**
+- **more unlisted and more in the future** (features prioritized right now will be email integration, sound effects, and possible ui redesign.)
 
 ## Install
 
