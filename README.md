@@ -57,7 +57,7 @@ powershell -ExecutionPolicy Bypass -File scripts\portable-shortcut.ps1 -Portable
 
 Add `-Remove` to remove it.
 
-### Browser version
+### Browser version (NON-FUNCTIONAL AT THE MOMENT)
 
 You need Node.js 20 or newer. The browser app has no npm runtime dependencies.
 
