@@ -104,6 +104,25 @@ fn shell_open(target: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Opens only Spotify's official authorization URL in the system browser for the Rust-owned PKCE flow.
+pub(crate) fn open_spotify_authorize(url: &str) -> Result<(), String> {
+    if !url.starts_with("https://accounts.spotify.com/authorize?")
+        || url.len() > 4096
+        || url.chars().any(|ch| ch.is_control() || ch.is_whitespace())
+    {
+        return Err("The Spotify sign-in address was not valid.".to_string());
+    }
+    #[cfg(windows)]
+    {
+        shell_open(url)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = url;
+        Err("Spotify sign-in is available in the Windows desktop app.".to_string())
+    }
+}
+
 #[tauri::command]
 pub fn open_folder(path: String) -> Result<(), String> {
     let trimmed = path.trim().trim_matches('"').trim_matches('\'');
@@ -292,6 +311,8 @@ mod secrets {
     pub fn target_for(name: &str) -> Result<String, String> {
         match name {
             "steam-api-key" => Ok("beast:steam-api-key".to_string()),
+            "spotify-soloist-key" => Ok("beast:spotify-soloist-key".to_string()),
+            "spotify-auth" => Ok("beast:spotify-auth".to_string()),
             _ => Err("That secure store entry is not supported.".to_string()),
         }
     }
@@ -321,7 +342,7 @@ mod secrets {
         let ok = unsafe { CredWriteW(&mut credential, 0) };
         bytes.fill(0);
         if ok == 0 {
-            return Err("Windows Credential Manager could not save the Steam API key.".to_string());
+            return Err("Windows Credential Manager could not save the secret.".to_string());
         }
         Ok(())
     }
@@ -336,7 +357,7 @@ mod secrets {
             if code == ERROR_NOT_FOUND {
                 return Ok(None);
             }
-            return Err("Windows Credential Manager could not read the saved key.".to_string());
+            return Err("Windows Credential Manager could not read the saved secret.".to_string());
         }
         if credential.is_null() {
             return Ok(None);
@@ -359,15 +380,37 @@ mod secrets {
         if ok == 0 {
             let code = std::io::Error::last_os_error().raw_os_error().unwrap_or(0);
             if code != ERROR_NOT_FOUND {
-                return Err("Windows Credential Manager could not remove the saved key.".to_string());
+                return Err("Windows Credential Manager could not remove the saved secret.".to_string());
             }
         }
         Ok(())
     }
 }
 
+/// Generic webview-accessible secret commands are limited to the Steam key.
+/// Spotify credentials are handled only by dedicated Rust commands and never returned to the page.
+fn ui_secret_allowed(name: &str) -> bool {
+    name == "steam-api-key"
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ui_secret_allowed;
+
+    #[test]
+    fn generic_secret_commands_only_allow_the_steam_key() {
+        assert!(ui_secret_allowed("steam-api-key"));
+        assert!(!ui_secret_allowed("spotify-auth"));
+        assert!(!ui_secret_allowed("spotify-soloist-key"));
+        assert!(!ui_secret_allowed("anything-else"));
+    }
+}
+
 #[tauri::command]
 pub fn secret_set(name: String, value: String) -> Result<(), String> {
+    if !ui_secret_allowed(&name) {
+        return Err("That secure store entry is not accessible from here.".to_string());
+    }
     #[cfg(windows)]
     {
         secrets::write(&name, &value)
@@ -381,6 +424,9 @@ pub fn secret_set(name: String, value: String) -> Result<(), String> {
 
 #[tauri::command]
 pub fn secret_get(name: String) -> Result<Option<String>, String> {
+    if !ui_secret_allowed(&name) {
+        return Err("That secure store entry is not accessible from here.".to_string());
+    }
     #[cfg(windows)]
     {
         secrets::read(&name)
@@ -394,9 +440,49 @@ pub fn secret_get(name: String) -> Result<Option<String>, String> {
 
 #[tauri::command]
 pub fn secret_delete(name: String) -> Result<(), String> {
+    if !ui_secret_allowed(&name) {
+        return Err("That secure store entry is not accessible from here.".to_string());
+    }
     #[cfg(windows)]
     {
         secrets::remove(&name)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = name;
+        Err("The secure store is available on Windows.".to_string())
+    }
+}
+
+/// Rust-only secure store helpers. Values are never logged or returned through generic webview commands.
+pub(crate) fn secure_set(name: &str, value: &str) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        secrets::write(name, value)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (name, value);
+        Err("The secure store is available on Windows.".to_string())
+    }
+}
+
+pub(crate) fn secure_get(name: &str) -> Result<Option<String>, String> {
+    #[cfg(windows)]
+    {
+        secrets::read(name)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = name;
+        Err("The secure store is available on Windows.".to_string())
+    }
+}
+
+pub(crate) fn secure_delete(name: &str) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        secrets::remove(name)
     }
     #[cfg(not(windows))]
     {

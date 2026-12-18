@@ -12,6 +12,10 @@ The Beast application icon (`public/app-icon.png` and the generated files in `de
 
 The welcome-page symbol (`public/welcome-symbol.png`) is derived from custom artwork supplied for this project. It is **not** covered by the MIT license that applies to the source code. To use a different symbol, replace `public/welcome-symbol.png` with your own transparent white-alpha mask.
 
+## Spotify
+
+Beast's optional Listening feature uses Spotify's official Web API and Web Playback SDK. Spotify and the Spotify logo are trademarks of Spotify AB. Beast is not affiliated with, endorsed by, or approved by Spotify. A Spotify Premium account and a user-supplied Spotify Developer app Client ID are required for live playback. No Spotify audio, credentials, or Soloist binaries are bundled. Spotify's current Developer Terms and Developer Policy apply to your use of Spotify.
+
 ## Dependencies
 
 - **Tauri** and its official plugins (including `tauri-plugin-updater` and `tauri-plugin-global-shortcut`) are licensed under Apache-2.0 / MIT. See `desktop/src-tauri/Cargo.lock` and the crate licenses for details.

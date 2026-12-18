@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-spotify-pick-executable"
+description = "Enables the spotify_pick_executable command without any pre-configured scope."
+commands.allow = ["spotify_pick_executable"]
+
+[[permission]]
+identifier = "deny-spotify-pick-executable"
+description = "Denies the spotify_pick_executable command without any pre-configured scope."
+commands.deny = ["spotify_pick_executable"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-spotify-stop"
+description = "Enables the spotify_stop command without any pre-configured scope."
+commands.allow = ["spotify_stop"]
+
+[[permission]]
+identifier = "deny-spotify-stop"
+description = "Denies the spotify_stop command without any pre-configured scope."
+commands.deny = ["spotify_stop"]

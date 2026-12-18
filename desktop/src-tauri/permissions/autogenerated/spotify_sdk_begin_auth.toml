@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-spotify-sdk-begin-auth"
+description = "Enables the spotify_sdk_begin_auth command without any pre-configured scope."
+commands.allow = ["spotify_sdk_begin_auth"]
+
+[[permission]]
+identifier = "deny-spotify-sdk-begin-auth"
+description = "Denies the spotify_sdk_begin_auth command without any pre-configured scope."
+commands.deny = ["spotify_sdk_begin_auth"]

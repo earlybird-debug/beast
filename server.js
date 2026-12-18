@@ -5,6 +5,7 @@ import { createReadStream, existsSync, readFileSync, readdirSync, renameSync, un
 import {
   copyFile,
   mkdir,
+  open,
   readFile,
   readdir,
   rename,
@@ -46,6 +47,8 @@ const SNAPSHOT_MANUAL_KEEP = 5;
 const SNAPSHOT_ID_PATTERN = /^(?:auto-\d{4}-\d{2}-\d{2}|manual-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z)$/;
 const BUILD_INFO_FILE = path.join(__dirname, 'build-info.json');
 const LIBRARY_FILE = path.join(DATA_DIR, 'library.json');
+const LOCAL_MUSIC_FILE = path.join(DATA_DIR, 'local-music.json');
+const LOCAL_MUSIC_COVER_DIR = path.join(DATA_DIR, 'local-covers');
 const APP_ICON_FILE = path.join(DATA_DIR, 'app-icon.png');
 const PINTEREST_CONFIG_FILE = path.join(DATA_DIR, 'pinterest.json');
 const LAUNCHER_FILE = path.join(DATA_DIR, 'launcher.json');
@@ -101,9 +104,10 @@ const CONTEXT_MENU_DEFAULTS = {
   thought: ['open', 'pin', 'move', 'review', 'copy', 'delete', 'background'],
 };
 const GLOBAL_SHORTCUT_DEFAULTS = { commandPalette: 'Ctrl+Alt+Space', quickCapture: 'Ctrl+Alt+C' };
-const MODULE_IDS = ['projects', 'workflows', 'devices', 'reminders', 'email', 'games'];
-const MODULE_DEFAULTS = { projects: true, workflows: true, devices: true, reminders: true, email: true, games: true };
-const NAV_PAGE_IDS = ['home', 'library', 'inbox', 'collections', 'projects', 'workflows', 'devices', 'games', 'reminders', 'email'];
+const MODULE_IDS = ['projects', 'workflows', 'devices', 'reminders', 'email', 'games', 'spotify'];
+const MODULE_DEFAULTS = { projects: true, workflows: true, devices: true, reminders: true, email: true, games: true, spotify: true };
+const NAV_PAGE_IDS = ['home', 'library', 'inbox', 'collections', 'projects', 'workflows', 'devices', 'games', 'reminders', 'email', 'spotify'];
+const SPOTIFY_MODES = ['off', 'sdk', 'mock', 'soloist'];
 const NAV_LAYOUT_IDS = ['top', 'side'];
 const SEASONAL_EFFECT_IDS = ['off', 'falling', 'caps', 'both'];
 const BUTTON_STYLE_IDS = ['current', 'experimental'];
@@ -133,6 +137,7 @@ const DEFAULT_SETTINGS = {
   seasonalEffect: 'falling',
   buttonStyle: 'current',
   steam: { steamId: '' },
+  spotify: { mode: 'off', clientId: '', sdkDeviceName: 'beast', deviceName: 'beast', soloistPath: '' },
   privacy: { allowLinkPreviews: true },
 };
 
@@ -234,6 +239,21 @@ function normalizeSteamSettings(raw, fallback = { steamId: '' }) {
   return { steamId: /^\d{17}$/.test(rawId) ? rawId : '' };
 }
 
+const SPOTIFY_CLIENT_ID_PATTERN = /^[a-fA-F0-9]{32}$/;
+
+function normalizeSpotifySettings(raw, fallback = { mode: 'off', clientId: '', sdkDeviceName: 'beast', deviceName: 'beast', soloistPath: '' }) {
+  const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const base = fallback && typeof fallback === 'object' && !Array.isArray(fallback) ? fallback : {};
+  const requestedMode = source.mode ?? base.mode;
+  const mode = SPOTIFY_MODES.includes(requestedMode) ? requestedMode : 'off';
+  const rawName = String(source.deviceName ?? base.deviceName ?? 'beast').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+  const rawSdkName = String(source.sdkDeviceName ?? base.sdkDeviceName ?? 'beast').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+  const rawClientId = String(source.clientId ?? base.clientId ?? '').trim();
+  const clientId = SPOTIFY_CLIENT_ID_PATTERN.test(rawClientId) ? rawClientId.toLowerCase() : '';
+  const rawPath = String(source.soloistPath ?? base.soloistPath ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 1024);
+  return { mode, clientId, sdkDeviceName: rawSdkName || 'beast', deviceName: rawName || 'beast', soloistPath: rawPath };
+}
+
 function normalizePrivacySettings(raw, fallback = { allowLinkPreviews: true }) {
   const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
   const base = fallback && typeof fallback === 'object' ? fallback : { allowLinkPreviews: true };
@@ -279,9 +299,12 @@ const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
   "img-src 'self' data: blob:",
   "style-src 'self' 'unsafe-inline'",
-  "script-src 'self'",
+  // The official Web Playback SDK loads its script and player frame from sdk.scdn.co.
+  "script-src 'self' https://sdk.scdn.co",
   "connect-src 'self'",
   "font-src 'self'",
+  "media-src 'self' blob: https://*.scdn.co https://*.spotifycdn.com",
+  "frame-src https://sdk.scdn.co",
   "base-uri 'none'",
   "form-action 'self'",
   "frame-ancestors 'none'",
@@ -547,6 +570,7 @@ function normalizeSettings(input, existing = null) {
     ),
     buttonStyle: normalizeChoice(source.buttonStyle ?? base.buttonStyle, BUTTON_STYLE_IDS, DEFAULT_SETTINGS.buttonStyle),
     steam: normalizeSteamSettings(source.steam ?? base.steam ?? DEFAULT_SETTINGS.steam),
+    spotify: normalizeSpotifySettings(source.spotify ?? base.spotify ?? DEFAULT_SETTINGS.spotify, base.spotify ?? DEFAULT_SETTINGS.spotify),
     privacy: normalizePrivacySettings(source.privacy ?? base.privacy ?? DEFAULT_SETTINGS.privacy),
   };
 }
@@ -577,6 +601,45 @@ function publicShelf(store) {
   const raw = Array.isArray(store?.shelf) ? store.shelf : [];
   const collections = Array.isArray(store?.collections) ? store.collections : [];
   return Array.from({ length: SHELF_SLOTS }, (_, index) => normalizeShelfSlot(raw[index], collections));
+}
+
+/** Persisted manual order per scope: library plus one list per collection. Missing items are appended newest first. */
+function normalizeItemOrder(raw, store) {
+  const items = Array.isArray(store?.items) ? store.items : [];
+  const collections = Array.isArray(store?.collections) ? store.collections : [];
+  const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const newestFirst = (a, b) =>
+    new Date(b?.dateSaved || b?.createdAt || 0) - new Date(a?.dateSaved || a?.createdAt || 0) ||
+    String(a?.id || '').localeCompare(String(b?.id || ''));
+  const cleanList = (rawList, allowed) => {
+    const list = [];
+    const seen = new Set();
+    for (const id of Array.isArray(rawList) ? rawList : []) {
+      if (typeof id !== 'string' || !allowed.has(id) || seen.has(id)) continue;
+      seen.add(id);
+      list.push(id);
+    }
+    return list;
+  };
+  const libraryAllowed = new Set(items.map((item) => item.id));
+  const library = cleanList(source.library, libraryAllowed);
+  const librarySeen = new Set(library);
+  library.push(...items.filter((item) => !librarySeen.has(item.id)).sort(newestFirst).map((item) => item.id));
+  const rawCollections =
+    source.collections && typeof source.collections === 'object' && !Array.isArray(source.collections)
+      ? source.collections
+      : {};
+  const collectionsOrder = {};
+  for (const collection of collections) {
+    if (!collection?.id) continue;
+    const colItems = items.filter((item) => item.collectionId === collection.id);
+    const allowed = new Set(colItems.map((item) => item.id));
+    const list = cleanList(rawCollections[collection.id], allowed);
+    const seen = new Set(list);
+    list.push(...colItems.filter((item) => !seen.has(item.id)).sort(newestFirst).map((item) => item.id));
+    collectionsOrder[collection.id] = list;
+  }
+  return { library, collections: collectionsOrder };
 }
 
 function usedImageRefs(store, hub = null) {
@@ -1673,7 +1736,10 @@ function normalizeItem(input, collections, existing = null, options = {}) {
   const url = normalizeUrl(input?.url ?? existing?.url ?? '');
   let image = cleanMediaPath(input?.image ?? existing?.image ?? null);
   if (image && !mediaExists(image)) image = null;
-  const collectionIdRaw = input?.collectionId ?? existing?.collectionId ?? null;
+  const collectionIdRaw =
+    input && Object.prototype.hasOwnProperty.call(input, 'collectionId')
+      ? input.collectionId
+      : existing?.collectionId ?? null;
   const collectionId = collections.some((c) => c.id === collectionIdRaw) ? collectionIdRaw : null;
   const dateSaved = validIsoDate(input?.dateSaved ?? existing?.dateSaved, existing?.dateSaved || now);
   let title = cleanLine(input?.title ?? existing?.title ?? '', 180);
@@ -2801,7 +2867,12 @@ async function collectBackupData({ includeMedia = true } = {}) {
     app: 'beast',
     version: 1,
     exportedAt: new Date().toISOString(),
-    library: { ...store, shelf, settings },
+    library: {
+      ...store,
+      shelf,
+      settings,
+      itemOrder: normalizeItemOrder(store.itemOrder, store),
+    },
     images,
     launcher: { entries: launcherStore.entries, media: launcherMedia },
     reminders: remindersStore.reminders,
@@ -3162,6 +3233,19 @@ async function importBackupPayload(backup, { safetyLabel = 'import' } = {}) {
       importedItems.push(item);
     });
 
+    const rawOrder =
+      backup.library.itemOrder && typeof backup.library.itemOrder === 'object'
+        ? backup.library.itemOrder
+        : {};
+    const mappedOrder = {
+      library: Array.isArray(rawOrder.library) ? rawOrder.library : [],
+      collections: {},
+    };
+    if (rawOrder.collections && typeof rawOrder.collections === 'object') {
+      for (const [rawCollectionId, list] of Object.entries(rawOrder.collections)) {
+        mappedOrder.collections[idMap.get(rawCollectionId) || rawCollectionId] = Array.isArray(list) ? list : [];
+      }
+    }
     const nextStore = {
       version: 1,
       updatedAt: new Date().toISOString(),
@@ -3169,6 +3253,10 @@ async function importBackupPayload(backup, { safetyLabel = 'import' } = {}) {
       items: importedItems,
       shelf: importedShelf,
       settings: importedSettings,
+      itemOrder: normalizeItemOrder(mappedOrder, {
+        items: importedItems,
+        collections: importedCollections,
+      }),
     };
     await writeStore(nextStore);
     let importedLauncher = 0;
@@ -3290,6 +3378,521 @@ async function importBackupPayload(backup, { safetyLabel = 'import' } = {}) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Spotify prototype: synthetic demo state + cover proxy              */
+/* No Spotify account or audio is involved in demo mode.              */
+/* ------------------------------------------------------------------ */
+
+const SPOTIFY_COVER_TTL = 60 * 60 * 1000;
+const spotifyCoverCache = new Map();
+const SPOTIFY_DEMO_TRACKS = [
+  { key: 'demo-slow-architecture', name: 'Slow Architecture', artist: 'Sample Ensemble', album: 'Paper Rooms', durationMs: 214000, tone: 0 },
+  { key: 'demo-paper-lanterns', name: 'Paper Lanterns', artist: 'North Window', album: 'Quiet Drafts', durationMs: 187000, tone: 1 },
+  { key: 'demo-afterglow', name: 'Afterglow', artist: 'Sample Ensemble', album: 'Paper Rooms', durationMs: 243000, tone: 2 },
+  { key: 'demo-night-bus', name: 'Night Bus', artist: 'North Window', album: 'Quiet Drafts', durationMs: 201000, tone: 3 },
+];
+
+function createSpotifyDemoState() {
+  const now = Date.now();
+  return {
+    order: SPOTIFY_DEMO_TRACKS.map((_, index) => index),
+    orderPos: 0,
+    status: 'paused',
+    position: { position_ms: 36000, timestamp_ms: now, speed: 0 },
+    volume: 62,
+    is_active: true,
+    logged_in: true,
+    device_name: 'Beast Demo',
+    options: { shuffle: false, repeat: 'off' },
+  };
+}
+
+let spotifyDemoState = createSpotifyDemoState();
+
+function spotifyDemoEntity(track) {
+  const slug = track.key;
+  return {
+    uri: `spotify:track:${slug}`,
+    entity_type: 'track',
+    decorations: {
+      identity: { name: track.name },
+      parent: {
+        entity: {
+          uri: `spotify:album:${slug}-album`,
+          entity_type: 'album',
+          decorations: { identity: { name: track.album } },
+        },
+      },
+      creators: [
+        {
+          entity: {
+            uri: `spotify:artist:${slug}-artist`,
+            entity_type: 'artist',
+            decorations: { identity: { name: track.artist } },
+          },
+        },
+      ],
+      playback: { duration_ms: track.durationMs, content_ratings: [] },
+    },
+    mock: { tone: track.tone, demo: true },
+  };
+}
+
+function spotifyDemoQueueEntry(track) {
+  return { uid: `spotify:track:${track.key}`, source: 'context', item: spotifyDemoEntity(track) };
+}
+
+function spotifyDemoCurrent(state) {
+  return SPOTIFY_DEMO_TRACKS[state.order[state.orderPos] ?? 0];
+}
+
+function spotifyDemoPositionAt(state, now) {
+  const track = spotifyDemoCurrent(state);
+  const anchor = state.position;
+  const elapsed = anchor.speed === 1 ? Math.max(0, now - Number(anchor.timestamp_ms || now)) : 0;
+  return Math.max(0, Math.min(track.durationMs, Number(anchor.position_ms || 0) + elapsed * (anchor.speed || 0)));
+}
+
+function advanceSpotifyDemo(state, now = Date.now()) {
+  if (state.status !== 'playing') return;
+  let pos = spotifyDemoPositionAt(state, now);
+  let track = spotifyDemoCurrent(state);
+  let guard = 0;
+  while (pos >= track.durationMs && guard < 120) {
+    guard += 1;
+    if (state.options.repeat === 'track') {
+      pos %= track.durationMs;
+      break;
+    }
+    pos -= track.durationMs;
+    state.orderPos = (state.orderPos + 1) % state.order.length;
+    track = spotifyDemoCurrent(state);
+  }
+  state.position = { position_ms: Math.round(pos), timestamp_ms: now, speed: 1 };
+}
+
+function spotifyDemoSnapshot(state, now = Date.now()) {
+  advanceSpotifyDemo(state, now);
+  const track = spotifyDemoCurrent(state);
+  const playing = state.status === 'playing';
+  const actions = {};
+  if (state.is_active) {
+    actions[playing ? 'pause' : 'play'] = {};
+    actions.skip_next = {};
+    actions.skip_prev = {};
+    actions.seek = {};
+    actions.shuffle = {};
+    actions.set_repeat = {};
+  } else {
+    actions.activate = {};
+  }
+  const previous = state.order
+    .slice(0, state.orderPos)
+    .reverse()
+    .map((index) => spotifyDemoQueueEntry(SPOTIFY_DEMO_TRACKS[index]));
+  const upcoming = state.order
+    .slice(state.orderPos + 1)
+    .map((index) => spotifyDemoQueueEntry(SPOTIFY_DEMO_TRACKS[index]));
+  return {
+    status: state.status,
+    item: spotifyDemoEntity(track),
+    context: {
+      uri: 'spotify:playlist:beast-demo-queue',
+      entity_type: 'playlist',
+      decorations: { identity: { name: 'Beast demo queue' } },
+    },
+    position: { ...state.position },
+    volume: state.volume,
+    is_active: state.is_active,
+    options: { shuffle: state.options.shuffle, repeat: state.options.repeat, playback_speed: 1, modes: {} },
+    available_actions: actions,
+    queue: { previous, upcoming },
+  };
+}
+
+function spotifyDemoPayload() {
+  const now = Date.now();
+  const state = spotifyDemoSnapshot(spotifyDemoState, now);
+  return {
+    ok: true,
+    backend: 'mock',
+    demo: true,
+    updatedAt: new Date(now).toISOString(),
+    loggedIn: true,
+    deviceName: spotifyDemoState.device_name,
+    state,
+  };
+}
+
+function applySpotifyDemoCommand(body) {
+  const command = typeof body.command === 'string' ? body.command : '';
+  const state = spotifyDemoState;
+  const now = Date.now();
+  advanceSpotifyDemo(state, now);
+  const currentPosition = spotifyDemoPositionAt(state, now);
+  const track = spotifyDemoCurrent(state);
+  const resetPosition = () => {
+    state.position = { position_ms: 0, timestamp_ms: Date.now(), speed: state.status === 'playing' ? 1 : 0 };
+  };
+  const shuffleOrder = (items) => {
+    const copy = [...items];
+    for (let i = copy.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
+  };
+
+  if (command === 'play') {
+    if (body.uri !== undefined) throw new HttpError(400, 'Demo mode does not load external Spotify URIs.');
+    state.status = 'playing';
+    state.position = { position_ms: Math.round(currentPosition), timestamp_ms: now, speed: 1 };
+  } else if (command === 'pause') {
+    state.status = 'paused';
+    state.position = { position_ms: Math.round(currentPosition), timestamp_ms: now, speed: 0 };
+  } else if (command === 'skip_next') {
+    state.orderPos = (state.orderPos + 1) % state.order.length;
+    resetPosition();
+  } else if (command === 'skip_prev') {
+    if (currentPosition > 3000) {
+      resetPosition();
+    } else {
+      state.orderPos = (state.orderPos - 1 + state.order.length) % state.order.length;
+      resetPosition();
+    }
+  } else if (command === 'seek') {
+    const value = Number(body.positionMs);
+    if (!Number.isFinite(value) || value < 0 || value > track.durationMs) {
+      throw new HttpError(400, 'Choose a position inside the demo track.');
+    }
+    state.position = {
+      position_ms: Math.round(value),
+      timestamp_ms: now,
+      speed: state.status === 'playing' ? 1 : 0,
+    };
+  } else if (command === 'set_volume') {
+    const value = Number(body.volume);
+    if (!Number.isFinite(value) || value < 0 || value > 100) throw new HttpError(400, 'Volume must be from 0 to 100.');
+    state.volume = Math.round(value);
+  } else if (command === 'set_shuffle') {
+    if (typeof body.enabled !== 'boolean') throw new HttpError(400, 'Shuffle must be on or off.');
+    if (body.enabled !== state.options.shuffle) {
+      const currentIndex = state.order[state.orderPos] ?? 0;
+      if (body.enabled) {
+        const others = state.order.filter((index) => index !== currentIndex);
+        state.order = [currentIndex, ...shuffleOrder(others)];
+        state.orderPos = 0;
+      } else {
+        state.order = SPOTIFY_DEMO_TRACKS.map((_, index) => index);
+        state.orderPos = Math.max(0, state.order.indexOf(currentIndex));
+      }
+      state.options.shuffle = body.enabled;
+    }
+  } else if (command === 'set_repeat') {
+    if (!['off', 'context', 'track'].includes(body.mode)) throw new HttpError(400, 'Repeat must be off, context, or track.');
+    state.options.repeat = body.mode;
+  } else if (command === 'activate') {
+    state.is_active = true;
+  } else if (command === 'deactivate') {
+    state.is_active = false;
+  } else if (command === 'get_state' || command === 'get_queue') {
+    /* Query commands simply return the current demo snapshot. */
+  } else {
+    throw new HttpError(400, 'That demo command is not supported.');
+  }
+  advanceSpotifyDemo(state, Date.now());
+  return spotifyDemoPayload();
+}
+
+function spotifyCoverAllowed(hostname) {
+  const host = hostname.toLowerCase().replace(/\.$/, '');
+  return host === 'i.scdn.co' || host === 'mosaic.scdn.co' || host.endsWith('.scdn.co') || host.endsWith('.spotifycdn.com');
+}
+
+/* ------------------------------------------------------------------ */
+/* Local music (user-chosen folders/files only)                        */
+/* ------------------------------------------------------------------ */
+
+const LOCAL_AUDIO_TYPES = new Map([
+  ['.mp3', 'audio/mpeg'],
+  ['.m4a', 'audio/mp4'],
+  ['.aac', 'audio/aac'],
+  ['.wav', 'audio/wav'],
+  ['.flac', 'audio/flac'],
+  ['.ogg', 'audio/ogg'],
+  ['.oga', 'audio/ogg'],
+  ['.opus', 'audio/ogg'],
+]);
+const LOCAL_MUSIC_MAX_TRACKS = 3000;
+const LOCAL_MUSIC_MAX_DEPTH = 12;
+const LOCAL_MUSIC_MAX_ENTRIES = 25000;
+
+function localMusicId(filePath) {
+  return createHash('sha256').update(path.resolve(filePath).toLowerCase()).digest('hex').slice(0, 24);
+}
+
+function normalizeLocalMusic(data) {
+  const roots = [];
+  if (Array.isArray(data?.roots)) {
+    for (const entry of data.roots) {
+      if (!entry || typeof entry.path !== 'string' || !entry.path.trim()) continue;
+      if (!['folder', 'file'].includes(entry.kind)) continue;
+      roots.push({
+        path: path.resolve(entry.path),
+        kind: entry.kind,
+        addedAt: validIsoDate(entry.addedAt, new Date().toISOString()),
+      });
+      if (roots.length >= 100) break;
+    }
+  }
+  const tracks = [];
+  const seen = new Set();
+  if (Array.isArray(data?.tracks)) {
+    for (const entry of data.tracks) {
+      if (!entry || typeof entry.path !== 'string') continue;
+      const ext = path.extname(entry.path).toLowerCase();
+      if (!LOCAL_AUDIO_TYPES.has(ext)) continue;
+      const id = localMusicId(entry.path);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      tracks.push({
+        id,
+        path: path.resolve(entry.path),
+        title: cleanLine(entry.title, 160) || path.basename(entry.path, ext),
+        artist: cleanLine(entry.artist, 160),
+        album: cleanLine(entry.album, 160),
+        ext,
+        size: Number(entry.size) || 0,
+        addedAt: validIsoDate(entry.addedAt, new Date().toISOString()),
+        hasCover: Boolean(entry.hasCover),
+        coverType: ['image/png', 'image/jpeg', 'image/webp'].includes(entry.coverType) ? entry.coverType : 'image/jpeg',
+        coverPosition: Number.isFinite(Number(entry.coverPosition)) ? Math.max(0, Math.min(100, Math.round(Number(entry.coverPosition)))) : 50,
+      });
+      if (tracks.length >= 20000) break;
+    }
+  }
+  return { roots, tracks };
+}
+
+async function readLocalMusic() {
+  try {
+    return normalizeLocalMusic(JSON.parse(await readFile(LOCAL_MUSIC_FILE, 'utf8')));
+  } catch {
+    return { roots: [], tracks: [] };
+  }
+}
+
+async function writeLocalMusic(store) {
+  await mkdir(DATA_DIR, { recursive: true });
+  const temp = `${LOCAL_MUSIC_FILE}.${randomBytes(4).toString('hex')}.tmp`;
+  await writeFile(temp, JSON.stringify(store, null, 2), 'utf8');
+  await rename(temp, LOCAL_MUSIC_FILE);
+}
+
+function localCoverPath(track) {
+  const ext = track.coverType === 'image/png' ? 'png' : track.coverType === 'image/webp' ? 'webp' : 'jpg';
+  return path.join(LOCAL_MUSIC_COVER_DIR, `${track.id}.${ext}`);
+}
+
+function publicLocalTrack(track) {
+  return {
+    id: track.id,
+    source: 'local',
+    title: track.title,
+    artist: track.artist,
+    album: track.album,
+    ext: track.ext,
+    format: ({ '.mp3': 'MP3', '.m4a': 'M4A', '.aac': 'AAC', '.wav': 'WAV', '.flac': 'FLAC', '.ogg': 'OGG', '.oga': 'OGG', '.opus': 'OPUS' })[track.ext] || '',
+    size: track.size,
+    addedAt: track.addedAt,
+    hasCover: track.hasCover,
+    coverPosition: track.coverPosition,
+    coverUrl: track.hasCover ? `/api/local-music/${track.id}/cover?v=${track.coverPosition}` : '',
+    src: `/api/local-music/${track.id}/audio`,
+  };
+}
+
+function publicLocalMusic(store) {
+  return {
+    ok: true,
+    roots: store.roots.map((root) => ({ kind: root.kind, label: path.basename(root.path) || root.path, addedAt: root.addedAt })),
+    tracks: store.tracks.map(publicLocalTrack),
+    formats: [...LOCAL_AUDIO_TYPES.keys()].map((ext) => ext.slice(1).toUpperCase()),
+  };
+}
+
+function localSyncsafe(buffer, offset) {
+  return ((buffer[offset] & 0x7f) << 21) | ((buffer[offset + 1] & 0x7f) << 14) | ((buffer[offset + 2] & 0x7f) << 7) | (buffer[offset + 3] & 0x7f);
+}
+
+function decodeId3Text(payload) {
+  if (!payload?.length) return '';
+  const encoding = payload[0];
+  const body = payload.subarray(1);
+  let text = '';
+  if (encoding === 0) text = body.toString('latin1');
+  else if (encoding === 1) {
+    if (body[0] === 0xff && body[1] === 0xfe) text = body.subarray(2).toString('utf16le');
+    else if (body[0] === 0xfe && body[1] === 0xff) {
+      const swapped = Buffer.from(body.subarray(2));
+      swapped.swap16();
+      text = swapped.toString('utf16le');
+    } else text = body.toString('utf16le');
+  } else if (encoding === 2) {
+    const swapped = Buffer.from(body);
+    if (swapped.length % 2 === 0) swapped.swap16();
+    text = swapped.toString('utf16le');
+  } else text = body.toString('utf8');
+  return text.replace(/\u0000/g, '').trim();
+}
+
+async function readId3Tags(filePath) {
+  let handle = null;
+  try {
+    handle = await open(filePath, 'r');
+    const head = Buffer.alloc(10);
+    const { bytesRead } = await handle.read(head, 0, 10, 0);
+    if (bytesRead < 10 || head.toString('latin1', 0, 3) !== 'ID3') return {};
+    const version = head[3];
+    if (version !== 3 && version !== 4) return {};
+    const size = localSyncsafe(head, 6);
+    if (!size || size > 24 * 1024 * 1024) return {};
+    const readSize = Math.min(size, 512 * 1024);
+    const buffer = Buffer.alloc(readSize);
+    await handle.read(buffer, 0, readSize, 10);
+    const tags = {};
+    let offset = 0;
+    while (offset + 10 <= buffer.length) {
+      const id = buffer.toString('latin1', offset, offset + 4);
+      if (!/^[A-Z0-9]{4}$/.test(id)) break;
+      const frameSize = version === 4 ? localSyncsafe(buffer, offset + 4) : buffer.readUInt32BE(offset + 4);
+      if (frameSize <= 0 || offset + 10 + frameSize > buffer.length) break;
+      if (id === 'TIT2' || id === 'TPE1' || id === 'TALB') {
+        const value = decodeId3Text(buffer.subarray(offset + 10, offset + 10 + frameSize));
+        if (value) {
+          if (id === 'TIT2') tags.title = cleanLine(value, 160);
+          if (id === 'TPE1') tags.artist = cleanLine(value, 160);
+          if (id === 'TALB') tags.album = cleanLine(value, 160);
+        }
+      }
+      offset += 10 + frameSize;
+      if (tags.title && tags.artist && tags.album) break;
+    }
+    return tags;
+  } catch {
+    return {};
+  } finally {
+    await handle?.close().catch(() => {});
+  }
+}
+
+function parseLocalFilename(filePath) {
+  const ext = path.extname(filePath);
+  const base = path.basename(filePath, ext).replace(/[_]+/g, ' ').trim();
+  const match = base.match(/^(.+?)\s+-\s+(.+)$/);
+  if (match) return { artist: cleanLine(match[1], 160), title: cleanLine(match[2], 160) };
+  return { artist: '', title: cleanLine(base, 160) };
+}
+
+async function makeLocalTrack(filePath, existing) {
+  const ext = path.extname(filePath).toLowerCase();
+  const info = await stat(filePath);
+  const tags = ext === '.mp3' ? await readId3Tags(filePath) : {};
+  const parsed = parseLocalFilename(filePath);
+  return {
+    id: existing?.id || localMusicId(filePath),
+    path: path.resolve(filePath),
+    title: cleanLine(tags.title, 160) || parsed.title || path.basename(filePath, ext),
+    artist: cleanLine(tags.artist, 160) || parsed.artist,
+    album: cleanLine(tags.album, 160),
+    ext,
+    size: info.size,
+    addedAt: existing?.addedAt || new Date().toISOString(),
+    hasCover: Boolean(existing?.hasCover),
+    coverType: existing?.coverType || 'image/jpeg',
+    coverPosition: existing?.coverPosition ?? 50,
+  };
+}
+
+async function scanLocalMusicRoot(rootPath, kind) {
+  const resolved = path.resolve(String(rootPath || '').trim());
+  if (!resolved) throw new HttpError(400, 'Choose a folder or audio file.');
+  const info = await stat(resolved).catch(() => null);
+  if (!info) throw new HttpError(400, 'That folder or file does not exist.');
+  if (kind === 'file' || info.isFile()) {
+    if (!info.isFile()) throw new HttpError(400, 'Choose an audio file, not a folder.');
+    const ext = path.extname(resolved).toLowerCase();
+    if (!LOCAL_AUDIO_TYPES.has(ext)) {
+      throw new HttpError(400, 'Beast plays MP3, M4A/AAC, WAV, FLAC, OGG, and Opus files.');
+    }
+    return { root: { path: resolved, kind: 'file', addedAt: new Date().toISOString() }, files: [resolved] };
+  }
+  if (!info.isDirectory()) throw new HttpError(400, 'Choose a folder or audio file.');
+  if (resolved === path.parse(resolved).root) {
+    throw new HttpError(400, 'Choose a music folder, not an entire drive.');
+  }
+  const files = [];
+  let entriesSeen = 0;
+  const stack = [{ dir: resolved, depth: 0 }];
+  while (stack.length) {
+    const current = stack.pop();
+    let entries;
+    try {
+      entries = await readdir(current.dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (entry.name.startsWith('.') || entry.isSymbolicLink()) continue;
+      entriesSeen += 1;
+      if (entriesSeen > LOCAL_MUSIC_MAX_ENTRIES || files.length >= LOCAL_MUSIC_MAX_TRACKS) {
+        throw new HttpError(400, `That folder is too large. Beast scans at most ${LOCAL_MUSIC_MAX_TRACKS} audio files per import.`);
+      }
+      const full = path.join(current.dir, entry.name);
+      if (entry.isDirectory()) {
+        if (current.depth < LOCAL_MUSIC_MAX_DEPTH) stack.push({ dir: full, depth: current.depth + 1 });
+      } else if (entry.isFile() && LOCAL_AUDIO_TYPES.has(path.extname(entry.name).toLowerCase())) {
+        files.push(full);
+      }
+    }
+  }
+  return { root: { path: resolved, kind: 'folder', addedAt: new Date().toISOString() }, files };
+}
+
+async function mergeLocalMusicScan(store, scan) {
+  const rootPath = scan.root.path.toLowerCase();
+  const isUnderRoot = (filePath) => {
+    const lower = filePath.toLowerCase();
+    return scan.root.kind === 'file' ? lower === rootPath : lower === rootPath || lower.startsWith(rootPath + path.sep);
+  };
+  const existingByPath = new Map(store.tracks.map((track) => [track.path.toLowerCase(), track]));
+  const nextTracks = [];
+  const foundPaths = new Set();
+  for (const filePath of scan.files) {
+    const key = path.resolve(filePath).toLowerCase();
+    if (foundPaths.has(key)) continue;
+    foundPaths.add(key);
+    try {
+      nextTracks.push(await makeLocalTrack(filePath, existingByPath.get(key)));
+    } catch {
+      /* Skip files that disappear during the scan. */
+    }
+  }
+  const kept = store.tracks.filter((track) => !isUnderRoot(track.path) && track.path.toLowerCase() !== rootPath);
+  const replaced = new Map(nextTracks.map((track) => [track.id, track]));
+  const merged = [];
+  for (const track of kept) {
+    if (!replaced.has(track.id)) merged.push(track);
+  }
+  merged.push(...nextTracks);
+  if (merged.length > LOCAL_MUSIC_MAX_TRACKS) {
+    throw new HttpError(400, `Local music is limited to ${LOCAL_MUSIC_MAX_TRACKS} tracks. Remove an import before adding more.`);
+  }
+  const roots = store.roots.filter((root) => root.path.toLowerCase() !== rootPath);
+  roots.push({ ...scan.root, addedAt: store.roots.find((root) => root.path.toLowerCase() === rootPath)?.addedAt || scan.root.addedAt });
+  return { roots, tracks: merged };
+}
+
+/* ------------------------------------------------------------------ */
 /* API routes                                                          */
 /* ------------------------------------------------------------------ */
 
@@ -3305,7 +3908,55 @@ async function handleApi(req, res, url) {
         ...store,
         shelf: publicShelf(store),
         settings: publicSettings(store),
+        order: normalizeItemOrder(store.itemOrder, store),
       });
+      return;
+    }
+
+    if (method === 'POST' && pathname === '/api/order') {
+      const body = await readJson(req, LIMITS.json);
+      const scope = body.scope;
+      if (scope !== 'library' && scope !== 'collection') {
+        sendError(res, 400, 'Order scope must be library or collection.');
+        return;
+      }
+      const collectionId = scope === 'collection' ? body.collectionId : null;
+      if (scope === 'collection' && (typeof collectionId !== 'string' || !isValidId(collectionId))) {
+        sendError(res, 400, 'Choose a valid collection.');
+        return;
+      }
+      if (!Array.isArray(body.order) || body.order.length > 20000) {
+        sendError(res, 400, 'Order must be a list of item ids.');
+        return;
+      }
+      const ids = body.order;
+      if (ids.some((id) => typeof id !== 'string' || !isValidId(id))) {
+        sendError(res, 400, 'Order must contain valid item ids.');
+        return;
+      }
+      if (new Set(ids).size !== ids.length) {
+        sendError(res, 400, 'Order must not repeat items.');
+        return;
+      }
+      const saved = await mutateStore((store) => {
+        if (scope === 'collection' && !store.collections.some((collection) => collection.id === collectionId)) {
+          throw new HttpError(404, 'That collection no longer exists.');
+        }
+        const expected = new Set(
+          scope === 'library'
+            ? store.items.map((item) => item.id)
+            : store.items.filter((item) => item.collectionId === collectionId).map((item) => item.id)
+        );
+        if (ids.length !== expected.size || !ids.every((id) => expected.has(id))) {
+          throw new HttpError(409, 'Items changed while sorting. Refresh, then try again.');
+        }
+        const order = normalizeItemOrder(store.itemOrder, store);
+        if (scope === 'library') order.library = [...ids];
+        else order.collections[collectionId] = [...ids];
+        store.itemOrder = normalizeItemOrder(order, store);
+        return store.itemOrder;
+      });
+      sendJson(res, 200, { ok: true, order: saved });
       return;
     }
 
@@ -3521,6 +4172,224 @@ async function handleApi(req, res, url) {
       const body = await readJson(req, 32 * 1024);
       const result = await fetchSteamStats({ apiKey: body.apiKey, steamId: body.steamId });
       sendJson(res, 200, result);
+      return;
+    }
+
+    if (method === 'GET' && pathname === '/api/spotify/mock') {
+      sendJson(res, 200, spotifyDemoPayload());
+      return;
+    }
+
+    if (method === 'POST' && pathname === '/api/spotify/mock/command') {
+      const body = await readJson(req, 16 * 1024);
+      sendJson(res, 200, applySpotifyDemoCommand(body));
+      return;
+    }
+
+    if (method === 'GET' && pathname === '/api/local-music') {
+      sendJson(res, 200, publicLocalMusic(await readLocalMusic()));
+      return;
+    }
+
+    if (method === 'POST' && pathname === '/api/local-music/add') {
+      const body = await readJson(req, 8 * 1024);
+      const rawPath = cleanText(body.path, 2048);
+      if (!rawPath) {
+        sendError(res, 400, 'Choose a folder or audio file.');
+        return;
+      }
+      const store = await readLocalMusic();
+      const kind = body.kind === 'file' ? 'file' : body.kind === 'folder' ? 'folder' : null;
+      const scan = await scanLocalMusicRoot(rawPath, kind);
+      const next = await mergeLocalMusicScan(store, scan);
+      await writeLocalMusic(next);
+      sendJson(res, 200, { ...publicLocalMusic(next), added: scan.files.length });
+      return;
+    }
+
+    if (method === 'POST' && pathname === '/api/local-music/rescan') {
+      const store = await readLocalMusic();
+      let next = store;
+      for (const root of store.roots) {
+        try {
+          const scan = await scanLocalMusicRoot(root.path, root.kind);
+          scan.root.addedAt = root.addedAt;
+          next = await mergeLocalMusicScan(next, scan);
+        } catch {
+          next = { ...next, tracks: next.tracks.filter((track) => {
+            const file = track.path.toLowerCase();
+            const rootPath = root.path.toLowerCase();
+            return root.kind === 'file' ? file !== rootPath : !(file === rootPath || file.startsWith(rootPath + path.sep));
+          }) };
+        }
+      }
+      await writeLocalMusic(next);
+      sendJson(res, 200, publicLocalMusic(next));
+      return;
+    }
+
+    const localMusicMediaMatch = pathname.match(/^\/api\/local-music\/([a-f0-9]{24})\/(cover|audio)$/);
+    if ((method === 'GET' || method === 'HEAD') && localMusicMediaMatch) {
+      const [, id, media] = localMusicMediaMatch;
+      const store = await readLocalMusic();
+      const track = store.tracks.find((entry) => entry.id === id);
+      if (!track) {
+        sendError(res, 404, 'That local track is no longer in your library.');
+        return;
+      }
+      if (media === 'cover') {
+        if (!track.hasCover) {
+          sendError(res, 404, 'No custom cover is saved for that track.');
+          return;
+        }
+        let data;
+        try {
+          data = await readFile(localCoverPath(track));
+        } catch {
+          sendError(res, 404, 'No custom cover is saved for that track.');
+          return;
+        }
+        res.writeHead(200, {
+          'Content-Type': track.coverType,
+          'Content-Length': data.length,
+          'Cache-Control': 'private, max-age=3600',
+          'X-Content-Type-Options': 'nosniff',
+          'Referrer-Policy': 'no-referrer',
+          'Cross-Origin-Resource-Policy': 'same-origin',
+        });
+        res.end(method === 'HEAD' ? undefined : data);
+        return;
+      }
+      const info = await stat(track.path).catch(() => null);
+      if (!info?.isFile()) {
+        sendError(res, 404, 'The local file is no longer available at its saved location.');
+        return;
+      }
+      const contentType = LOCAL_AUDIO_TYPES.get(track.ext) || 'application/octet-stream';
+      const range = req.headers.range;
+      let start = 0;
+      let end = info.size - 1;
+      let status = 200;
+      if (range) {
+        const match = /^bytes=(\d*)-(\d*)$/.exec(String(range).trim());
+        if (!match) {
+          res.writeHead(416, { 'Content-Range': `bytes */${info.size}` });
+          res.end();
+          return;
+        }
+        start = match[1] ? Number(match[1]) : 0;
+        end = match[2] ? Number(match[2]) : info.size - 1;
+        if (!match[1] && match[2]) {
+          start = Math.max(0, info.size - Number(match[2]));
+          end = info.size - 1;
+        }
+        if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start > end || start >= info.size) {
+          res.writeHead(416, { 'Content-Range': `bytes */${info.size}` });
+          res.end();
+          return;
+        }
+        end = Math.min(end, info.size - 1);
+        status = 206;
+      }
+      const headers = {
+        'Content-Type': contentType,
+        'Content-Length': end - start + 1,
+        'Accept-Ranges': 'bytes',
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
+        'Referrer-Policy': 'no-referrer',
+        'Cross-Origin-Resource-Policy': 'same-origin',
+      };
+      if (status === 206) headers['Content-Range'] = `bytes ${start}-${end}/${info.size}`;
+      res.writeHead(status, headers);
+      if (method === 'HEAD') {
+        res.end();
+        return;
+      }
+      const stream = createReadStream(track.path, { start, end });
+      stream.on('error', () => {
+        if (!res.headersSent) sendError(res, 500, 'That local file could not be read.');
+        else res.destroy();
+      });
+      stream.pipe(res);
+      return;
+    }
+
+    const localCoverMatch = pathname.match(/^\/api\/local-music\/([a-f0-9]{24})\/cover$/);
+    if (method === 'POST' && localCoverMatch) {
+      const id = localCoverMatch[1];
+      const body = await readJson(req, 2 * 1024 * 1024);
+      const store = await readLocalMusic();
+      const track = store.tracks.find((entry) => entry.id === id);
+      if (!track) {
+        sendError(res, 404, 'That local track is no longer in your library.');
+        return;
+      }
+      const match = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=\s]+)$/.exec(String(body.dataUrl || ''));
+      if (!match) {
+        sendError(res, 400, 'Choose a PNG, JPEG, or WebP cover image.');
+        return;
+      }
+      const buffer = Buffer.from(match[2].replace(/\s+/g, ''), 'base64');
+      if (!buffer.length || buffer.length > 900 * 1024) {
+        sendError(res, 400, 'That cover image is too large after cropping. Choose a smaller image.');
+        return;
+      }
+      const coverType = match[1] === 'png' ? 'image/png' : match[1] === 'webp' ? 'image/webp' : 'image/jpeg';
+      const previousPath = localCoverPath(track);
+      track.coverType = coverType;
+      const nextPath = localCoverPath(track);
+      track.coverPosition = Number.isFinite(Number(body.position)) ? Math.max(0, Math.min(100, Math.round(Number(body.position)))) : track.coverPosition;
+      await mkdir(LOCAL_MUSIC_COVER_DIR, { recursive: true });
+      if (previousPath !== nextPath) await unlink(previousPath).catch(() => {});
+      await writeFile(nextPath, buffer);
+      track.hasCover = true;
+      await writeLocalMusic(store);
+      sendJson(res, 200, { ok: true, track: publicLocalTrack(track) });
+      return;
+    }
+
+    if (method === 'GET' && pathname === '/api/spotify/cover') {
+      const target = cleanRemoteImageUrl(url.searchParams.get('url') || '');
+      if (!target) {
+        sendError(res, 400, 'That image address is not valid.');
+        return;
+      }
+      let parsed;
+      try {
+        parsed = new URL(target);
+      } catch {
+        sendError(res, 400, 'That image address is not valid.');
+        return;
+      }
+      if (parsed.protocol !== 'https:' || !spotifyCoverAllowed(parsed.hostname)) {
+        sendError(res, 403, 'That image source is not allowed.');
+        return;
+      }
+      let entry = cachedValue(spotifyCoverCache, target, SPOTIFY_COVER_TTL);
+      if (!entry) {
+        try {
+          const result = await fetchPublic(target, {
+            timeoutMs: 7500,
+            maxBytes: LIMITS.remoteImage,
+            accept: 'image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8',
+          });
+          if (!result.contentType.startsWith('image/')) throw new Error('That file is not an image.');
+          entry = { buffer: result.buffer, contentType: result.contentType };
+          setCachedValue(spotifyCoverCache, target, entry, 80);
+        } catch {
+          sendError(res, 502, 'That cover image could not be loaded.');
+          return;
+        }
+      }
+      res.writeHead(200, {
+        'Content-Type': entry.contentType,
+        'Cache-Control': 'private, max-age=3600',
+        'X-Content-Type-Options': 'nosniff',
+        'Referrer-Policy': 'no-referrer',
+        'Cross-Origin-Resource-Policy': 'same-origin',
+      });
+      res.end(entry.buffer);
       return;
     }
 
@@ -4355,6 +5224,49 @@ async function handleApi(req, res, url) {
           }
         }
       }
+      if (body.spotify !== undefined) {
+        if (!body.spotify || typeof body.spotify !== 'object' || Array.isArray(body.spotify)) {
+          sendError(res, 400, 'Spotify settings must be an object.');
+          return;
+        }
+        if (body.spotify.mode !== undefined && !SPOTIFY_MODES.includes(body.spotify.mode)) {
+          sendError(res, 400, 'Choose Off, the in-app player, demo data, or the Soloist fallback.');
+          return;
+        }
+        if (body.spotify.deviceName !== undefined) {
+          const name = typeof body.spotify.deviceName === 'string' ? body.spotify.deviceName.trim() : null;
+          if (name === null || !name || name.length > 40 || /[\u0000-\u001f\u007f]/.test(name)) {
+            sendError(res, 400, 'Choose a device name from 1 to 40 printable characters.');
+            return;
+          }
+        }
+        if (body.spotify.sdkDeviceName !== undefined) {
+          const name = typeof body.spotify.sdkDeviceName === 'string' ? body.spotify.sdkDeviceName.trim() : null;
+          if (name === null || !name || name.length > 40 || /[\u0000-\u001f\u007f]/.test(name)) {
+            sendError(res, 400, 'Choose a player device name from 1 to 40 printable characters.');
+            return;
+          }
+        }
+        if (body.spotify.clientId !== undefined) {
+          if (typeof body.spotify.clientId !== 'string') {
+            sendError(res, 400, 'Enter the 32-character Client ID from your Spotify Developer app, or leave it blank.');
+            return;
+          }
+          const clientId = body.spotify.clientId.trim();
+          if (clientId && !SPOTIFY_CLIENT_ID_PATTERN.test(clientId)) {
+            sendError(res, 400, 'Enter the 32-character Client ID from your Spotify Developer app, not a Client Secret or password.');
+            return;
+          }
+          body.spotify.clientId = clientId.toLowerCase();
+        }
+        if (body.spotify.soloistPath !== undefined) {
+          const value = body.spotify.soloistPath;
+          if (typeof value !== 'string' || value.length > 1024 || /[\u0000-\u001f\u007f]/.test(value)) {
+            sendError(res, 400, 'Choose a valid soloist.exe path, or clear it.');
+            return;
+          }
+        }
+      }
       if (body.privacy !== undefined) {
         if (!body.privacy || typeof body.privacy !== 'object' || Array.isArray(body.privacy)) {
           sendError(res, 400, 'Privacy settings must be an object.');
@@ -4438,7 +5350,14 @@ async function handleApi(req, res, url) {
         const removed = await mutateStore((store) => {
           const index = store.items.findIndex((item) => item.id === id);
           if (index === -1) throw new HttpError(404, 'That item no longer exists.');
-          return store.items.splice(index, 1)[0];
+          const removedItem = store.items.splice(index, 1)[0];
+          const order = normalizeItemOrder(store.itemOrder, store);
+          order.library = order.library.filter((entry) => entry !== id);
+          for (const key of Object.keys(order.collections)) {
+            order.collections[key] = order.collections[key].filter((entry) => entry !== id);
+          }
+          store.itemOrder = normalizeItemOrder(order, store);
+          return removedItem;
         });
         await removeUnreferencedImages([removed.image]);
         sendJson(res, 200, { ok: true, id });
@@ -4510,6 +5429,11 @@ async function handleApi(req, res, url) {
             entry.collectionId === id ? { ...entry, collectionId: null } : entry
           );
           store.collections.splice(index, 1);
+          if (store.itemOrder && typeof store.itemOrder === 'object') {
+            const order = normalizeItemOrder(store.itemOrder, store);
+            delete order.collections[id];
+            store.itemOrder = normalizeItemOrder(order, store);
+          }
           return { moved, removedCover };
         });
         if (result.removedCover) await removeUnreferencedImages([result.removedCover]);

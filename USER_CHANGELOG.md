@@ -2,6 +2,18 @@
 
 Short, plain-language notes for each release. Downloads and full details are on [GitHub Releases](https://github.com/earlybird-debug/beast/releases).
 
+## 0.3.3 — 2026-12-18
+
+- Added **Listening** for Spotify: connect your own Spotify Developer app Client ID to search, browse, play, and edit playlists inside Beast. Live playback needs the Windows desktop app and Spotify Premium.
+- Added playlist detail and cover editing with zoom and framing, Liked Songs, add/remove playlist tracks, and removing a playlist from your Spotify library.
+- Added song and playlist context menus, double-click to play, and a mini-player that stays available outside Listening.
+- Added **Local files**: index and play music from folders you choose, with local covers and focus settings.
+- Added drag-and-drop and keyboard reordering for library and collection cards.
+- Improved Windows audio session naming so Beast audio appears as Beast in apps such as EarTrumpet.
+- **Spotify notice:** Spotify has not reviewed or approved Beast. Live Spotify features are unofficial and provided as-is. Use your own Spotify Developer app Client ID; Spotify's Personal access is limited to you plus up to five other Spotify users. See `docs/SPOTIFY.md`.
+
+[Download beast 0.3.3](https://github.com/earlybird-debug/beast/releases/tag/v0.3.3)
+
 ## 0.3.2 — 2026-12-17
 
 - Added a **Beast** Start Menu shortcut so the running app can be restored from Windows Search.

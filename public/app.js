@@ -37,6 +37,7 @@ import { openDataModal } from './js/data.js';
 import { openSettingsModal } from './js/settings.js';
 import { openDiscovery } from './js/discovery.js';
 import { bindContextMenus } from './js/context-menu.js';
+import { bindCardOrganization } from './js/organize.js';
 import { initNavigation } from './js/navigation.js';
 import { closeShelfView, isShelfViewOpen, openShelfView } from './js/shelf.js';
 import { handleLauncherClick } from './js/launcher.js';
@@ -44,7 +45,7 @@ import { handleRemindersClick, initReminders } from './js/reminders.js';
 import { maybeShowOnboarding, openOnboarding } from './js/onboarding.js';
 import { normalizeShortcuts, shortcutMatches } from './js/shortcuts.js';
 
-const ROUTES = ['home', 'library', 'inbox', 'collections', 'games', 'reminders', 'email', 'projects', 'workflows', 'devices'];
+const ROUTES = ['home', 'library', 'inbox', 'collections', 'games', 'reminders', 'email', 'spotify', 'projects', 'workflows', 'devices'];
 
 function shortcutComboForMatch(combo) {
   return String(combo || '')
@@ -425,6 +426,7 @@ function bindStaticEvents() {
   document.addEventListener('click', handleDocumentClick);
   document.addEventListener('keydown', handleKeydown);
   bindContextMenus();
+  bindCardOrganization();
   initNavigation();
   window.addEventListener('beast:re-render', () => {
     renderNavState();

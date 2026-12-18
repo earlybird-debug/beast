@@ -29,6 +29,7 @@ import { pinterestSettingsMarkup, bindPinterestSettings } from './pinterest.js';
 import { shortcutSettingsMarkup, bindShortcutSettings } from './shortcut-settings.js';
 import { updaterSettingsMarkup, bindUpdaterSettings } from './updater.js';
 import { steamSettingsMarkup, bindSteamSettings } from './steam.js';
+import { spotifySettingsMarkup, bindSpotifySettings } from './spotify.js';
 import {
   modulesSettingsMarkup,
   globalShortcutsSettingsMarkup,
@@ -98,9 +99,9 @@ const SETTINGS_PAGES = [
   {
     id: 'integrations',
     label: 'Integrations',
-    hint: 'Steam & Pinterest',
+    hint: 'Steam, Pinterest & Listening',
     icon: 'link',
-    sections: ['settings-integrations', 'settings-pinterest'],
+    sections: ['settings-integrations', 'settings-spotify', 'settings-pinterest'],
   },
   {
     id: 'data',
@@ -138,6 +139,7 @@ const SETTINGS_SECTION_ALIASES = {
   modules: 'settings-modules',
   integrations: 'settings-integrations',
   steam: 'settings-integrations',
+  spotify: 'settings-spotify',
   privacy: 'settings-privacy',
   data: 'settings-data',
   pinterest: 'settings-pinterest',
@@ -372,6 +374,8 @@ export function openSettingsModal(trigger = null, { slot = null, section = null,
       ${globalShortcutsSettingsMarkup(settings)}
 
       ${steamSettingsMarkup()}
+
+      ${spotifySettingsMarkup()}
 
       ${privacySettingsMarkup(settings)}
 
@@ -1174,6 +1178,7 @@ export function openSettingsModal(trigger = null, { slot = null, section = null,
       bindSteamSettings(layer, signal, active, {
         onChanged: () => window.dispatchEvent(new CustomEvent('beast:steam-changed')),
       });
+      bindSpotifySettings(layer, signal, active);
       bindPrivacySettings(layer, signal);
       bindPinterestSettings(layer, signal, { focusOnLoad: section === 'pinterest', discoveryItemId, trigger });
       bindUpdaterSettings(layer, signal, active);

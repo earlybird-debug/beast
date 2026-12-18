@@ -22,11 +22,13 @@ import { esc, icon, countLabel, safeColor, typeLabel, pad2, localImageSrc } from
 import { coverMarkup, coverTone, hydrateImages, coverCropClass, coverCropStyle } from './covers.js';
 import {
   cardInnerMarkup,
+  cardDragToolsMarkup,
   cardMarkup,
   emptyStateMarkup,
   placeholderShelfMarkup,
   shelfDisplayTitle,
 } from './cards.js';
+import { sortByManualOrder } from './order.js';
 import { launcherMarkup, mountLauncherView } from './launcher.js';
 import { remindersMarkup, mountRemindersView } from './reminders.js';
 import { emailMarkup } from './email.js';
@@ -34,6 +36,7 @@ import { projectsMarkup, mountProjectsView } from './projects.js';
 import { workflowsMarkup } from './workflows.js';
 import { devicesMarkup, mountDevicesView } from './devices.js';
 import { homePanelsMarkup, mountHomePanels } from './home-panels.js';
+import { spotifyMarkup, mountSpotifyView } from './spotify.js';
 
 const FILTER_TYPES = [
   ['all', 'All'],
@@ -52,6 +55,7 @@ const SORT_OPTIONS = [
   ['newest', 'Newest first'],
   ['oldest', 'Oldest first'],
   ['title', 'Title A–Z'],
+  ['manual', 'Manual order'],
 ];
 
 const LIBRARY_PAGE_SIZE = 60;
@@ -109,6 +113,7 @@ export function filteredLibraryItems() {
     return terms.every((term) => haystack.includes(term));
   });
 
+  if (f.sort === 'manual') return sortByManualOrder(list, { type: 'library' });
   let compare;
   if (f.sort === 'oldest') compare = byDateAsc;
   else if (f.sort === 'title') {
@@ -165,6 +170,7 @@ function navPageCounts() {
     games: (state.launcher?.entries || []).length,
     reminders: upcomingReminders,
     email: 0,
+    spotify: 0,
   };
 }
 
@@ -179,6 +185,7 @@ const NAV_ICON_PATHS = {
   games: '<path d="M7 8h10a4 4 0 0 1 3.8 5.2l-1 3.2a2.2 2.2 0 0 1-3.7 1L14.5 16h-5l-1.6 1.4a2.2 2.2 0 0 1-3.7-1l-1-3.2A4 4 0 0 1 7 8z"/><path d="M8 11v3M6.5 12.5h3M15.5 11.5h.01M17.5 13.5h.01"/>',
   reminders: '<path d="M6 9a6 6 0 0 1 12 0c0 5 2 6 2 6H4s2-1 2-6z"/><path d="M10 19a2 2 0 0 0 4 0"/>',
   email: '<rect x="3.5" y="5" width="17" height="14" rx="1.5"/><path d="m4.5 7 7.5 6 7.5-6"/>',
+  spotify: '<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>',
   capture: '<path d="M12 5v14M5 12h14"/>',
 };
 
@@ -385,11 +392,27 @@ function inboxEmptyMarkup() {
 /* Library                                                             */
 /* ------------------------------------------------------------------ */
 
+function dragMoveBarMarkup() {
+  const collections = state.library.collections || [];
+  if (!collections.length) return '';
+  return `<div class="drag-move-bar" aria-label="Move capture to collection">
+    <span class="drag-move-label">${icon('grip', 13)} Drop to move</span>
+    ${collections
+      .map(
+        (collection) =>
+          `<span class="drag-target-chip" data-drop-collection="${esc(collection.id)}" style="--collection-color:${safeColor(collection.color)}"><i aria-hidden="true"></i>${esc(collection.name)}</span>`
+      )
+      .join('')}
+    <span class="drag-target-chip drag-target-chip--unsorted" data-drop-collection="none">${icon('inbox', 12)}Unsorted</span>
+  </div>`;
+}
+
 function libraryResultsMarkup() {
   if (!state.library.items.length) return libraryEmptyMarkup();
   const list = filteredLibraryItems();
   if (!list.length) return emptyFilterMarkup();
   const visible = list.slice(0, libraryVisibleLimit);
+  const manual = state.filters.sort === 'manual';
   const more = pagingMoreMarkup({
     remaining: list.length - visible.length,
     pageSize: LIBRARY_PAGE_SIZE,
@@ -398,7 +421,15 @@ function libraryResultsMarkup() {
     attribute: 'data-library-more',
     noun: 'item',
   });
-  return `<div class="card-grid">${visible.map((item, index) => cardMarkup(item, index)).join('')}</div>${more}`;
+  return `<div class="card-grid" data-order-scope="library" data-manual-order="${manual}">${visible
+    .map((item, index) =>
+      cardMarkup(item, index, {
+        manualOrder: manual,
+        isFirst: index === 0,
+        isLast: index === visible.length - 1,
+      })
+    )
+    .join('')}</div>${more}`;
 }
 
 function libraryToolbarMarkup() {
@@ -485,7 +516,13 @@ function shelfCollectionItems(collectionId, query = '') {
     const haystack = shelfSearchHaystack(item);
     return terms.every((term) => haystack.includes(term));
   });
-  list.sort((a, b) => Number(b.pinned === true) - Number(a.pinned === true) || byDateDesc(a, b));
+  if (state.shelfSort === 'manual') return sortByManualOrder(list, { type: 'collection', collectionId });
+  let compare = byDateDesc;
+  if (state.shelfSort === 'oldest') compare = byDateAsc;
+  else if (state.shelfSort === 'title') {
+    compare = (a, b) => String(a.title).localeCompare(String(b.title), undefined, { sensitivity: 'base' });
+  }
+  list.sort((a, b) => Number(b.pinned === true) - Number(a.pinned === true) || compare(a, b));
   return list;
 }
 
@@ -494,6 +531,7 @@ function shelfItemsMarkup(collection) {
   const items = shelfCollectionItems(collection.id, state.shelfQuery);
   if (items.length) {
     const visible = items.slice(0, shelfVisibleLimit);
+    const manual = state.shelfSort === 'manual';
     const more = pagingMoreMarkup({
       remaining: items.length - visible.length,
       pageSize: SHELF_PAGE_SIZE,
@@ -502,10 +540,14 @@ function shelfItemsMarkup(collection) {
       attribute: 'data-shelf-more',
       noun: 'item',
     });
-    return `<div class="card-grid shelf-card-grid">${visible
+    return `<div class="card-grid shelf-card-grid" data-order-scope="collection" data-collection-id="${esc(collection.id)}" data-manual-order="${manual}">${visible
       .map(
         (item, index) =>
-          `<div class="shelf-card-cell">${cardMarkup(item, index)}<button type="button" class="card-discover-btn" data-discover-id="${esc(item.id)}" aria-label="Discover ideas related to ${esc(item.title || 'this item')}">${icon('sparkle', 12)} Discover</button></div>`
+          `<div class="shelf-card-cell">${cardMarkup(item, index, {
+            manualOrder: manual,
+            isFirst: index === 0,
+            isLast: index === visible.length - 1,
+          })}<button type="button" class="card-discover-btn" data-discover-id="${esc(item.id)}" aria-label="Discover ideas related to ${esc(item.title || 'this item')}">${icon('sparkle', 12)} Discover</button></div>`
       )
       .join('')}</div>${more}`;
   }
@@ -611,11 +653,16 @@ function shelfCollectionMarkup() {
           <button type="button" class="btn btn-outline btn-small" data-browse-collection="${esc(collection.id)}">Open in Library ${icon('arrowRight', 13)}</button>
         </div>
       </header>
+      ${dragMoveBarMarkup()}
       <div class="shelf-panel-tools">
         <label class="search-box shelf-search">
           ${icon('search', 15)}
           <span class="sr-only">Search this shelf</span>
           <input id="shelf-search" type="search" placeholder="Search this shelf…" value="${esc(state.shelfQuery)}" autocomplete="off" spellcheck="false" />
+        </label>
+        <label class="filter-select shelf-sort">
+          <span class="filter-caption">Sort</span>
+          <select id="shelf-sort" aria-label="Sort shelf items">${selectOptions(SORT_OPTIONS, state.shelfSort)}</select>
         </label>
         <p class="shelf-items-count" id="shelf-items-count" aria-live="polite">${esc(countText)}</p>
       </div>
@@ -663,6 +710,7 @@ function libraryMarkup() {
         <button type="button" class="scene-shelf-btn" data-action="open-settings" aria-label="Edit opening shelves">${icon('image', 12)}<span class="scene-shelf-label">Edit shelves</span>${shelfCount ? `<span class="scene-shelf-count">${shelfCount}</span>` : ''}</button>
       </header>
       ${showShelfRow ? shelfSceneMarkup() : ''}
+      ${dragMoveBarMarkup()}
       ${total ? libraryToolbarMarkup() : ''}
       <div id="grid-region" class="library-region">${libraryResultsMarkup()}</div>
     </section>`;
@@ -796,7 +844,7 @@ function mountShelfHeightHandle() {
   });
 }
 
-function updateShelfItems() {
+export function updateShelfItems() {
   const stage = $('#shelf-stage');
   const holder = $('#shelf-items');
   if (!stage || !holder) return;
@@ -938,6 +986,13 @@ function mountShelfCollectionControls() {
   const search = stage.querySelector('#shelf-search');
   search?.addEventListener('input', () => {
     state.shelfQuery = search.value;
+    shelfVisibleLimit = SHELF_PAGE_SIZE;
+    updateShelfItems();
+  });
+
+  const sortSelect = stage.querySelector('#shelf-sort');
+  sortSelect?.addEventListener('change', () => {
+    state.shelfSort = sortSelect.value;
     shelfVisibleLimit = SHELF_PAGE_SIZE;
     updateShelfItems();
   });
@@ -1209,6 +1264,7 @@ function inboxCardMarkup(item, index) {
   const selected = state.selected instanceof Set && state.selected.has(item.id);
   return `<div class="card-cell${selected ? ' is-selected' : ''}" data-card-id="${esc(item.id)}">
     <button class="item-card" type="button" data-item-id="${esc(item.id)}" data-tone="${coverTone(item)}" data-type="${esc(item.type)}" style="--i:${index % 24}">${cardInnerMarkup(item, { indexLabel: pad2(index + 1) })}</button>
+    ${cardDragToolsMarkup(item)}
     <label class="card-check" title="Select for batch actions">
       <input type="checkbox" data-select-item="${esc(item.id)}"${selected ? ' checked' : ''} />
       <span class="card-check-box" aria-hidden="true">${icon('check', 12)}</span>
@@ -1266,6 +1322,7 @@ function inboxMarkup() {
       <button type="button" class="btn btn-accent" data-review-oldest="${esc(oldest.id)}">Review oldest ${icon('arrowRight', 16)}</button>
     </section>
     ${batchBarMarkup()}
+    ${dragMoveBarMarkup()}
     <div class="result-bar">
       <p>${esc(countLabel(items.length, 'item'))} waiting · newest first</p>
       <p class="result-hint">Hover for notes · Click to open</p>
@@ -1293,7 +1350,7 @@ function collectionCardMarkup(collection, index, items = []) {
   const description = collection.description || 'No description yet.';
   const coverSrc = localImageSrc(collection.cover);
 
-  return `<article class="collection-card" style="--collection-color:${safeColor(collection.color)}">
+  return `<article class="collection-card" data-drop-collection="${esc(collection.id)}" style="--collection-color:${safeColor(collection.color)}">
     <span class="collection-bar" aria-hidden="true"></span>
     <button type="button" class="collection-open" data-browse-collection="${esc(collection.id)}">
       <span class="collection-top">
@@ -1360,6 +1417,14 @@ function collectionsMarkup() {
 /* Entry points                                                        */
 /* ------------------------------------------------------------------ */
 
+export function refreshOrderView(scope) {
+  if (scope?.type === 'collection') {
+    if ($('#shelf-items')) updateShelfItems();
+    return;
+  }
+  if ($('#grid-region')) updateLibraryResults({ resetPage: false });
+}
+
 export function renderView() {
   const view = $('#view');
   if (!view) return;
@@ -1375,6 +1440,7 @@ export function renderView() {
   else if (state.route === 'devices') view.innerHTML = devicesMarkup();
   else if (state.route === 'reminders') view.innerHTML = remindersMarkup();
   else if (state.route === 'email') view.innerHTML = emailMarkup();
+  else if (state.route === 'spotify') view.innerHTML = spotifyMarkup();
   else view.innerHTML = libraryMarkup();
   hydrateImages(view);
   mountViewControls();
@@ -1383,5 +1449,6 @@ export function renderView() {
   if (state.route === 'projects') mountProjectsView();
   if (state.route === 'devices') mountDevicesView();
   if (state.route === 'games') mountLauncherView();
+  if (state.route === 'spotify') mountSpotifyView();
   if (state.route === 'home') mountHomePanels();
 }

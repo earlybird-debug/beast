@@ -2,6 +2,10 @@
 
 mod extras;
 mod games;
+#[cfg(windows)]
+mod win_mixer;
+mod spotify;
+mod spotify_sdk;
 
 use std::collections::HashSet;
 use std::fs::{self, OpenOptions};
@@ -1460,8 +1464,10 @@ async fn updater_install(
         )
         .await;
     // On Windows the plugin launches the installer and calls process::exit(0),
-    // which skips RunEvent::Exit. Stop the bundled server first so node.exe
-    // cannot keep runtime files locked while NSIS replaces them.
+    // which skips RunEvent::Exit. Stop the local Spotify player and the bundled
+    // server first so soloist.exe and node.exe cannot keep files locked while
+    // NSIS replaces them.
+    spotify::stop_spotify(app.state::<spotify::SpotifyState>().inner());
     let restart_data_dir = data_dir_for(&app);
     let restart_app = app.clone();
     let result = match downloaded {
@@ -1925,6 +1931,11 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             if let Err(error) = setup_tray(app, &data_dir) {
                 log_line(&data_dir, &format!("Could not create the tray icon: {error}"));
             }
+            #[cfg(windows)]
+            win_mixer::start(
+                data_dir.join("app-icon.ico"),
+                app.state::<LifecycleState>().stop.clone(),
+            );
             start_reminder_scheduler(app.handle().clone());
             let (palette, quick) = library_global_shortcuts(&data_dir);
             let shortcut_result = apply_global_shortcuts(app.handle(), &palette, &quick);
@@ -1944,11 +1955,19 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn main() {
+    #[cfg(windows)]
+    unsafe {
+        use windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
+        let app_id = wide(win_mixer::APP_USER_MODEL_ID);
+        let _ = SetCurrentProcessExplicitAppUserModelID(windows::core::PCWSTR(app_id.as_ptr()));
+    }
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(ServerProcess(Mutex::new(None)))
         .manage(IconHandles(Mutex::new(Vec::new())))
+        .manage(spotify::SpotifyState::new())
+        .manage(spotify_sdk::SpotifySdkState::new())
         .manage(UpdaterProgressState(Mutex::new(UpdaterProgress::default())))
         .manage(LifecycleState {
             stop: Arc::new(AtomicBool::new(false)),
@@ -1982,6 +2001,19 @@ fn main() {
             extras::secret_set,
             extras::secret_get,
             extras::secret_delete,
+            spotify::spotify_status,
+            spotify::spotify_set_key,
+            spotify::spotify_disconnect,
+            spotify::spotify_pick_executable,
+            spotify::spotify_start,
+            spotify::spotify_stop,
+            spotify::spotify_command,
+            spotify_sdk::spotify_sdk_status,
+            spotify_sdk::spotify_sdk_begin_auth,
+            spotify_sdk::spotify_sdk_cancel_auth,
+            spotify_sdk::spotify_sdk_disconnect,
+            spotify_sdk::spotify_sdk_access_token,
+            spotify_sdk::spotify_sdk_api,
             extras::audio_list_devices,
             extras::audio_set_volume,
             extras::audio_set_mute,
@@ -2016,6 +2048,7 @@ fn main() {
                 .state::<LifecycleState>()
                 .stop
                 .store(true, Ordering::SeqCst);
+            spotify::stop_spotify(app_handle.state::<spotify::SpotifyState>().inner());
             let state = app_handle.state::<ServerProcess>();
             let _ = stop_server(state.inner());
         };

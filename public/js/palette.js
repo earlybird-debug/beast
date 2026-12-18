@@ -65,7 +65,8 @@ function buildEntries() {
   addEntry(list, { type: 'Action', title: 'Open Settings', subtitle: 'All beast settings', keywords: 'preferences options config', icon: 'settings', action: openSettings(null) });
   addEntry(list, { type: 'Action', title: 'Settings: Modules & Home panels', subtitle: 'Hide modules and choose Home panels', keywords: 'home panels modular hide modules', icon: 'grid', action: openSettings('modules') });
   addEntry(list, { type: 'Action', title: 'Settings: Global shortcuts', subtitle: 'Command palette and quick capture shortcuts', keywords: 'shortcut keys hotkey global', icon: 'keyboard', action: openSettings('shortcuts') });
-  addEntry(list, { type: 'Action', title: 'Settings: Integrations & Steam', subtitle: 'Steam Web API key and SteamID64 setup', keywords: 'steam api key integrations friends playtime', icon: 'gamepad', action: openSettings('integrations') });
+  addEntry(list, { type: 'Action', title: 'Settings: Integrations & Steam', subtitle: 'Steam, Pinterest, and Listening setup', keywords: 'steam api key integrations friends playtime pinterest spotify listening music', icon: 'gamepad', action: openSettings('integrations') });
+  addEntry(list, { type: 'Action', title: 'Settings: Listening', subtitle: 'Spotify in Beast Client ID, account connection, Soloist fallback, and mode', keywords: 'spotify listening music client id oauth soloist key device integrations', icon: 'music', action: openSettings('spotify') });
   addEntry(list, { type: 'Action', title: 'Settings: Privacy', subtitle: 'Local-first data and external requests', keywords: 'privacy local data external requests', icon: 'shield', action: openSettings('privacy') });
   addEntry(list, { type: 'Action', title: 'Settings: App icon', subtitle: 'Change the beast icon', keywords: 'icon logo branding crop', icon: 'image', action: openSettings('app-icon') });
   addEntry(list, { type: 'Action', title: 'Settings: Updates', subtitle: 'Check for updates and read update notes', keywords: 'update version release notes changelog', icon: 'download', action: openSettings('updates') });
@@ -150,6 +151,9 @@ function buildEntries() {
   }
   if (settings.email !== false) {
     addEntry(list, { type: 'Action', title: 'Open Email plan', subtitle: 'See the planned mail features', keywords: 'mail email', icon: 'mail', action: () => navigateHash('#/email') });
+  }
+  if (settings.modules?.spotify !== false) {
+    addEntry(list, { type: 'Action', title: 'Open Listening', subtitle: 'Spotify in Beast: search, library, and in-app playback', keywords: 'music player spotify soloist playback listening songs albums playlists', icon: 'music', action: () => navigateHash('#/spotify') });
   }
   entries = list;
 }

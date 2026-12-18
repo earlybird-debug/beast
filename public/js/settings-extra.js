@@ -28,6 +28,7 @@ const MODULE_DESCRIPTIONS = {
   reminders: 'Reminders, countdown timers, and their Windows notifications while beast is running.',
   email: 'The planned Email area. No mailbox connects in this version.',
   games: 'Games & Apps catalog, installed game discovery, launch tracking, and optional Steam stats.',
+  spotify: 'Listening with Spotify as provider. Off by default. Spotify in Beast plays inside the desktop app with your own Spotify Developer Client ID and Premium account; demo mode uses synthetic data; Soloist is a separate fallback.',
 };
 
 const PANEL_DESCRIPTIONS = {
@@ -130,10 +131,11 @@ export function privacySettingsMarkup(settings) {
       <ul>
         <li><strong>Pinterest:</strong> only if you connect a Pinterest account in Settings. Requests go to Pinterest; the saved token stays in your local data folder.</li>
         <li><strong>Steam:</strong> only when you press Fetch or Refresh in Integrations. Your own Web API key stays in Windows Credential Manager (desktop) and playtime/friend results stay in memory. See <button type="button" class="link-btn" data-privacy-scroll="settings-integrations">Integrations</button>.</li>
+        <li><strong>Listening (Spotify provider):</strong> demo mode uses synthetic data and makes no Spotify requests. In Spotify in Beast mode, only the Rust backend talks to Spotify's accounts and Web API services, and the official Web Playback SDK streams audio inside Beast's WebView; cover art loads through a local proxy restricted to Spotify image hosts. Your Client ID is saved as non-secret configuration; the refresh token stays in Windows Credential Manager and is never put in <code>library.json</code>, backups, or logs. In Soloist fallback mode, only the local Rust backend talks to your explicitly started <code>soloist.exe</code> on loopback, and the separate Soloist key stays in Windows Credential Manager. See <button type="button" class="link-btn" data-privacy-scroll="settings-spotify">Listening setup</button>.</li>
         <li><strong>Updates:</strong> only when you press Check for updates in Settings → Updates. beast reads the configured signed GitHub release feed and installs only signature-verified updates.</li>
         <li><strong>Devices &amp; Peripherals:</strong> scanning runs a local Windows PowerShell helper that only reads device names, connection types, vendor/product IDs, and status. Device info is not uploaded.</li>
       </ul>
-      <p class="field-help">Steam and Pinterest keys are never included in exported backups. Never share screenshots of Settings → Integrations, and keep your backups private.</p>
+      <p class="field-help">Steam, Pinterest, and Spotify credentials are never included in exported backups. Never share screenshots of Settings → Integrations, and keep your backups private.</p>
     </div>
   </section>`;
 }

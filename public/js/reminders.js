@@ -308,6 +308,23 @@ function updateCountdowns() {
   });
 }
 
+function syncTickTimer() {
+  const shouldRun = state.route === 'reminders' && Boolean(document.querySelector('#reminders-lists')) && !document.hidden;
+  if (shouldRun && !tickTimer) {
+    tickTimer = setInterval(updateCountdowns, 1000);
+  } else if (!shouldRun && tickTimer) {
+    clearInterval(tickTimer);
+    tickTimer = null;
+  }
+}
+
+function stopTimers() {
+  if (tickTimer) clearInterval(tickTimer);
+  if (refreshTimer) clearInterval(refreshTimer);
+  tickTimer = null;
+  refreshTimer = null;
+}
+
 export async function refreshReminders({ silent = true } = {}) {
   try {
     const data = await api('/api/reminders');
@@ -534,8 +551,7 @@ export function mountRemindersView() {
   }
   Promise.all([state.launcher.loaded ? Promise.resolve() : loadLauncher(), ensureHub()]).then(() => fillReminderLinkOptions()).catch(() => {});
   updateRemindersDom();
-  if (tickTimer) clearInterval(tickTimer);
-  tickTimer = setInterval(updateCountdowns, 1000);
+  syncTickTimer();
   requestAnimationFrame(() => {
     if (state.reminders.focusId) {
       const focused = document.querySelector(`.reminder-item[data-reminder-id="${CSS.escape(state.reminders.focusId)}"]`);
@@ -562,12 +578,14 @@ export function initReminders() {
     });
   });
   refreshReminders();
-  refreshTimer = setInterval(() => refreshReminders(), 10000);
+  refreshTimer = setInterval(() => {
+    if (!document.hidden) refreshReminders();
+  }, 10000);
+  window.addEventListener('hashchange', syncTickTimer);
   document.addEventListener('visibilitychange', () => {
+    syncTickTimer();
     if (document.visibilityState === 'visible') refreshReminders();
   });
-  window.addEventListener('beforeunload', () => {
-    if (refreshTimer) clearInterval(refreshTimer);
-  });
+  window.addEventListener('beforeunload', stopTimers);
   updateReminderBadge();
 }

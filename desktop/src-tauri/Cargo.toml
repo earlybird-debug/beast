@@ -1,6 +1,6 @@
 [package]
 name = "beast-desktop"
-version = "0.3.2"
+version = "0.3.3"
 description = "Desktop launcher for beast"
 authors = ["beast"]
 edition = "2021"
@@ -19,6 +19,12 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 base64 = "0.23"
 png = "0.18"
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls-no-provider", "system-proxy"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+sha2 = "0.11.3"
+getrandom = "0.3"
+url = "2.5"
+tokio = { version = "1", default-features = false, features = ["sync", "time"] }
 
 [profile.release]
 opt-level = "s"
@@ -27,6 +33,7 @@ codegen-units = 1
 strip = true
 
 [target.'cfg(windows)'.dependencies]
+windows-core = "0.62"
 windows = { version = "0.62", features = [
   "Foundation",
   "Data_Xml_Dom",
@@ -39,6 +46,7 @@ windows = { version = "0.62", features = [
   "Win32_Storage_FileSystem",
   "Win32_System_Com",
   "Win32_System_Com_StructuredStorage",
+  "Win32_System_Diagnostics_ToolHelp",
   "Win32_System_Registry",
   "Win32_System_Threading",
   "Win32_UI_Shell",

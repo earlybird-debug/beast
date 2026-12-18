@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-spotify-start"
+description = "Enables the spotify_start command without any pre-configured scope."
+commands.allow = ["spotify_start"]
+
+[[permission]]
+identifier = "deny-spotify-start"
+description = "Denies the spotify_start command without any pre-configured scope."
+commands.deny = ["spotify_start"]

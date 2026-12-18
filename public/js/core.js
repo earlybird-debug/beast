@@ -16,7 +16,7 @@ export const CONTEXT_MENU_DEFAULTS = {
 };
 export const COLOR_PRESETS = ['#c98f6f', '#7fa392', '#c9ab6e', '#86a4b8', '#b08fa8', '#6f96a3', '#b59d7f', '#b66f55'];
 export const GLOBAL_SHORTCUT_DEFAULTS = { commandPalette: 'Ctrl+Alt+Space', quickCapture: 'Ctrl+Alt+C' };
-export const MODULE_IDS = ['projects', 'workflows', 'devices', 'reminders', 'email', 'games'];
+export const MODULE_IDS = ['projects', 'workflows', 'devices', 'reminders', 'email', 'games', 'spotify'];
 export const MODULE_LABELS = {
   projects: 'Project spaces',
   workflows: 'Workflows',
@@ -24,6 +24,7 @@ export const MODULE_LABELS = {
   reminders: 'Reminders & timers',
   email: 'Email plan',
   games: 'Games & Apps',
+  spotify: 'Listening',
 };
 export const MODULE_DEFAULTS = Object.fromEntries(MODULE_IDS.map((id) => [id, true]));
 export const HOME_PANEL_IDS = ['favorites', 'recent', 'projects', 'reminders', 'games', 'devices'];
@@ -36,7 +37,7 @@ export const HOME_PANEL_LABELS = {
   devices: 'Device status',
 };
 export const HOME_PANEL_DEFAULTS = HOME_PANEL_IDS.map((id) => ({ id, visible: true }));
-export const NAV_PAGE_IDS = ['home', 'library', 'inbox', 'collections', 'projects', 'workflows', 'devices', 'games', 'reminders', 'email'];
+export const NAV_PAGE_IDS = ['home', 'library', 'inbox', 'collections', 'projects', 'workflows', 'devices', 'games', 'reminders', 'email', 'spotify'];
 export const NAV_PAGE_LABELS = {
   home: 'Home',
   library: 'Library',
@@ -48,8 +49,9 @@ export const NAV_PAGE_LABELS = {
   games: 'Games',
   reminders: 'Reminders',
   email: 'Email',
+  spotify: 'Listening',
 };
-export const MODULE_ROUTES = { projects: 'projects', workflows: 'workflows', devices: 'devices', reminders: 'reminders', email: 'email', games: 'games' };
+export const MODULE_ROUTES = { projects: 'projects', workflows: 'workflows', devices: 'devices', reminders: 'reminders', email: 'email', games: 'games', spotify: 'spotify' };
 export const NAV_LAYOUT_IDS = ['top', 'side'];
 export const SEASONAL_EFFECT_IDS = ['off', 'falling', 'caps', 'both'];
 export const BUTTON_STYLE_IDS = ['current', 'experimental'];
@@ -76,6 +78,7 @@ export const SHELF_DEFAULTS = {
   seasonalEffect: 'falling',
   buttonStyle: 'current',
   steam: { steamId: '' },
+  spotify: { mode: 'off', clientId: '', sdkDeviceName: 'beast', deviceName: 'beast', soloistPath: '' },
   privacy: { allowLinkPreviews: true },
 };
 export const SHELF_LIMITS = {
@@ -84,7 +87,7 @@ export const SHELF_LIMITS = {
 };
 
 export const state = {
-  library: { items: [], collections: [], shelf: [], settings: { ...SHELF_DEFAULTS } },
+  library: { items: [], collections: [], shelf: [], settings: { ...SHELF_DEFAULTS }, order: { library: [], collections: {} } },
   info: null,
   route: 'home',
   shelfSlot: null,
@@ -92,6 +95,7 @@ export const state = {
   shelfQuery: '',
   shelfReturn: null,
   filters: { q: '', type: 'all', status: 'all', collection: 'all', sort: 'newest' },
+  shelfSort: 'newest',
   modal: null,
   confirm: null,
   toastTimer: null,
@@ -107,6 +111,7 @@ export const state = {
   peripherals: { devices: [], loaded: false, error: '', supported: true },
   steamStats: null,
   steamStatus: '',
+  spotify: { mode: 'off', loaded: false, error: '' },
 };
 
 export function markSettingsWrite() {
@@ -236,6 +241,19 @@ export function normalizeSteamSettings(raw, fallback = { steamId: '' }) {
   return { steamId: /^\d{17}$/.test(rawId) ? rawId : '' };
 }
 
+export function normalizeSpotifySettings(raw, fallback = { mode: 'off', clientId: '', sdkDeviceName: 'beast', deviceName: 'beast', soloistPath: '' }) {
+  const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const base = fallback && typeof fallback === 'object' && !Array.isArray(fallback) ? fallback : {};
+  const requestedMode = source.mode ?? base.mode;
+  const mode = ['off', 'sdk', 'mock', 'soloist'].includes(requestedMode) ? requestedMode : 'off';
+  const rawName = String(source.deviceName ?? base.deviceName ?? 'beast').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+  const rawSdkName = String(source.sdkDeviceName ?? base.sdkDeviceName ?? 'beast').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+  const rawClientId = String(source.clientId ?? base.clientId ?? '').trim();
+  const clientId = /^[a-fA-F0-9]{32}$/.test(rawClientId) ? rawClientId.toLowerCase() : '';
+  const rawPath = String(source.soloistPath ?? base.soloistPath ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 1024);
+  return { mode, clientId, sdkDeviceName: rawSdkName || 'beast', deviceName: rawName || 'beast', soloistPath: rawPath };
+}
+
 export function normalizePrivacySettings(raw, fallback = { allowLinkPreviews: true }) {
   const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
   const value = source.allowLinkPreviews ?? fallback?.allowLinkPreviews;
@@ -270,6 +288,7 @@ export function normalizeAppSettings(raw) {
     seasonalEffect: normalizeChoice(source.seasonalEffect, SEASONAL_EFFECT_IDS, SHELF_DEFAULTS.seasonalEffect),
     buttonStyle: normalizeChoice(source.buttonStyle, BUTTON_STYLE_IDS, SHELF_DEFAULTS.buttonStyle),
     steam: normalizeSteamSettings(source.steam),
+    spotify: normalizeSpotifySettings(source.spotify),
     privacy: normalizePrivacySettings(source.privacy),
   };
 }
@@ -429,33 +448,140 @@ function accentHighlight(hex) {
   return hslToHex(h, saturation, light);
 }
 
+let snowTimer = null;
+let snowFlakes = [];
+let snowLast = 0;
+let snowVisibilityBound = false;
+
+function stopSnow() {
+  if (snowTimer) clearInterval(snowTimer);
+  snowTimer = null;
+  snowLast = 0;
+}
+
+function seedSnow() {
+  if (snowFlakes.length) return;
+  for (let i = 0; i < 22; i += 1) {
+    snowFlakes.push({
+      x: ((i * 37 + 11) % 100) / 100,
+      y: ((i * 23 + 7) % 100) / 100,
+      size: 1.3 + ((i * 7) % 5) * 0.38,
+      speed: 0.035 + ((i * 13) % 7) * 0.007,
+      drift: 8 + ((i * 11) % 24),
+      phase: ((i * 29) % 10) / 2.2,
+      opacity: 0.3 + ((i * 13) % 5) * 0.09,
+    });
+  }
+}
+
+function resizeSnowCanvas() {
+  const canvas = document.querySelector('.snow-canvas');
+  if (!(canvas instanceof HTMLCanvasElement)) return;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const width = Math.max(1, window.innerWidth);
+  const height = Math.max(1, window.innerHeight);
+  const pixelWidth = Math.round(width * dpr);
+  const pixelHeight = Math.round(height * dpr);
+  if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+    canvas.width = pixelWidth;
+    canvas.height = pixelHeight;
+  }
+}
+
+function drawSnow() {
+  const canvas = document.querySelector('.snow-canvas');
+  if (!(canvas instanceof HTMLCanvasElement) || !canvas.isConnected) {
+    stopSnow();
+    return;
+  }
+  if (document.hidden) return;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    stopSnow();
+    return;
+  }
+  const now = performance.now();
+  const dt = snowLast ? Math.min(0.12, (now - snowLast) / 1000) : 0.066;
+  snowLast = now;
+  const width = window.innerWidth || 1;
+  const height = window.innerHeight || 1;
+  const dpr = canvas.width / width || 1;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, width, height);
+  ctx.fillStyle = '#ffffff';
+  for (const flake of snowFlakes) {
+    flake.y += flake.speed * dt;
+    if (flake.y > 1.04) {
+      flake.y = -0.04;
+      flake.x = Math.random();
+    }
+    const px = flake.x * width + Math.sin(now / 2400 + flake.phase) * flake.drift;
+    const py = flake.y * height;
+    ctx.globalAlpha = flake.opacity * 0.2;
+    ctx.beginPath();
+    ctx.arc(px, py, flake.size * 2.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = flake.opacity;
+    ctx.beginPath();
+    ctx.arc(px, py, flake.size, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function startSnow() {
+  if (snowTimer || document.hidden) return;
+  seedSnow();
+  resizeSnowCanvas();
+  snowLast = 0;
+  drawSnow();
+  // 12 fps is enough for slow drifting snow and avoids the continuous
+  // full-viewport compositor work of a display-rate CSS animation.
+  snowTimer = setInterval(drawSnow, 84);
+}
+
 function syncSnowEffect(settings) {
   const falling = settings.seasonalEffect === 'falling' || settings.seasonalEffect === 'both';
   let layer = document.querySelector('.snow-layer');
   if (!falling) {
     if (layer) layer.remove();
+    stopSnow();
     return;
   }
   if (!layer) {
     layer = document.createElement('div');
     layer.className = 'snow-layer';
     layer.setAttribute('aria-hidden', 'true');
-    for (let i = 0; i < 22; i += 1) {
-      const flake = document.createElement('span');
-      flake.className = 'snow-flake';
-      const duration = 12 + ((i * 5) % 11);
-      const delay = -((i * 3.7) % duration);
-      flake.style.setProperty('--snow-x', `${(i * 37 + 11) % 100}%`);
-      flake.style.setProperty('--snow-size', `${3 + ((i * 7) % 5)}px`);
-      flake.style.setProperty('--snow-duration', `${duration}s`);
-      flake.style.setProperty('--snow-delay', `${delay.toFixed(2)}s`);
-      flake.style.setProperty('--snow-drift', `${(i % 2 ? 1 : -1) * (12 + ((i * 11) % 32))}px`);
-      flake.style.setProperty('--snow-opacity', (0.24 + ((i * 13) % 34) / 100).toFixed(2));
-      layer.appendChild(flake);
-    }
+    const canvas = document.createElement('canvas');
+    canvas.className = 'snow-canvas';
+    layer.appendChild(canvas);
     document.body.appendChild(layer);
   }
-  layer.classList.toggle('is-paused', settings.reduceMotion === true);
+  if (!layer.querySelector('.snow-canvas')) {
+    const canvas = document.createElement('canvas');
+    canvas.className = 'snow-canvas';
+    layer.replaceChildren(canvas);
+  }
+  const paused = settings.reduceMotion === true || document.hidden;
+  layer.classList.toggle('is-paused', paused);
+  if (paused) stopSnow();
+  else startSnow();
+  if (!snowVisibilityBound) {
+    snowVisibilityBound = true;
+    const syncVisibility = () => {
+      const current = normalizeAppSettings(state.library.settings);
+      const active = current.seasonalEffect === 'falling' || current.seasonalEffect === 'both';
+      const snowLayer = document.querySelector('.snow-layer');
+      const hide = current.reduceMotion === true || document.hidden;
+      snowLayer?.classList.toggle('is-paused', hide);
+      if (!active || hide) stopSnow();
+      else startSnow();
+    };
+    document.addEventListener('visibilitychange', syncVisibility);
+    window.addEventListener('resize', () => {
+      if (snowTimer) resizeSnowCanvas();
+    });
+  }
 }
 
 export function normalizeShelfEntry(entry, collections = []) {
@@ -546,6 +672,22 @@ export async function api(path, { method = 'GET', body, headers = {}, acceptFail
   return data;
 }
 
+export function normalizeLibraryOrder(raw) {
+  const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const clean = (list) =>
+    Array.isArray(list) ? [...new Set(list.filter((id) => typeof id === 'string' && id))] : [];
+  const collections = {};
+  const rawCollections =
+    source.collections && typeof source.collections === 'object' && !Array.isArray(source.collections)
+      ? source.collections
+      : {};
+  for (const [id, list] of Object.entries(rawCollections)) {
+    if (!/^[A-Za-z0-9_-]{3,64}$/.test(id)) continue;
+    collections[id] = clean(list);
+  }
+  return { library: clean(source.library), collections };
+}
+
 export async function refreshLibrary() {
   const revision = state.settingsRevision;
   const data = await api('/api/library');
@@ -556,6 +698,7 @@ export async function refreshLibrary() {
     collections,
     shelf: Array.from({ length: 5 }, (_, index) => normalizeShelfEntry(rawShelf[index], collections)),
     settings: revision === state.settingsRevision ? normalizeAppSettings(data.settings) : state.library.settings,
+    order: normalizeLibraryOrder(data.order),
   };
   applyAppPreferences();
   return state.library;

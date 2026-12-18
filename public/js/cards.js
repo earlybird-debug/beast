@@ -37,10 +37,24 @@ export function cardInnerMarkup(item, { indexLabel = '01', preview = false } = {
   ].join('');
 }
 
+/** Drag handle plus keyboard move buttons for capture cards. */
+export function cardDragToolsMarkup(item, { manualOrder = false, isFirst = false, isLast = false } = {}) {
+  const title = item.title || 'item';
+  return `<span class="card-dnd-tools" role="group" aria-label="Move ${esc(title)}">
+    ${manualOrder ? `<button type="button" class="card-order-btn" data-card-move="up" data-move-id="${esc(item.id)}" aria-label="Move ${esc(title)} up" title="Move up" ${isFirst ? 'disabled' : ''}>${icon('chevronUp', 14)}</button>` : ''}
+    <button type="button" class="card-drag-handle" draggable="true" data-drag-handle="${esc(item.id)}" aria-label="Drag ${esc(title)} to reorder or move" title="Drag to reorder or move">${icon('grip', 14)}</button>
+    ${manualOrder ? `<button type="button" class="card-order-btn" data-card-move="down" data-move-id="${esc(item.id)}" aria-label="Move ${esc(title)} down" title="Move down" ${isLast ? 'disabled' : ''}>${icon('chevronDown', 14)}</button>` : ''}
+  </span>`;
+}
+
 export function cardMarkup(item, index = 0, options = {}) {
   const collection = collectionById(item.collectionId);
   const collectionColor = collection ? safeColor(collection.color, '#8a9998') : '';
-  return `<button class="item-card" type="button" data-item-id="${esc(item.id)}" data-tone="${coverTone(item)}" data-type="${esc(item.type)}" style="--i:${index % 24};--collection-color:${esc(collectionColor || 'transparent')}">${cardInnerMarkup(item, { indexLabel: pad2(index + 1), ...options })}</button>`;
+  const { manualOrder = false, isFirst = false, isLast = false, ...innerOptions } = options;
+  return `<div class="card-item" data-card-wrap="${esc(item.id)}">
+    <button class="item-card" type="button" data-item-id="${esc(item.id)}" data-tone="${coverTone(item)}" data-type="${esc(item.type)}" style="--i:${index % 24};--collection-color:${esc(collectionColor || 'transparent')}">${cardInnerMarkup(item, { indexLabel: pad2(index + 1), ...innerOptions })}</button>
+    ${cardDragToolsMarkup(item, { manualOrder, isFirst, isLast })}
+  </div>`;
 }
 
 export function previewCardMarkup(item) {
@@ -94,7 +108,7 @@ export function placeholderShelfMarkup(shelf = [], { interactive = false } = {})
       const collection = entry.collectionId ? collectionById(entry.collectionId) : null;
       const title = shelfDisplayTitle(entry, index);
       const label = `Open shelf ${no}: ${title}, ${collection ? `opens ${collection.name}` : 'no collection assigned yet'}`;
-      return `<div class="placeholder-panel shelf-tile ${entry.image ? 'placeholder-panel--filled' : 'placeholder-panel--slot'}${collection ? '' : ' is-unassigned'}" data-shelf-slot="${index}" data-pattern="${pattern}" style="--i:${index}">
+      return `<div class="placeholder-panel shelf-tile ${entry.image ? 'placeholder-panel--filled' : 'placeholder-panel--slot'}${collection ? '' : ' is-unassigned'}" data-shelf-slot="${index}"${collection ? ` data-drop-collection="${esc(collection.id)}"` : ''} data-pattern="${pattern}" style="--i:${index}">
         <button type="button" class="shelf-panel-hit shelf-tile-hit" data-shelf-open="${index}" aria-label="${esc(label)}">${shelfArtMarkup(entry, index)}</button>
       </div>`;
     }

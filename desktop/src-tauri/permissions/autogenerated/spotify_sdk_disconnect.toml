@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-spotify-sdk-disconnect"
+description = "Enables the spotify_sdk_disconnect command without any pre-configured scope."
+commands.allow = ["spotify_sdk_disconnect"]
+
+[[permission]]
+identifier = "deny-spotify-sdk-disconnect"
+description = "Denies the spotify_sdk_disconnect command without any pre-configured scope."
+commands.deny = ["spotify_sdk_disconnect"]

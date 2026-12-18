@@ -171,6 +171,10 @@ export function debounce(fn, wait = 250) {
 
 const ICONS = {
   plus: '<path d="M12 5v14M5 12h14"/>',
+  home: '<path d="M4 11 12 4l8 7v8h-5v-6H9v6H4z"/>',
+  disc: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2"/>',
+  mic: '<rect x="9" y="3.5" width="6" height="10" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M9 21h6"/>',
+  list: '<path d="M4 7h16M4 12h16M4 17h10"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/>',
   inbox: '<path d="M4 5h16v14H4z"/><path d="M4 13h4l2 3h4l2-3h4"/>',
   library: '<path d="M4 4h6v16H4zM14 4h6v10h-6zM14 18h6"/>',
@@ -192,6 +196,13 @@ const ICONS = {
   gamepad: '<path d="M7 8h10a4 4 0 0 1 3.8 5.2l-1 3.2a2.2 2.2 0 0 1-3.7 1L14.5 16h-5l-1.6 1.4a2.2 2.2 0 0 1-3.7-1l-1-3.2A4 4 0 0 1 7 8z"/><path d="M8 11v3M6.5 12.5h3M15.5 11.5h.01M17.5 13.5h.01"/>',
   star: '<path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.8 1-6.1-4.4-4.3 6.1-.9L12 3z"/>',
   play: '<path d="M8 5.5v13l10.5-6.5L8 5.5z"/>',
+  pause: '<path d="M8.5 5v14M15.5 5v14"/>',
+  skipNext: '<path d="M6 5.5v13l9-6.5-9-6.5zM18 5v14"/>',
+  skipPrev: '<path d="M18 5.5v13l-9-6.5 9-6.5zM6 5v14"/>',
+  shuffle: '<path d="M4 7h3.5c4.5 0 4.5 10 9 10H20M17 4l3 3-3 3M4 17h3.5c1.7 0 2.8-1.4 3.9-3M14 8.3c.9-.8 1.6-1.3 2.5-1.3H20M17 14l3 3-3 3"/>',
+  repeat: '<path d="M17 3l3 3-3 3M20 6H7a3 3 0 0 0-3 3v1M7 21l-3-3 3-3M4 18h13a3 3 0 0 0 3-3v-1"/>',
+  music: '<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>',
+  stop: '<rect x="6" y="6" width="12" height="12" rx="1"/>',
   trash: '<path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13M10 11v5M14 11v5"/>',
   alert: '<path d="M12 4 3 20h18L12 4z"/><path d="M12 10v4M12 17h.01"/>',
   folder: '<path d="M3.5 6.5h6l2 2h9v10h-17v-12z"/>',
@@ -211,6 +222,9 @@ const ICONS = {
   devices: '<rect x="3.5" y="5" width="8" height="7" rx="1"/><path d="M5.5 15h4M7.5 12v3"/><rect x="14" y="8" width="6.5" height="11" rx="1.5"/><path d="M17.2 16.5h.01"/>',
   volume: '<path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16 9.5a3.5 3.5 0 0 1 0 5M18.5 7a7 7 0 0 1 0 10"/>',
   mute: '<path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="m16 9 5 6M21 9l-5 6"/>',
+  grip: '<circle cx="9" cy="6" r="1.2"/><circle cx="15" cy="6" r="1.2"/><circle cx="9" cy="12" r="1.2"/><circle cx="15" cy="12" r="1.2"/><circle cx="9" cy="18" r="1.2"/><circle cx="15" cy="18" r="1.2"/>',
+  chevronUp: '<path d="m6 14.5 6-6 6 6"/>',
+  chevronDown: '<path d="m6 9.5 6 6 6-6"/>',
 };
 
 export function icon(name, size = 18, extraClass = '') {
