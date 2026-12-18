@@ -2,6 +2,14 @@
 
 Short, plain-language notes for each release. Downloads and full details are on [GitHub Releases](https://github.com/earlybird-debug/beast/releases).
 
+## 0.3.4 — 2026-12-18
+
+- Clarified that Spotify's five-user limit applies per Spotify Developer app Client ID, not to Beast overall. Each person can create their own Developer app and use their own Client ID.
+- Fixed the in-app Spotify guide link so installed users can open `docs/SPOTIFY.md` from Listening and Settings.
+- **Spotify notice:** Spotify has not reviewed or approved Beast. Live Spotify features are unofficial and provided as-is. Use your own Spotify Developer app Client ID. Spotify's Personal access limit applies per Client ID, not to Beast overall: each app can be used by its owner plus up to five other Spotify users. See `docs/SPOTIFY.md`.
+
+[Download beast 0.3.4](https://github.com/earlybird-debug/beast/releases/tag/v0.3.4)
+
 ## 0.3.3 — 2026-12-18
 
 - Added **Listening** for Spotify: connect your own Spotify Developer app Client ID to search, browse, play, and edit playlists inside Beast. Live playback needs the Windows desktop app and Spotify Premium.
@@ -10,7 +18,7 @@ Short, plain-language notes for each release. Downloads and full details are on 
 - Added **Local files**: index and play music from folders you choose, with local covers and focus settings.
 - Added drag-and-drop and keyboard reordering for library and collection cards.
 - Improved Windows audio session naming so Beast audio appears as Beast in apps such as EarTrumpet.
-- **Spotify notice:** Spotify has not reviewed or approved Beast. Live Spotify features are unofficial and provided as-is. Use your own Spotify Developer app Client ID; Spotify's Personal access is limited to you plus up to five other Spotify users. See `docs/SPOTIFY.md`.
+- **Spotify notice:** Spotify has not reviewed or approved Beast. Live Spotify features are unofficial and provided as-is. Use your own Spotify Developer app Client ID. Spotify's Personal access limit applies per Client ID, not to Beast overall: each app can be used by its owner plus up to five other Spotify users. See `docs/SPOTIFY.md`.
 
 [Download beast 0.3.3](https://github.com/earlybird-debug/beast/releases/tag/v0.3.3)
 

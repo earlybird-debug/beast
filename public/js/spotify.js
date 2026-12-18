@@ -20,12 +20,14 @@ import { createListeningController, destroyListeningSession } from './listening.
 const SOLOIST_KEY_URL = 'https://developer.spotify.com/dashboard/soloist';
 const SOLOIST_DOWNLOADS_URL = 'https://developer.spotify.com/personal/documentation/soloist/reference/downloads-and-updates';
 const OPEN_SPOTIFY_URL = 'https://open.spotify.com/';
+const SPOTIFY_GUIDE_URL = 'https://github.com/earlybird-debug/beast/blob/main/docs/SPOTIFY.md';
 const EXTERNAL_LINKS = {
   key: SOLOIST_KEY_URL,
   downloads: SOLOIST_DOWNLOADS_URL,
   spotify: OPEN_SPOTIFY_URL,
+  guide: SPOTIFY_GUIDE_URL,
 };
-const EXTERNAL_HOSTS = new Set(['developer.spotify.com', 'open.spotify.com', 'www.spotify.com', 'support.spotify.com']);
+const EXTERNAL_HOSTS = new Set(['developer.spotify.com', 'open.spotify.com', 'www.spotify.com', 'support.spotify.com', 'github.com']);
 const SPOTIFY_REPEAT_MODES = ['off', 'context', 'track'];
 const TERMINAL_PHASES = new Set(['expired_build', 'start_failed', 'crashed', 'player_unavailable']);
 
@@ -52,7 +54,7 @@ function openExternal(raw) {
   if (url.protocol !== 'https:' || !EXTERNAL_HOSTS.has(url.hostname.toLowerCase())) return;
   if (isDesktop()) {
     invokeTauri('launch_target', { target: url.href, args: null, workingDir: null }).catch(() => {
-      showToast('Could not open that Spotify page.', { duration: 5000 });
+      showToast('Could not open that page.', { duration: 5000 });
     });
   } else {
     window.open(url.href, '_blank', 'noopener,noreferrer');
@@ -309,7 +311,7 @@ export function spotifyMarkup() {
       </div>
       <footer class="spotify-attribution">
         <p>Spotify is the music provider. When connected, catalog metadata, cover art, and playback come from Spotify, and items link back to Spotify. Spotify and the Spotify logo are trademarks of Spotify AB. Beast is not affiliated with or endorsed by Spotify.</p>
-        <p class="fine">Unofficial · Spotify has not reviewed or approved Beast. See <code>docs/SPOTIFY.md</code> for setup, privacy, and limits.</p>
+        <p class="fine">Unofficial · Spotify has not reviewed or approved Beast. The five-user limit applies per Spotify Developer app Client ID, not to Beast overall. <button type="button" class="link-btn" data-spotify-external="guide">Open the Spotify guide</button> for setup, privacy, and limits.</p>
       </footer>
     </div>
   </section>`;

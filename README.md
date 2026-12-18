@@ -6,9 +6,9 @@
 
 **(!!) VERY UNPOLISHED AND UNFINISHED PROJECT, POSSIBLE COMPLETE OVERHAULS IN THE FUTURE. IF YOU HAVE ANY ISSUES FEEL FREE TO MESSAGE ME ON DISCORD @EQUIVALENTEXCHANGE. (!!)**
 
-[**Download latest stable build**](https://github.com/earlybird-debug/beast/releases/download/v0.3.3/beast_0.3.3_x64-setup.exe) · [Getting started](#getting-started) · [Screenshots](#screenshots) · [All releases](https://github.com/earlybird-debug/beast/releases)
+[**Download latest stable build**](https://github.com/earlybird-debug/beast/releases/download/v0.3.4/beast_0.3.4_x64-setup.exe) · [Getting started](#getting-started) · [Screenshots](#screenshots) · [All releases](https://github.com/earlybird-debug/beast/releases)
 
-![Windows 10/11 x64](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-29335c) ![MIT license](https://img.shields.io/badge/license-MIT-29335c) ![Latest release v0.3.3](https://img.shields.io/badge/release-v0.3.3-29335c)
+![Windows 10/11 x64](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-29335c) ![MIT license](https://img.shields.io/badge/license-MIT-29335c) ![Latest release v0.3.4](https://img.shields.io/badge/release-v0.3.4-29335c)
 
 ![beast home screen with opening shelves and optional panels](docs/assets/screenshots/home.jpg)
 
@@ -31,7 +31,7 @@ The screenshots use a temporary sample library with generated cover art. The Lis
 - **Review without losing context.** Inbox keeps new captures together; open an item to edit its title, note, tags, collection, and cover.
 - **Bring your desktop into one place.** Games & Apps keeps a local catalog, Devices shows audio and peripheral status with explicit audio controls, and Reminders keeps dated reminders and timers while Beast is running.
 - **Make it yours.** Choose a top bar or sidebar, reorder and hide pages, pick an accent, adjust covers, choose from 20 label fonts, and preview optional seasonal and button styles.
-- **Listen to your music.** Demo data works offline. On Windows desktop, connect your own Spotify Developer app to play Spotify inside Beast, edit playlists, and manage Liked Songs, or index and play local music folders. **Spotify has not reviewed or approved Beast**; live Spotify features are unofficial and need your own Client ID. See [docs/SPOTIFY.md](docs/SPOTIFY.md).
+- **Listen to your music.** Demo data works offline. On Windows desktop, connect your own Spotify Developer app to play Spotify inside Beast, edit playlists, and manage Liked Songs, or index and play local music folders. **Spotify has not reviewed or approved Beast**; live Spotify features are unofficial and need your own Client ID. Spotify's five-user limit applies per Developer app Client ID, not to Beast overall. See [docs/SPOTIFY.md](docs/SPOTIFY.md).
 - **Keep your data local.** Export a backup, import one with a safety copy, or use automatic snapshots. Files live in a plain local data folder.
 - **more unlisted and more in the future**
 
@@ -39,10 +39,10 @@ The screenshots use a temporary sample library with generated cover art. The Lis
 
 ### Windows desktop app
 
-The latest stable release is **v0.3.3**.
+The latest stable release is **v0.3.4**.
 
-1. Open [Releases](https://github.com/earlybird-debug/beast/releases) or use the [direct installer link](https://github.com/earlybird-debug/beast/releases/download/v0.3.3/beast_0.3.3_x64-setup.exe).
-2. Download `beast_0.3.3_x64-setup.exe` and run it.
+1. Open [Releases](https://github.com/earlybird-debug/beast/releases) or use the [direct installer link](https://github.com/earlybird-debug/beast/releases/download/v0.3.4/beast_0.3.4_x64-setup.exe).
+2. Download `beast_0.3.4_x64-setup.exe` and run it.
 3. Launch **beast** from the Start Menu or Windows Search.
 
 The installer is unsigned, so Windows SmartScreen may show a warning on first launch. The updater signature is separate from Windows code signing.
@@ -93,7 +93,7 @@ The folder contains your library (`library.json`), projects and hub data (`hub.j
 - Link previews ask the linked site for title, description, and preview image. Discovery sends search terms to Safebooru, Openverse, and, only if configured, Pinterest or Unsplash.
 - Steam requests happen only when you press **Fetch** or **Refresh**, using your own key and SteamID64. Results stay in memory for the session.
 - The updater contacts the configured GitHub Releases endpoint only when you click **Check for updates** and verifies the package signature before installing.
-- Spotify requests happen only after you save your own Spotify Developer app Client ID and use Listening. Your Spotify refresh token stays in Windows Credential Manager; Soloist is optional and not bundled. **Spotify has not reviewed or approved Beast.** See [docs/SPOTIFY.md](docs/SPOTIFY.md).
+- Spotify requests happen only after you save your own Spotify Developer app Client ID and use Listening. Your Spotify refresh token stays in Windows Credential Manager; Soloist is optional and not bundled. **Spotify has not reviewed or approved Beast.** Spotify's five-user limit applies per Developer app Client ID, not to Beast overall. See [docs/SPOTIFY.md](docs/SPOTIFY.md).
 - **Email stays a plan only.** The Email page sends nothing and keeps **Connect** disabled. See [docs/EMAIL.md](docs/EMAIL.md).
 
 For security reporting, see [SECURITY.md](SECURITY.md). For device limits, see [docs/DEVICES.md](docs/DEVICES.md). For Spotify setup and limits, see [docs/SPOTIFY.md](docs/SPOTIFY.md). For updater details, see [docs/UPDATER.md](docs/UPDATER.md).
@@ -109,7 +109,7 @@ For security reporting, see [SECURITY.md](SECURITY.md). For device limits, see [
 - **Global shortcuts are desktop-only.** Browser mode falls back to window shortcuts.
 - **Workflows are not a shell.** They open apps/games, folders, or links only.
 - **Email is not connected.** See [docs/EMAIL.md](docs/EMAIL.md).
-- **Spotify Listening is unofficial and needs your own Client ID.** Spotify has not reviewed or approved Beast. Live playback needs the Windows desktop app and Spotify Premium. Personal Spotify access is limited to the app owner plus up to five other users; do not present Beast as an approved Spotify app. See [docs/SPOTIFY.md](docs/SPOTIFY.md).
+- **Spotify Listening is unofficial and needs your own Client ID.** Spotify has not reviewed or approved Beast. Live playback needs the Windows desktop app and Spotify Premium. Spotify's five-user limit applies per Spotify Developer app Client ID, not to Beast overall: each app can be used by its owner plus up to five other Spotify users, and each person can create their own app. Do not present Beast as an approved Spotify app. See [docs/SPOTIFY.md](docs/SPOTIFY.md).
 - **Local files stay on your PC.** Beast indexes only folders you choose and does not upload, sync, or convert local audio.
 
 ## Build from source

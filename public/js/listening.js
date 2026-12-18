@@ -24,8 +24,10 @@ const EXTERNAL_HOSTS = new Set([
   'developer.spotify.com',
   'www.spotify.com',
   'support.spotify.com',
+  'github.com',
 ]);
 const DASHBOARD_URL = 'https://developer.spotify.com/dashboard';
+const SPOTIFY_GUIDE_URL = 'https://github.com/earlybird-debug/beast/blob/main/docs/SPOTIFY.md';
 const LIBRARY_TABS = [
   ['playlists', 'Playlists'],
   ['tracks', 'Songs'],
@@ -74,7 +76,7 @@ function openExternal(raw) {
   if (!href) return;
   if (isDesktop()) {
     invokeTauri('launch_target', { target: href, args: null, workingDir: null }).catch(() => {
-      showToast('Could not open that Spotify page.', { duration: 5000 });
+      showToast('Could not open that page.', { duration: 5000 });
     });
   } else {
     window.open(href, '_blank', 'noopener,noreferrer');
@@ -3219,7 +3221,7 @@ export function createListeningController(container, { settings, patchSettings, 
       <details class="listening-privacy-details">
         <summary>Privacy and permissions</summary>
         <p>Beast requests streaming playback, playback state and control, user-read-email and user-read-private (required by Spotify's Web Playback SDK), library read and modify (Liked Songs), followed artists read, and playlist read, edit, and cover upload for playlists you own or can change. Beast does not show your email, profile details, or private listening history.</p>
-        <p>Beast stores your sign-in in Windows Credential Manager. Spotify has not reviewed or approved Beast. Live Spotify features are unofficial and provided as-is. Spotify's Personal access is for you and up to five other users; do not resell or redistribute access.</p>
+        <p>Beast stores your sign-in in Windows Credential Manager. Spotify has not reviewed or approved Beast. Live Spotify features are unofficial and provided as-is. The five-user limit applies per Spotify Developer app Client ID, not to Beast overall: each app can be used by its owner plus up to five other Spotify users, and each person can create their own app. Do not resell or redistribute access. <button type="button" class="link-btn" data-listening-external="${esc(SPOTIFY_GUIDE_URL)}">Open the Spotify guide</button>.</p>
       </details>
       <div class="spotify-panel-actions">${setupOpenButton()}${localOpenButton()}${actionButton({ action: 'demo', label: 'Preview demo data', className: 'btn btn-quiet btn-small', iconName: 'play', focusKey: 'demo' })}</div>
     </article>`;

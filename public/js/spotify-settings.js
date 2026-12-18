@@ -29,12 +29,14 @@ import {
 const SOLOIST_KEY_URL = 'https://developer.spotify.com/dashboard/soloist';
 const SOLOIST_DOWNLOADS_URL = 'https://developer.spotify.com/personal/documentation/soloist/reference/downloads-and-updates';
 const DASHBOARD_URL = 'https://developer.spotify.com/dashboard';
+const SPOTIFY_GUIDE_URL = 'https://github.com/earlybird-debug/beast/blob/main/docs/SPOTIFY.md';
 const EXTERNAL_LINKS = {
   key: SOLOIST_KEY_URL,
   downloads: SOLOIST_DOWNLOADS_URL,
   dashboard: DASHBOARD_URL,
+  guide: SPOTIFY_GUIDE_URL,
 };
-const EXTERNAL_HOSTS = new Set(['developer.spotify.com', 'open.spotify.com', 'www.spotify.com', 'support.spotify.com']);
+const EXTERNAL_HOSTS = new Set(['developer.spotify.com', 'open.spotify.com', 'www.spotify.com', 'support.spotify.com', 'github.com']);
 
 function spotifySettings() {
   return normalizeAppSettings(state.library.settings).spotify;
@@ -59,7 +61,7 @@ function openExternal(raw) {
   if (url.protocol !== 'https:' || !EXTERNAL_HOSTS.has(url.hostname.toLowerCase())) return;
   if (isDesktop()) {
     invokeTauri('launch_target', { target: url.href, args: null, workingDir: null }).catch(() => {
-      showToast('Could not open that Spotify page.', { duration: 5000 });
+      showToast('Could not open that page.', { duration: 5000 });
     });
   } else {
     window.open(url.href, '_blank', 'noopener,noreferrer');
@@ -135,7 +137,7 @@ export function spotifySettingsMarkup() {
           <summary>Privacy and permissions</summary>
           <p>The Client ID is non-secret configuration in <code>library.json</code>. The refresh token stays in Windows Credential Manager as <code>beast:spotify-auth</code>; Beast never shows it to the page, backups, or logs. Disconnect deletes the saved authorization.</p>
           <p>Premium is required for in-app playback. Search returns up to 10 items per type. Playlist edits and cover changes need owner access; adding or removing playlist tracks needs owner or collaborator access. Spotify's API allows adding to the queue but not removing or reordering queued items.</p>
-          <p>Spotify has not reviewed or approved Beast. Spotify's Personal access is for personal, non-commercial use and is limited to the app owner plus up to five other users.</p>
+          <p>Spotify has not reviewed or approved Beast. Spotify's Personal access is for personal, non-commercial use. The five-user limit applies per Spotify Developer app Client ID, not to Beast overall: each app can be used by its owner plus up to five other Spotify users, and each person can create their own app. <button type="button" class="link-btn" data-spotify-external="guide">Open the Spotify guide</button>.</p>
           <p>Permissions: <code>streaming</code>, <code>user-read-playback-state</code>, <code>user-modify-playback-state</code>, <code>user-read-email</code>, <code>user-read-private</code>, <code>playlist-read-private</code>, <code>playlist-read-collaborative</code>, <code>user-library-read</code>, <code>user-follow-read</code>, <code>user-library-modify</code>, <code>playlist-modify-public</code>, <code>playlist-modify-private</code>, <code>ugc-image-upload</code>. Beast does not show your email or request listening history.</p>
         </details>
         <div class="spotify-setup-links">

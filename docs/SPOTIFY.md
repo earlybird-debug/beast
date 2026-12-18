@@ -6,7 +6,7 @@
 
 - Live Spotify playback works only in the Windows desktop app and needs Spotify Premium.
 - You must use your own Spotify Developer app **Client ID** (32 letters and numbers). It is not a password or a Client Secret. Beast does not include or share a Client ID.
-- Do not use Beast to provide a public Spotify service, resell access, or redistribute Spotify credentials. Spotify's Personal access is intended for personal, non-commercial use and is limited to the app owner plus up to five other Spotify users. Check Spotify's current Developer Terms and Developer Policy for your use case.
+- Do not use Beast to provide a public Spotify service, resell access, or redistribute Spotify credentials. Spotify's Personal access is intended for personal, non-commercial use. Its five-user limit applies to each Spotify Developer app (Client ID), not to Beast overall: one app can be used by its owner plus up to five other Spotify users. Each person can create their own Developer app and use their own Client ID. If several people share one Client ID, only the owner plus five other Spotify accounts can use it; a sixth account is blocked by Spotify at sign-in. Check Spotify's current Developer Terms and Developer Policy for your use case.
 - Create a free Spotify Developer app at <https://developer.spotify.com/dashboard>. Add the Redirect URI exactly as `http://127.0.0.1:43879/callback` (use `127.0.0.1`, not `localhost`), and copy the Client ID.
 
 ## Setup
@@ -47,6 +47,7 @@ Beast does not show your email, profile details, or listening history.
 ## Limits
 
 - Live playback needs the Windows desktop app, Spotify Premium, and an internet connection.
+- Spotify's Personal access limit applies per Spotify Developer app (Client ID), not to Beast overall. Each app can be used by its owner plus up to five other Spotify users. If you share one Client ID, only five other Spotify accounts can use it; other people must create their own Developer app and Client ID.
 - Search returns at most 10 items per type on the current access tier.
 - Playlist tracks are available only for playlists you own or collaborate on. Top tracks, browse feeds, recommendations, and related-artist lists may not be available.
 - Playlist cover uploads must be JPEG images no larger than 256 KB. Beast converts and crops your chosen image before upload.

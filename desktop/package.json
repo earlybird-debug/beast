@@ -1,6 +1,6 @@
 {
   "name": "beast-desktop",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "private": true,
   "description": "Tauri desktop packaging for beast",
   "scripts": {
