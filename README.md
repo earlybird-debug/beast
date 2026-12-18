@@ -4,7 +4,7 @@
 
 **lightweight, user-focused, local-first Windows home/dashboard for everything you need. (with expansion planned)**
 
-**(!!) VERY UNPOLISHED AND UNFINISHED PROJECT, POSSIBLE COMPLETE OVERHAULS IN THE FUTURE. IF YOU HAVE ANY ISSUES FEEL FREE TO MESSAGE ME ON DISCORD @EQUIVALENTEXCHANGE. (!!)**
+**(!!) VERY UNPOLISHED AND UNFINISHED PROJECT, POSSIBLE COMPLETE OVERHAULS IN THE FUTURE. IF YOU HAVE ANY ISSUES FEEL FREE TO MESSAGE ME ON DISCORD @EQUIVALENTEXCHANGE. OR AT MY EMAIL eyeswidecreativity@gmail.com (!!)**
 
 [**Download latest stable build**](https://github.com/earlybird-debug/beast/releases/download/v0.3.4/beast_0.3.4_x64-setup.exe) · [Getting started](#getting-started) · [Screenshots](#screenshots) · [All releases](https://github.com/earlybird-debug/beast/releases)
 
