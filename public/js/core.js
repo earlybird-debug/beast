@@ -69,6 +69,7 @@ export const SHELF_DEFAULTS = {
   shortcuts: SHORTCUT_DEFAULTS,
   onboardingSeen: false,
   closeToTray: true,
+  launchOnStartup: false,
   globalShortcuts: GLOBAL_SHORTCUT_DEFAULTS,
   modules: MODULE_DEFAULTS,
   homePanels: HOME_PANEL_DEFAULTS,
@@ -279,6 +280,7 @@ export function normalizeAppSettings(raw) {
     shortcuts: normalizeShortcuts(source.shortcuts),
     onboardingSeen: source.onboardingSeen === true,
     closeToTray: source.closeToTray !== false,
+    launchOnStartup: source.launchOnStartup === true,
     globalShortcuts: normalizeGlobalShortcuts(source.globalShortcuts),
     modules: normalizeModules(source.modules),
     homePanels: normalizeHomePanels(source.homePanels),
@@ -452,6 +454,10 @@ let snowTimer = null;
 let snowFlakes = [];
 let snowLast = 0;
 let snowVisibilityBound = false;
+// Soft flakes do not need full-resolution pixels. Rendering at half size cuts
+// canvas fill and texture upload work by 4x while keeping the same drift.
+const SNOW_RENDER_SCALE = 0.5;
+const SNOW_FRAME_MS = 120;
 
 function stopSnow() {
   if (snowTimer) clearInterval(snowTimer);
@@ -477,11 +483,10 @@ function seedSnow() {
 function resizeSnowCanvas() {
   const canvas = document.querySelector('.snow-canvas');
   if (!(canvas instanceof HTMLCanvasElement)) return;
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
   const width = Math.max(1, window.innerWidth);
   const height = Math.max(1, window.innerHeight);
-  const pixelWidth = Math.round(width * dpr);
-  const pixelHeight = Math.round(height * dpr);
+  const pixelWidth = Math.max(1, Math.round(width * SNOW_RENDER_SCALE));
+  const pixelHeight = Math.max(1, Math.round(height * SNOW_RENDER_SCALE));
   if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
     canvas.width = pixelWidth;
     canvas.height = pixelHeight;
@@ -505,8 +510,9 @@ function drawSnow() {
   snowLast = now;
   const width = window.innerWidth || 1;
   const height = window.innerHeight || 1;
-  const dpr = canvas.width / width || 1;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const scaleX = canvas.width / width || 1;
+  const scaleY = canvas.height / height || 1;
+  ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
   ctx.clearRect(0, 0, width, height);
   ctx.fillStyle = '#ffffff';
   for (const flake of snowFlakes) {
@@ -535,9 +541,9 @@ function startSnow() {
   resizeSnowCanvas();
   snowLast = 0;
   drawSnow();
-  // 12 fps is enough for slow drifting snow and avoids the continuous
+  // 8 fps is enough for slow drifting snow and avoids the continuous
   // full-viewport compositor work of a display-rate CSS animation.
-  snowTimer = setInterval(drawSnow, 84);
+  snowTimer = setInterval(drawSnow, SNOW_FRAME_MS);
 }
 
 function syncSnowEffect(settings) {

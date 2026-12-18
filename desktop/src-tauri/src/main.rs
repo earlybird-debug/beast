@@ -2,10 +2,12 @@
 
 mod extras;
 mod games;
+mod launcher;
 #[cfg(windows)]
 mod win_mixer;
 mod spotify;
 mod spotify_sdk;
+mod startup;
 
 use std::collections::HashSet;
 use std::fs::{self, OpenOptions};
@@ -1162,94 +1164,13 @@ fn pick_launcher_target() -> Result<Option<String>, String> {
     Ok(picked.map(|path| path.to_string_lossy().to_string()))
 }
 
-#[cfg(windows)]
-fn is_allowed_launcher_link(target: &str) -> bool {
-    let lower = target.to_ascii_lowercase();
-    [
-        "http://",
-        "https://",
-        "steam:",
-        "com.epicgames.launcher:",
-        "uplay:",
-        "origin:",
-        "goggalaxy:",
-        "battlenet:",
-        "minecraft:",
-        "roblox:",
-        "discord:",
-        "ms-windows-store:",
-    ]
-    .iter()
-    .any(|prefix| lower.starts_with(prefix))
-}
-
 #[tauri::command(rename_all = "camelCase")]
 fn launch_target(
     target: String,
     args: Option<String>,
     working_dir: Option<String>,
 ) -> Result<(), String> {
-    let target = target.trim().trim_matches('"').trim_matches('\'').to_string();
-    if target.is_empty() {
-        return Err("No shortcut, program, or link is set.".to_string());
-    }
-    #[cfg(windows)]
-    {
-        use windows::core::PCWSTR;
-        use windows::Win32::UI::Shell::ShellExecuteW;
-        use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-
-        let is_link = is_allowed_launcher_link(&target);
-        let mut params = String::new();
-        let mut directory = String::new();
-        if !is_link {
-            let path = Path::new(&target);
-            if !path.is_file() {
-                return Err("The shortcut or program no longer exists at this path.".to_string());
-            }
-            let ext = path
-                .extension()
-                .and_then(|value| value.to_str())
-                .map(|value| value.to_ascii_lowercase())
-                .unwrap_or_default();
-            if !["exe", "lnk", "bat", "cmd", "url", "appref-ms", "com"].contains(&ext.as_str()) {
-                return Err("Choose a shortcut (.lnk) or executable (.exe, .bat, .cmd, .url, or .appref-ms).".to_string());
-            }
-            params = args.unwrap_or_default();
-            if let Some(dir) = working_dir {
-                let dir = dir.trim().to_string();
-                if !dir.is_empty() {
-                    if !Path::new(&dir).is_dir() {
-                        return Err("The working folder does not exist.".to_string());
-                    }
-                    directory = dir;
-                }
-            }
-        }
-        let verb = wide("open");
-        let file = wide(&target);
-        let params_wide = wide(&params);
-        let dir_wide = wide(&directory);
-        let result = unsafe {
-            ShellExecuteW(
-                None,
-                PCWSTR(verb.as_ptr()),
-                PCWSTR(file.as_ptr()),
-                PCWSTR(params_wide.as_ptr()),
-                PCWSTR(dir_wide.as_ptr()),
-                SW_SHOWNORMAL,
-            )
-        };
-        if (result.0 as isize) <= 32 {
-            return Err("Windows could not start that shortcut or program.".to_string());
-        }
-        Ok(())
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = (args, working_dir);
-        Err("Launching local programs is supported on Windows.".to_string())
-    }
+    launcher::launch_target(target, args, working_dir)
 }
 
 /* ------------------------------------------------------------------ */
@@ -1903,6 +1824,9 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
                 .title("beast")
                 .icon(icon)?
+                // Tauri's native OLE drop handler blocks HTML5 drag-and-drop
+                // (capture reordering, dropzones) inside WebView2 on Windows.
+                .disable_drag_drop_handler()
                 .inner_size(1280.0, 840.0)
                 .min_inner_size(960.0, 640.0)
                 .resizable(true)
@@ -2022,7 +1946,9 @@ fn main() {
             extras::audio_set_session_mute,
             audio_profile_shortcut_status,
             set_audio_profile_shortcut,
-            set_global_shortcuts
+            set_global_shortcuts,
+            startup::startup_status,
+            startup::set_startup_enabled
         ])
         .on_window_event(|window, event| {
             if window.label() != "main" {

@@ -128,6 +128,7 @@ const DEFAULT_SETTINGS = {
   shortcuts: SHORTCUT_DEFAULTS,
   onboardingSeen: false,
   closeToTray: true,
+  launchOnStartup: false,
   globalShortcuts: GLOBAL_SHORTCUT_DEFAULTS,
   modules: MODULE_DEFAULTS,
   homePanels: HOME_PANEL_DEFAULTS,
@@ -557,6 +558,12 @@ function normalizeSettings(input, existing = null) {
         : typeof base.closeToTray === 'boolean'
           ? base.closeToTray
           : DEFAULT_SETTINGS.closeToTray,
+    launchOnStartup:
+      typeof source.launchOnStartup === 'boolean'
+        ? source.launchOnStartup
+        : typeof base.launchOnStartup === 'boolean'
+          ? base.launchOnStartup
+          : DEFAULT_SETTINGS.launchOnStartup,
     globalShortcuts: normalizeGlobalShortcuts(source.globalShortcuts ?? base.globalShortcuts ?? DEFAULT_SETTINGS.globalShortcuts),
     modules: normalizeModules(source.modules ?? base.modules ?? DEFAULT_SETTINGS.modules),
     homePanels: normalizeHomePanels(source.homePanels, base.homePanels ?? DEFAULT_SETTINGS.homePanels),
@@ -5113,6 +5120,10 @@ async function handleApi(req, res, url) {
       }
       if (body.closeToTray !== undefined && typeof body.closeToTray !== 'boolean') {
         sendError(res, 400, 'The tray setting must be true or false.');
+        return;
+      }
+      if (body.launchOnStartup !== undefined && typeof body.launchOnStartup !== 'boolean') {
+        sendError(res, 400, 'The startup setting must be true or false.');
         return;
       }
       if (body.shortcuts !== undefined) {

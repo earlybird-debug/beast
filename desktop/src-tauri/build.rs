@@ -37,6 +37,8 @@ fn main() {
             "audio_set_volume",
             "audio_set_mute",
             "set_global_shortcuts",
+            "startup_status",
+            "set_startup_enabled",
         ])),
     )
     .expect("failed to run tauri-build");

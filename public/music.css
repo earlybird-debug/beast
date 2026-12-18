@@ -300,6 +300,14 @@
   border-color: var(--line-strong);
   background: rgba(242, 236, 223, 0.04);
 }
+.listening-card.is-pinned {
+  border-color: color-mix(in srgb, var(--accent-hi) 48%, var(--line));
+  background: color-mix(in srgb, var(--accent) 8%, rgba(242, 236, 223, 0.022));
+}
+.listening-card.is-pinned:hover {
+  border-color: var(--accent-hi);
+  background: color-mix(in srgb, var(--accent) 12%, rgba(242, 236, 223, 0.04));
+}
 .listening-card-hit {
   display: flex;
   flex-direction: column;
@@ -332,11 +340,29 @@
   min-width: 0;
 }
 .listening-card-kicker {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
   font-family: var(--font-mono);
   font-size: 8px;
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--muted-2);
+}
+.listening-pin-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 5px;
+  border: 1px solid color-mix(in srgb, var(--accent-hi) 50%, var(--line));
+  border-radius: 999px;
+  color: var(--accent-hi);
+  letter-spacing: 0.08em;
+  line-height: 1.4;
+}
+.listening-pin-badge svg {
+  flex: none;
 }
 .listening-card-title {
   display: -webkit-box;
@@ -641,10 +667,13 @@
 }
 
 /* Listening layout rework: navigation, home, collapsible queue, compact dock */
+.spotify-scene {
+  max-width: none;
+}
 .listening-shell {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(240px, 280px);
-  gap: 16px;
+  gap: 20px;
   align-items: start;
 }
 .listening-shell.is-queue-collapsed {
@@ -852,6 +881,11 @@
   align-items: center;
   gap: 10px;
 }
+.listening-dock-now .spotify-now-top:focus-visible {
+  outline: 2px solid var(--accent-hi);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
 .listening-dock-now .spotify-art {
   width: 44px;
   height: 44px;
@@ -973,6 +1007,27 @@
   font-size: 10px;
   color: var(--accent-hi);
   overflow-wrap: anywhere;
+}
+
+@media (min-width: 901px) and (max-width: 1150px) {
+  html[data-nav-layout="side"] .listening-shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  html[data-nav-layout="side"] .spotify-queue.listening-queue-panel {
+    position: static;
+    max-height: calc(100vh - 220px);
+  }
+  html[data-nav-layout="side"] .listening-dock-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  html[data-nav-layout="side"] .listening-dock-controls {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  html[data-nav-layout="side"] .listening-dock-side {
+    grid-column: 2;
+    grid-row: 1;
+  }
 }
 
 @media (max-width: 900px) {

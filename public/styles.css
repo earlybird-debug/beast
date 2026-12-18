@@ -11429,6 +11429,24 @@ html .project-cover-img.is-cropped {
 .settings-pages-content.is-searching .settings-page > .settings-section:first-of-type {
   padding-top: 14px;
 }
+.settings-search-hit {
+  padding: 0 2px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--accent-hi) 26%, transparent);
+  color: var(--paper);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent-hi) 38%, transparent);
+}
+.is-search-hit {
+  border-radius: 8px;
+  outline: 1px solid color-mix(in srgb, var(--accent-hi) 42%, transparent);
+  outline-offset: 4px;
+  scroll-margin-top: 96px;
+}
+.is-search-current {
+  outline: 2px solid var(--accent-hi);
+  outline-offset: 4px;
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 18%, transparent);
+}
 @media (max-width: 820px) {
   .settings-shell {
     flex-direction: column;

@@ -18,6 +18,55 @@ const LINK_PRESETS = [
 let loadingPromise = null;
 const LAUNCHER_PAGE_SIZE = 60;
 let launcherVisibleLimit = LAUNCHER_PAGE_SIZE;
+const staticIconCache = new Map();
+const staticIconPending = new Map();
+
+function isAnimatedIcon(src) {
+  return typeof src === 'string' && /\.gif(?:[?#]|$)/i.test(src);
+}
+
+/** Small icon slots show the first frame of a GIF instead of decoding every frame forever. */
+export function staticIconSrc(src) {
+  return isAnimatedIcon(src) ? staticIconCache.get(src) || src : src;
+}
+
+async function prepareStaticIcon(src) {
+  if (!isAnimatedIcon(src)) return;
+  if (staticIconCache.has(src)) return;
+  if (staticIconPending.has(src)) return staticIconPending.get(src);
+  const pending = new Promise((resolve) => {
+    const image = new Image();
+    image.decoding = 'async';
+    image.onload = () => {
+      try {
+        const width = image.naturalWidth || 1;
+        const height = image.naturalHeight || 1;
+        const scale = Math.min(1, 128 / Math.max(width, height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(width * scale));
+        canvas.height = Math.max(1, Math.round(height * scale));
+        const context = canvas.getContext('2d');
+        if (!context) {
+          resolve();
+          return;
+        }
+        context.drawImage(image, 0, 0, canvas.width, canvas.height);
+        staticIconCache.set(src, canvas.toDataURL('image/png'));
+      } catch {
+        // Keep the original icon if the browser cannot freeze it.
+      }
+      resolve();
+    };
+    image.onerror = () => resolve();
+    image.src = src;
+  });
+  staticIconPending.set(src, pending);
+  try {
+    await pending;
+  } finally {
+    staticIconPending.delete(src);
+  }
+}
 
 function isDesktop() {
   return typeof (window.__TAURI_INTERNALS__?.invoke || window.__TAURI__?.core?.invoke) === 'function';
@@ -35,7 +84,9 @@ export async function loadLauncher() {
     try {
       const data = await api('/api/launcher');
       const previous = state.launcher.entries || [];
-      state.launcher = { entries: Array.isArray(data.entries) ? data.entries : [], loaded: true, error: '' };
+      const entries = Array.isArray(data.entries) ? data.entries : [];
+      await Promise.all(entries.map((entry) => (entry.icon ? prepareStaticIcon(entry.icon) : null)));
+      state.launcher = { entries, loaded: true, error: '' };
       for (const entry of state.launcher.entries) {
         const old = previous.find((item) => item.id === entry.id);
         const playtime = document.querySelector(`[data-launcher-playtime="${CSS.escape(entry.id)}"]`);
@@ -114,7 +165,7 @@ function cardMarkup(entry) {
   return `<article class="launcher-card${entry.favorite ? ' is-favorite' : ''}${entry.targetMissing ? ' has-warning' : ''}" data-launcher-card="${esc(entry.id)}">
     <div class="launcher-cover${entry.cover ? '' : ' launcher-cover--placeholder'}">
       ${entry.cover ? `<img class="launcher-cover-img${coverCropClass(entry.coverCrop)}" src="${esc(entry.cover)}"${coverCropStyle(entry.coverCrop)} alt="" loading="lazy" decoding="async" />` : `<span class="launcher-cover-initial" aria-hidden="true">${esc(initial)}</span>`}
-      <span class="launcher-icon" aria-hidden="true">${entry.icon ? `<img src="${esc(entry.icon)}" alt="" loading="lazy" decoding="async" />` : icon('gamepad', 18)}</span>
+      <span class="launcher-icon" aria-hidden="true">${entry.icon ? `<img src="${esc(staticIconSrc(entry.icon))}" alt="" loading="lazy" decoding="async" />` : icon('gamepad', 18)}</span>
       <button type="button" class="launcher-fav${entry.favorite ? ' is-active' : ''}" data-launcher-favorite="${esc(entry.id)}" aria-label="${entry.favorite ? 'Remove from favorites' : 'Add to favorites'}" aria-pressed="${entry.favorite ? 'true' : 'false'}">${icon('star', 16)}</button>
       ${entry.targetMissing ? `<span class="launcher-warning">${icon('alert', 13)} Shortcut missing</span>` : ''}
     </div>
@@ -379,7 +430,7 @@ function dataUrlToBlob(dataUrl) {
 }
 
 function suggestionIconMarkup(suggestion) {
-  if (suggestion.icon) return `<img src="${esc(suggestion.icon)}" alt="" loading="lazy" decoding="async" />`;
+  if (suggestion.icon) return `<img src="${esc(staticIconSrc(suggestion.icon))}" alt="" loading="lazy" decoding="async" />`;
   return icon('gamepad', 18);
 }
 
@@ -710,7 +761,7 @@ export function openLauncherEditor(entry = null, trigger = null) {
         <div class="launcher-media-field">
           <span class="field-label">Small icon</span>
           <div class="launcher-media-preview launcher-media-preview--icon" id="launcher-icon-preview">
-            ${draft.icon ? `<img src="${esc(draft.icon)}" alt="Icon preview" />` : `<span>${icon('gamepad', 26)}</span>`}
+            ${draft.icon ? `<img src="${esc(staticIconSrc(draft.icon))}" alt="Icon preview" />` : `<span>${icon('gamepad', 26)}</span>`}
           </div>
           <div class="launcher-media-actions">
             <label class="btn btn-outline btn-small launcher-file-btn">${icon('upload', 14)} <span class="launcher-file-label">${draft.icon ? 'Replace icon' : 'Choose icon'}</span><input id="launcher-icon-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif" /></label>
@@ -782,7 +833,7 @@ export function openLauncherEditor(entry = null, trigger = null) {
       };
       const renderIcon = () => {
         iconPreview.innerHTML = draft.icon
-          ? `<img src="${esc(draft.icon)}" alt="Icon preview" />`
+          ? `<img src="${esc(staticIconSrc(draft.icon))}" alt="Icon preview" />`
           : `<span>${icon('gamepad', 26)}</span>`;
         iconRemove.hidden = !draft.icon;
         const label = iconFile.closest('label')?.querySelector('.launcher-file-label');
@@ -810,7 +861,10 @@ export function openLauncherEditor(entry = null, trigger = null) {
           if (kind === 'cover') {
             draft.coverCrop = null;
             renderCover();
-          } else renderIcon();
+          } else {
+            await prepareStaticIcon(data.ref);
+            renderIcon();
+          }
         } catch (error) {
           showError(error?.message || 'The image could not be saved.');
         }

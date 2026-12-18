@@ -1426,6 +1426,9 @@ export function refreshOrderView(scope) {
 }
 
 export function renderView() {
+  // Background refreshes (such as async Home panels) must not replace the
+  // view while a capture card is being dragged, or the dragged grid detaches.
+  if (document.body?.classList.contains('is-card-dragging')) return;
   const view = $('#view');
   if (!view) return;
   libraryVisibleLimit = LIBRARY_PAGE_SIZE;

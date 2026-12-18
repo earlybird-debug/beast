@@ -6,9 +6,9 @@
 
 **(!!) VERY UNPOLISHED AND UNFINISHED PROJECT, POSSIBLE COMPLETE OVERHAULS IN THE FUTURE. IF YOU HAVE ANY ISSUES FEEL FREE TO MESSAGE ME ON DISCORD @EQUIVALENTEXCHANGE. OR AT MY EMAIL eyeswidecreativity@gmail.com (!!)**
 
-[**Download latest stable build**](https://github.com/earlybird-debug/beast/releases/download/v0.3.4/beast_0.3.4_x64-setup.exe) · [Getting started](#getting-started) · [Screenshots](#screenshots) · [All releases](https://github.com/earlybird-debug/beast/releases)
+[**Download latest stable build**](https://github.com/earlybird-debug/beast/releases/download/v0.3.5/beast_0.3.5_x64-setup.exe) · [Getting started](#getting-started) · [Screenshots](#screenshots) · [All releases](https://github.com/earlybird-debug/beast/releases)
 
-![Windows 10/11 x64](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-29335c) ![MIT license](https://img.shields.io/badge/license-MIT-29335c) ![Latest release v0.3.4](https://img.shields.io/badge/release-v0.3.4-29335c)
+![Windows 10/11 x64](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-29335c) ![MIT license](https://img.shields.io/badge/license-MIT-29335c) ![Latest release v0.3.5](https://img.shields.io/badge/release-v0.3.5-29335c)
 
 ![beast home screen with custom opening shelves and optional panels](docs/assets/screenshots/home.jpg?v=2)
 
@@ -19,10 +19,10 @@ beast is a desktop app and local web app for organizing and saving your thoughts
 | Library | Collections |
 | --- | --- |
 | ![beast library with opening shelves, filters, and saved cards](docs/assets/screenshots/library.jpg) | ![beast collections with cover previews and item counts](docs/assets/screenshots/collections.jpg) |
-| **Inbox** | **Listening demo** |
-| ![beast inbox with sample captures waiting for review](docs/assets/screenshots/inbox.jpg) | ![beast Listening demo with synthetic sample data](docs/assets/screenshots/listening-demo.jpg) |
+| **Inbox** | **Listening** |
+| ![beast inbox with sample captures waiting for review](docs/assets/screenshots/inbox.jpg) | ![beast Listening view with a synthetic demo playlist and queue](docs/assets/screenshots/listening-demo.jpg) |
 
-The screenshots use a temporary sample library with generated cover art. The Listening image shows **Demo data** with synthetic tracks; live Spotify playback is explained below and in [docs/SPOTIFY.md](docs/SPOTIFY.md).
+The screenshots use a temporary sample library with generated cover art, including the Listening image, which uses synthetic demo playlists, tracks, and queue items. Live Spotify playback is explained below and in [docs/SPOTIFY.md](docs/SPOTIFY.md).
 
 ## What Beast does
 
@@ -39,10 +39,10 @@ The screenshots use a temporary sample library with generated cover art. The Lis
 
 ### Windows desktop app
 
-The latest stable release is **v0.3.4**.
+The latest stable release is **v0.3.5**.
 
-1. Open [Releases](https://github.com/earlybird-debug/beast/releases) or use the [direct installer link](https://github.com/earlybird-debug/beast/releases/download/v0.3.4/beast_0.3.4_x64-setup.exe).
-2. Download `beast_0.3.4_x64-setup.exe` and run it.
+1. Open [Releases](https://github.com/earlybird-debug/beast/releases) or use the [direct installer link](https://github.com/earlybird-debug/beast/releases/download/v0.3.5/beast_0.3.5_x64-setup.exe).
+2. Download `beast_0.3.5_x64-setup.exe` and run it.
 3. Launch **beast** from the Start Menu or Windows Search.
 
 The installer is unsigned, so Windows SmartScreen may show a warning on first launch. The updater signature is separate from Windows code signing.

@@ -435,21 +435,36 @@ function normalizeSdkTrack(track) {
   }
   const artists = Array.isArray(track.artists)
     ? track.artists
-        .map((artist) => (typeof artist === 'string' ? artist : artist?.name))
-        .filter((name) => typeof name === 'string' && name.trim())
-        .map((name) => name.trim())
+        .map((artist) => {
+          if (typeof artist === 'string') return { id: '', name: artist.trim() };
+          const name = typeof artist?.name === 'string' ? artist.name.trim() : '';
+          const rawId =
+            typeof artist?.id === 'string'
+              ? artist.id
+              : typeof artist?.uri === 'string'
+                ? artist.uri.split(':')[2] || ''
+                : '';
+          const id = /^[A-Za-z0-9]{22}$/.test(rawId) ? rawId : '';
+          return { id, name };
+        })
+        .filter((artist) => artist.id || artist.name)
     : [];
   const uri = typeof track.uri === 'string' ? track.uri : '';
   const match = uri.match(/^spotify:(track|episode):([A-Za-z0-9]{22})$/);
   const kind = match ? match[1] : 'track';
   const id = typeof track.id === 'string' ? track.id : '';
   const openId = match ? match[2] : id;
+  const rawAlbumId =
+    typeof album.id === 'string' ? album.id : typeof album.uri === 'string' ? album.uri.split(':')[2] || '' : '';
+  const albumId = /^[A-Za-z0-9]{22}$/.test(rawAlbumId) ? rawAlbumId : '';
+  const albumTitle = typeof album.name === 'string' ? album.name.trim().slice(0, 300) : '';
   return {
     id,
     uri,
     title: typeof track.name === 'string' && track.name.trim() ? track.name.trim().slice(0, 300) : 'Playing from Spotify',
-    artists: artists.length ? artists : ['Unknown artist'],
-    albumTitle: typeof album.name === 'string' ? album.name.trim().slice(0, 300) : '',
+    artists: artists.length ? artists : [{ id: '', name: 'Unknown artist' }],
+    albumTitle,
+    album: { id: albumId, title: albumTitle, imageUrl },
     imageUrl,
     durationMs: Math.max(0, Number(track.duration_ms) || 0),
     url: openId && /^[A-Za-z0-9]{22}$/.test(openId) ? `https://open.spotify.com/${kind}/${openId}` : '',
@@ -733,6 +748,7 @@ export function createListeningController(container, { settings, patchSettings, 
   let beastQueueSeq = 0;
   let listeningMenu = null;
   let listeningMenuCleanup = null;
+  const libraryLoads = new Map();
 
   function newBeastQueueId() {
     beastQueueSeq += 1;
@@ -763,6 +779,24 @@ export function createListeningController(container, { settings, patchSettings, 
     }
   }
 
+  function loadPinnedPlaylists() {
+    try {
+      const saved = JSON.parse(localStorage.getItem('beast.listening.pinnedPlaylists') || '[]');
+      if (!Array.isArray(saved)) return [];
+      return [...new Set(saved.filter((id) => typeof id === 'string' && /^[A-Za-z0-9]{22}$/.test(id)))].slice(0, 100);
+    } catch {
+      return [];
+    }
+  }
+
+  function savePinnedPlaylists() {
+    try {
+      localStorage.setItem('beast.listening.pinnedPlaylists', JSON.stringify(state.pinnedPlaylists.slice(0, 100)));
+    } catch {
+      /* storage is optional */
+    }
+  }
+
   const state = {
     settings,
     status: null,
@@ -776,6 +810,7 @@ export function createListeningController(container, { settings, patchSettings, 
     detail: null,
     queue: { loading: false, error: null, items: [], currentlyPlaying: null, loadedAt: 0 },
     beastQueue: loadBeastQueue(),
+    pinnedPlaylists: loadPinnedPlaylists(),
     localOnly: false,
     local: { loaded: false, loading: false, error: null, tracks: [], roots: [], formats: [], filter: '', sort: 'title' },
     localPlayer: { trackId: '', playing: false, currentMs: 0, durationMs: 0, volume: 80 },
@@ -1164,33 +1199,45 @@ export function createListeningController(container, { settings, patchSettings, 
 
   async function loadLibrary(kind, { append = false } = {}) {
     const entry = state.library[kind];
-    if (!entry || entry.loading) return;
+    if (!entry) return;
+    if (entry.loading) {
+      if (!append) await (libraryLoads.get(kind) || Promise.resolve());
+      return;
+    }
     if (!append && entry.loaded && !entry.error) return;
     const offset = append ? entry.nextOffset ?? entry.items.length : 0;
     entry.loading = true;
     entry.error = null;
     if (!append) entry.items = [];
     render();
-    try {
-      const data = await sdkApi('library', { kind, limit: 50, offset });
-      if (!mounted || state.library[kind] !== entry) return;
-      const items = Array.isArray(data?.items) ? data.items : [];
-      entry.items = append ? [...entry.items, ...items] : items;
-      entry.total = Number(data?.total) || entry.items.length;
-      entry.nextOffset = data?.nextOffset ?? null;
-      entry.loaded = true;
-      entry.error = null;
-    } catch (error) {
-      if (!mounted || state.library[kind] !== entry) return;
-      const info = normalizeSdkError(error, 'Could not load your Spotify library.');
-      entry.error = info;
-      if (!append) entry.loaded = false;
-      if (info.code === 'auth_revoked' || info.code === 'auth_required') refreshStatus({ silent: true });
-    } finally {
-      if (mounted && state.library[kind] === entry) {
-        entry.loading = false;
-        render();
+    const task = (async () => {
+      try {
+        const data = await sdkApi('library', { kind, limit: 50, offset });
+        if (!mounted || state.library[kind] !== entry) return;
+        const items = Array.isArray(data?.items) ? data.items : [];
+        entry.items = append ? [...entry.items, ...items] : items;
+        entry.total = Number(data?.total) || entry.items.length;
+        entry.nextOffset = data?.nextOffset ?? null;
+        entry.loaded = true;
+        entry.error = null;
+      } catch (error) {
+        if (!mounted || state.library[kind] !== entry) return;
+        const info = normalizeSdkError(error, 'Could not load your Spotify library.');
+        entry.error = info;
+        if (!append) entry.loaded = false;
+        if (info.code === 'auth_revoked' || info.code === 'auth_required') refreshStatus({ silent: true });
+      } finally {
+        if (mounted && state.library[kind] === entry) {
+          entry.loading = false;
+          render();
+        }
       }
+    })();
+    if (!append) libraryLoads.set(kind, task);
+    try {
+      await task;
+    } finally {
+      if (!append && libraryLoads.get(kind) === task) libraryLoads.delete(kind);
     }
   }
 
@@ -2124,6 +2171,30 @@ export function createListeningController(container, { settings, patchSettings, 
     return Boolean(state.library.tracks.loaded && state.library.tracks.items.some((track) => track.uri === uri));
   }
 
+  function isPlaylistPinned(playlistId) {
+    return Boolean(playlistId) && state.pinnedPlaylists.includes(playlistId);
+  }
+
+  function orderPlaylistsWithPins(items) {
+    const list = Array.isArray(items) ? items : [];
+    return [...list.filter((item) => isPlaylistPinned(item?.id)), ...list.filter((item) => !isPlaylistPinned(item?.id))];
+  }
+
+  function togglePlaylistPin(playlist) {
+    const id = safeId(playlist?.id || '');
+    if (!id) return;
+    const pinned = isPlaylistPinned(id);
+    state.pinnedPlaylists = pinned
+      ? state.pinnedPlaylists.filter((entry) => entry !== id)
+      : [id, ...state.pinnedPlaylists.filter((entry) => entry !== id)].slice(0, 100);
+    savePinnedPlaylists();
+    state.notice = pinned
+      ? `Unpinned “${playlist.title || 'playlist'}” from the top of your library.`
+      : `Pinned “${playlist.title || 'playlist'}” to the top of your library.`;
+    showToast(state.notice);
+    render();
+  }
+
   function updatePlaylistLocally(playlistId, patch) {
     if (!playlistId || !patch) return;
     const apply = (item) => {
@@ -2140,6 +2211,10 @@ export function createListeningController(container, { settings, patchSettings, 
   }
 
   function removePlaylistLocally(playlistId) {
+    if (isPlaylistPinned(playlistId)) {
+      state.pinnedPlaylists = state.pinnedPlaylists.filter((entry) => entry !== playlistId);
+      savePinnedPlaylists();
+    }
     const entry = state.library.playlists;
     if (Array.isArray(entry?.items)) {
       const before = entry.items.length;
@@ -2174,6 +2249,19 @@ export function createListeningController(container, { settings, patchSettings, 
   function contextFromElement(target) {
     if (!(target instanceof Element) || !container.contains(target)) return null;
     if (target.closest('input, textarea, select, [contenteditable="true"]')) return null;
+    const nowPlaying = target.closest('[data-listen-context="now-playing"]');
+    if (nowPlaying) {
+      const track = session.playback?.track;
+      if (track?.uri) {
+        return {
+          type: 'track',
+          element: nowPlaying,
+          track,
+          playlistId: '',
+          contextUri: session.playback?.contextUri || '',
+        };
+      }
+    }
     const row = target.closest('[data-listen-context="track"]');
     if (row) {
       let track = null;
@@ -2299,10 +2387,17 @@ export function createListeningController(container, { settings, patchSettings, 
     }
   }
 
-  function openAddToPlaylistModal(track, trigger) {
+  async function openAddToPlaylistModal(track, trigger) {
     if (!track?.uri) return;
+    const entry = state.library.playlists;
+    if (state.status?.authorized && !entry.loaded && !entry.error) {
+      if (entry.loading) await (libraryLoads.get('playlists') || Promise.resolve());
+      else await loadLibrary('playlists');
+    }
+    if (!mounted) return;
     const playlists = (state.library.playlists.items || []).filter((item) => item?.id);
     const loading = state.library.playlists.loading && !playlists.length;
+    const loadError = state.library.playlists.error?.message || '';
     const listHtml = loading
       ? `<p class="listening-muted loading-line">${icon('refresh', 14)} Loading playlists…</p>`
       : playlists.length
@@ -2317,7 +2412,7 @@ export function createListeningController(container, { settings, patchSettings, 
               </button>`
             )
             .join('')}</div>`
-        : '<p class="listening-muted">No playlists loaded yet. Open Library, load Playlists, then try again.</p>';
+        : `<p class="listening-muted">${esc(loadError || 'No playlists loaded yet. Open Library, load Playlists, then try again.')}</p>`;
     openBaseModal({
       kind: 'listening-add-to-playlist',
       trigger,
@@ -2768,8 +2863,17 @@ export function createListeningController(container, { settings, patchSettings, 
   function playlistMenuGroups(playlist, trigger) {
     const canPlay = playerReady() && !state.busy && Boolean(playlist.uri);
     const link = safeExternalUrl(playlist.url);
+    const pinned = isPlaylistPinned(playlist.id);
     const groups = [
-      [{ label: 'Play playlist', iconName: 'play', disabled: !canPlay, run: () => playContext(playlist.uri) }],
+      [
+        { label: 'Play playlist', iconName: 'play', disabled: !canPlay, run: () => playContext(playlist.uri) },
+        {
+          label: pinned ? 'Unpin from top' : 'Pin to top of library',
+          iconName: 'pin',
+          disabled: !safeId(playlist.id),
+          run: () => togglePlaylistPin(playlist),
+        },
+      ],
       [
         {
           label: 'Edit details',
@@ -3389,7 +3493,7 @@ export function createListeningController(container, { settings, patchSettings, 
     <div class="spotify-player listening-player listening-dock" role="region" aria-label="Player">
       <div class="listening-dock-row">
         <div class="spotify-now listening-dock-now">
-          <div class="spotify-now-top">
+          <div class="spotify-now-top" data-listen-context="now-playing" tabindex="0" aria-haspopup="menu" title="Right-click or press Shift+F10 for track actions">
             ${art}
             <div class="spotify-meta">
               <p class="eyebrow">${hasTrack ? (playing ? 'Playing now' : 'Paused') : 'Ready'} <span class="eyebrow-slash">/</span> Spotify</p>
@@ -3567,7 +3671,7 @@ export function createListeningController(container, { settings, patchSettings, 
     } else if (entry.error) {
       playlists = `<div class="listening-inline-panel" role="alert">${icon('alert', 16)}<div><strong>Playlists did not load.</strong><p>${esc(entry.error.message)}</p></div><div class="listening-inline-actions"><button type="button" class="btn btn-outline btn-small" data-listening-action="library-refresh" data-focus-key="home-playlists-retry">Try again</button></div></div>`;
     } else if (entry.items.length) {
-      playlists = collectionGridHtml('playlist', entry.items.slice(0, 8));
+      playlists = collectionGridHtml('playlist', orderPlaylistsWithPins(entry.items).slice(0, 8));
     } else if (entry.loaded) {
       playlists = `<div class="listening-empty"><p class="listening-muted">No Spotify playlists yet. Search for music or open your library.</p></div>`;
     }
@@ -3624,7 +3728,10 @@ export function createListeningController(container, { settings, patchSettings, 
     }
     let content = '';
     if (kind === 'tracks') content = trackListHtml(entry.items, { contextUri: '', numbered: false });
-    else content = collectionGridHtml(kind === 'playlists' ? 'playlist' : kind === 'albums' ? 'album' : 'artist', entry.items);
+    else {
+      const items = kind === 'playlists' ? orderPlaylistsWithPins(entry.items) : entry.items;
+      content = collectionGridHtml(kind === 'playlists' ? 'playlist' : kind === 'albums' ? 'album' : 'artist', items);
+    }
     const footer = entry.loading
       ? `<p class="listening-muted loading-line">${icon('refresh', 13)} Loading more…</p>`
       : entry.nextOffset !== null && entry.nextOffset !== undefined
@@ -3650,12 +3757,13 @@ export function createListeningController(container, { settings, patchSettings, 
           subtitle = [Array.isArray(item.genres) ? item.genres.slice(0, 2).join(', ') : '', item.followers ? `${formatCount(item.followers)} followers` : ''].filter(Boolean).join(' · ') || 'Artist';
         }
         const kicker = type === 'playlist' ? 'Playlist' : type === 'album' ? 'Album' : 'Artist';
+        const pinned = type === 'playlist' && isPlaylistPinned(item.id);
         const contextAttrs = type === 'playlist' ? ` data-listen-context="playlist" data-listen-playlist="${playlistContextPayload(item)}"` : '';
-        return `<article class="listening-card"${contextAttrs}>
+        return `<article class="listening-card${pinned ? ' is-pinned' : ''}"${contextAttrs}>
           <button type="button" class="listening-card-hit" data-listening-action="open-detail" data-listening-type="${type}" data-listening-id="${esc(item.id)}" data-listening-title="${esc(title)}" data-focus-key="card-${type}-${esc(item.id)}" aria-label="Open ${type} ${esc(title)}">
             ${artMarkup({ imageUrl: item.imageUrl, title, toneKey: item.uri || item.id })}
             <span class="listening-card-copy">
-              <span class="listening-card-kicker">${kicker}</span>
+              <span class="listening-card-kicker">${kicker}${pinned ? `<span class="listening-pin-badge">${icon('pin', 10)}Pinned</span>` : ''}</span>
               <strong class="listening-card-title">${esc(title)}</strong>
               <small class="listening-card-meta">${esc(subtitle)}</small>
               ${description ? `<small class="listening-card-desc">${esc(description)}</small>` : ''}

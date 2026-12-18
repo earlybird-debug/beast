@@ -16,7 +16,7 @@
   pointer-events: none;
   contain: strict;
 }
-/* Slow drifting snow is painted on one low-frequency canvas layer (about 15 fps)
+/* Slow drifting snow is painted on one low-resolution canvas layer (about 8 fps)
    instead of dozens of animated elements with per-frame blur shadows. */
 .snow-canvas {
   display: block;

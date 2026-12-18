@@ -17,6 +17,34 @@ function scopeFromGrid(grid) {
   return { type: 'library' };
 }
 
+function sameScope(left, right) {
+  if (!left || !right || left.type !== right.type) return false;
+  return left.type === 'collection' ? left.collectionId === right.collectionId : true;
+}
+
+function cardFromTarget(target) {
+  if (!(target instanceof Element)) return null;
+  const direct = target.closest('.card-item, [data-card-wrap], [data-card-id]');
+  if (direct) return direct;
+  const cell = target.closest('.shelf-card-cell, .card-cell');
+  return cell?.querySelector('.card-item, [data-card-wrap], [data-card-id]') || null;
+}
+
+function activateManualSort(grid) {
+  if (!grid || grid.dataset.manualOrder === 'true') return;
+  const scope = scopeFromGrid(grid);
+  grid.dataset.manualOrder = 'true';
+  if (scope.type === 'collection') {
+    state.shelfSort = 'manual';
+    const select = document.querySelector('#shelf-sort');
+    if (select) select.value = 'manual';
+  } else {
+    state.filters.sort = 'manual';
+    const select = document.querySelector('#filter-sort');
+    if (select) select.value = 'manual';
+  }
+}
+
 function visibleIdsForGrid(grid) {
   if (!grid) return [];
   return Array.from(grid.querySelectorAll('[data-card-wrap]'))
@@ -113,6 +141,7 @@ function reorderByDrop(sourceGrid, draggedId, targetId, before) {
     showToast('Items changed while sorting. Refresh, then try again.');
     return;
   }
+  activateManualSort(sourceGrid);
   applyOrder(scope, full, draggedId);
   const label = before ? 'before' : 'after';
   const target = state.library.items.find((item) => item.id === targetId);
@@ -225,15 +254,11 @@ function onDragOver(event) {
   const target = event.target instanceof Element ? event.target : null;
   if (!target) return;
 
-  if (drag.manual && drag.sourceGrid && drag.scope) {
-    const card = target.closest('.card-item');
+  if (drag.scope) {
+    const card = cardFromTarget(target);
     const grid = card?.closest('[data-order-scope]');
-    if (
-      card &&
-      grid === drag.sourceGrid &&
-      grid.dataset.manualOrder === 'true' &&
-      card.dataset.cardWrap !== drag.id
-    ) {
+    const targetId = card?.dataset.cardWrap || card?.dataset.cardId || '';
+    if (card && grid && targetId && targetId !== drag.id && sameScope(scopeFromGrid(grid), drag.scope)) {
       event.preventDefault();
       event.dataTransfer.dropEffect = 'move';
       const rect = card.getBoundingClientRect();
@@ -262,19 +287,14 @@ function onDrop(event) {
     return;
   }
 
-  if (current.manual && current.sourceGrid && current.scope) {
-    const card = target.closest('.card-item');
+  if (current.scope) {
+    const card = cardFromTarget(target);
     const grid = card?.closest('[data-order-scope]');
-    if (
-      card &&
-      grid === current.sourceGrid &&
-      grid.dataset.manualOrder === 'true' &&
-      card.dataset.cardWrap !== current.id
-    ) {
+    const targetId = card?.dataset.cardWrap || card?.dataset.cardId || '';
+    if (card && grid && targetId && targetId !== current.id && sameScope(scopeFromGrid(grid), current.scope)) {
       event.preventDefault();
       const rect = card.getBoundingClientRect();
       const before = event.clientX < rect.left + rect.width / 2;
-      const targetId = card.dataset.cardWrap || '';
       endDrag();
       reorderByDrop(grid, current.id, targetId, before);
       return;

@@ -12,6 +12,8 @@ import {
   normalizeAppSettings,
   applyAppPreferences,
   markSettingsWrite,
+  isDesktop,
+  invokeTauri,
 } from './core.js';
 import { esc, icon, pad2, countLabel, localImageSrc } from './utils.js';
 import { shelfArtMarkup, shelfDisplayTitle } from './cards.js';
@@ -345,6 +347,16 @@ export function openSettingsModal(trigger = null, { slot = null, section = null,
           </span>
         </label>
         <p class="field-help">Closing the window with <strong>X</strong> hides Beast in the tray, so it keeps running. Choosing <strong>Quit</strong> in the tray menu fully exits Beast and stops its background work, including reminders and timers. Opening Beast again from the tray (<strong>Open Beast</strong>), Start Menu, or Windows Search brings the existing window back.</p>
+        <label class="switch-row" for="settings-launch-on-startup" data-settings-keywords="startup launch boot windows apps launch beast windows starts autostart">
+          <span class="switch-copy">
+            <span class="switch-title">Launch beast when Windows starts</span>
+            <span class="switch-desc">${isDesktop() ? 'Adds beast to your Windows startup apps for this account. No administrator rights are needed. Turn this off to remove it from startup.' : 'Available in the Windows desktop app.'}</span>
+          </span>
+          <span class="switch-control">
+            <input type="checkbox" id="settings-launch-on-startup" role="switch" ${settings.launchOnStartup === true ? 'checked' : ''} ${isDesktop() ? '' : 'disabled'} />
+            <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+          </span>
+        </label>
       </section>
 
       <section class="settings-section" id="settings-fonts" aria-labelledby="settings-fonts-title">
@@ -459,9 +471,11 @@ export function openSettingsModal(trigger = null, { slot = null, section = null,
       const resetSizing = layer.querySelector('#settings-reset-sizing');
       const motionInput = layer.querySelector('#settings-reduce-motion');
       const trayInput = layer.querySelector('#settings-close-to-tray');
+      const startupInput = layer.querySelector('#settings-launch-on-startup');
       const fontRadios = Array.from(layer.querySelectorAll('input[name="settings-label-font"]'));
       const fontCurrent = layer.querySelector('#settings-font-current');
       let fontSeq = 0;
+      let startupSeq = 0;
 
       /* Settings pages: move every existing section into its page, then wire the rail and search. */
       const pagesContent = layer.querySelector('.settings-pages-content');
@@ -473,7 +487,6 @@ export function openSettingsModal(trigger = null, { slot = null, section = null,
       const searchNote = layer.querySelector('#settings-search-note');
       let activePage = initialPage;
       const pageById = (pageId) => pages.find((page) => page.dataset.settingsPage === pageId) || null;
-      const pageInfoById = (pageId) => SETTINGS_PAGES.find((page) => page.id === pageId) || null;
 
       if (sectionPool) {
         for (const page of SETTINGS_PAGES) {
@@ -487,7 +500,29 @@ export function openSettingsModal(trigger = null, { slot = null, section = null,
         sectionPool.remove();
       }
 
+      const SEARCH_PRIMARY_SELECTOR =
+        '.switch-row, .field, .range-field, .layout-option, .font-option, .seasonal-option, .button-style-option, .module-switch, .context-setting-row, .appearance-color-row, .appearance-preview-card, .collection-palette-row, .shelf-settings-tab, .settings-data-row, .font-group, .settings-subsection, .context-settings-group, .settings-card, .settings-row';
+      const SEARCH_HIT_SELECTOR = `${SEARCH_PRIMARY_SELECTOR}, .settings-section-head, .settings-lede, .settings-section`;
+      const searchState = { query: '', queryLower: '', matches: [], pageCounts: new Map(), cursor: -1 };
+
+      const unwrapSearchMarks = () => {
+        layer.querySelectorAll('mark.settings-search-hit').forEach((mark) => {
+          const parent = mark.parentNode;
+          if (!parent) return;
+          parent.replaceChild(document.createTextNode(mark.textContent || ''), mark);
+          parent.normalize();
+        });
+      };
+
+      const clearSearchHighlights = () => {
+        unwrapSearchMarks();
+        layer.querySelectorAll('.is-search-hit, .is-search-current').forEach((element) => {
+          element.classList.remove('is-search-hit', 'is-search-current');
+        });
+      };
+
       const resetSearchMarks = () => {
+        clearSearchHighlights();
         pages.forEach((page) => {
           const label = page.querySelector('.settings-search-page-label');
           if (label) {
@@ -505,12 +540,32 @@ export function openSettingsModal(trigger = null, { slot = null, section = null,
         pageTabs.forEach((tab) => tab.classList.remove('has-matches'));
       };
 
+      const scrollTabIntoView = (tab) => {
+        const rail = tab?.closest('.settings-pages');
+        if (!rail) return;
+        const tabRect = tab.getBoundingClientRect();
+        const railRect = rail.getBoundingClientRect();
+        if (tabRect.left >= railRect.left && tabRect.right <= railRect.right) return;
+        const reduceMotion =
+          window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || state.library.settings?.reduceMotion === true;
+        const left = rail.scrollLeft + (tabRect.left - railRect.left) - (rail.clientWidth - tabRect.width) / 2;
+        rail.scrollTo({
+          left: Math.max(0, Math.min(left, Math.max(0, rail.scrollWidth - rail.clientWidth))),
+          behavior: reduceMotion ? 'auto' : 'smooth',
+        });
+      };
+
       const showPage = (pageId, { focusTab = false, scroll = true } = {}) => {
         const nextPage = pageById(pageId) ? pageId : 'shelves';
         activePage = nextPage;
         pagesContent.classList.remove('is-searching');
         if (searchNote) searchNote.hidden = true;
         resetSearchMarks();
+        searchState.query = '';
+        searchState.queryLower = '';
+        searchState.matches = [];
+        searchState.pageCounts = new Map();
+        searchState.cursor = -1;
         pageTabs.forEach((tab) => {
           const on = tab.dataset.settingsPageTab === nextPage;
           tab.classList.toggle('is-active', on);
@@ -523,11 +578,179 @@ export function openSettingsModal(trigger = null, { slot = null, section = null,
         layer.querySelector('.settings-shell')?.setAttribute('data-settings-page', nextPage);
         layer.querySelector('.settings-modal')?.setAttribute('data-settings-page', nextPage);
         pagesContent.scrollTop = 0;
-        if (focusTab) pageTabs.find((tab) => tab.dataset.settingsPageTab === nextPage)?.focus({ preventScroll: true });
+        if (focusTab) {
+          const nextTab = pageTabs.find((tab) => tab.dataset.settingsPageTab === nextPage);
+          nextTab?.focus({ preventScroll: true });
+          if (nextTab) scrollTabIntoView(nextTab);
+        }
         if (scroll) {
           const pageElement = pageById(nextPage);
           if (pageElement) pageElement.scrollTop = 0;
         }
+      };
+
+      const markSearchText = (root, query) => {
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        const nodes = [];
+        while (walker.nextNode()) {
+          const node = walker.currentNode;
+          const text = node.nodeValue || '';
+          if (!text.trim()) continue;
+          const parent = node.parentElement;
+          if (!parent) continue;
+          if (parent.closest('input, textarea, select, option, script, style, mark.settings-search-hit')) continue;
+          if (!text.toLowerCase().includes(query)) continue;
+          nodes.push(node);
+        }
+        nodes.forEach((node) => {
+          const text = node.nodeValue || '';
+          const lower = text.toLowerCase();
+          const fragment = document.createDocumentFragment();
+          let start = 0;
+          let index = lower.indexOf(query);
+          if (index < 0) return;
+          while (index >= 0) {
+            if (index > start) fragment.appendChild(document.createTextNode(text.slice(start, index)));
+            const mark = document.createElement('mark');
+            mark.className = 'settings-search-hit';
+            mark.textContent = text.slice(index, index + query.length);
+            fragment.appendChild(mark);
+            start = index + query.length;
+            index = lower.indexOf(query, start);
+          }
+          if (start < text.length) fragment.appendChild(document.createTextNode(text.slice(start)));
+          node.parentNode?.replaceChild(fragment, node);
+        });
+      };
+
+      const keywordTokens = (text) =>
+        String(text || '')
+          .toLowerCase()
+          .split(/[^a-z0-9]+/)
+          .filter(Boolean);
+
+      const keywordTextMatches = (text, query) => {
+        const queryTokens = String(query || '')
+          .toLowerCase()
+          .split(/\s+/)
+          .filter(Boolean);
+        if (!queryTokens.length) return false;
+        const tokens = keywordTokens(text);
+        return queryTokens.every((token) => tokens.includes(token));
+      };
+
+      const sectionKeywordMatch = (section, query) => {
+        const sources = [
+          section.dataset.settingsKeywords || '',
+          ...Array.from(section.querySelectorAll('[data-settings-keywords]')).map((element) => element.dataset.settingsKeywords || ''),
+        ];
+        return sources.some((text) => keywordTextMatches(text, query));
+      };
+
+      const markSearchHits = (page, query) => {
+        const rawHits = [];
+        const seen = new Set();
+        const addHit = (hit) => {
+          if (!hit || seen.has(hit)) return;
+          seen.add(hit);
+          rawHits.push(hit);
+        };
+        page.querySelectorAll('mark.settings-search-hit').forEach((mark) => {
+          addHit(mark.closest(SEARCH_HIT_SELECTOR) || mark.closest('.settings-section'));
+        });
+        page.querySelectorAll('[data-settings-keywords]').forEach((element) => {
+          if (keywordTextMatches(element.dataset.settingsKeywords, query)) {
+            addHit(element.closest(SEARCH_HIT_SELECTOR) || element);
+          }
+        });
+        // Keep only the most specific outlines so a matched parent section does
+        // not draw another outline around its already-highlighted child row.
+        const hits = rawHits.filter((hit) => !rawHits.some((other) => other !== hit && hit.contains(other)));
+        hits.forEach((hit) => hit.classList.add('is-search-hit'));
+        return hits;
+      };
+
+      const showSearchPage = (pageId, { jump = true, matchIndex = null } = {}) => {
+        const page = pageById(pageId) || pageById(activePage);
+        if (!page) return;
+        activePage = page.dataset.settingsPage;
+        pageTabs.forEach((tab) => {
+          const on = tab.dataset.settingsPageTab === activePage;
+          tab.classList.toggle('is-active', on);
+          tab.setAttribute('aria-selected', String(on));
+          tab.tabIndex = on ? 0 : -1;
+        });
+        pages.forEach((entry) => {
+          entry.hidden = entry !== page;
+        });
+        layer.querySelector('.settings-shell')?.setAttribute('data-settings-page', activePage);
+        layer.querySelector('.settings-modal')?.setAttribute('data-settings-page', activePage);
+        const activeTab = pageTabs.find((tab) => tab.dataset.settingsPageTab === activePage);
+        if (activeTab) scrollTabIntoView(activeTab);
+        clearSearchHighlights();
+        markSearchText(page, searchState.queryLower);
+        const hits = markSearchHits(page, searchState.queryLower);
+        const total = searchState.matches.length;
+        const matchedPages = [...searchState.pageCounts.values()].filter((count) => count > 0).length;
+        const index = jump
+          ? Number.isInteger(matchIndex)
+            ? matchIndex
+            : searchState.matches.findIndex((match) => match.pageId === activePage)
+          : -1;
+        const match = index >= 0 ? searchState.matches[index] : null;
+        if (match) searchState.cursor = index;
+        let target = null;
+        if (match?.section?.isConnected) {
+          const hitElements = Array.from(match.section.querySelectorAll('.is-search-hit'));
+          target =
+            hitElements.find((element) => element.matches(SEARCH_PRIMARY_SELECTOR)) ||
+            hitElements.find((element) => element.matches('.settings-section-head')) ||
+            hitElements[0] ||
+            (match.section.classList.contains('is-search-hit') ? match.section : null);
+        }
+        target = target || hits[0] || page;
+        if (searchNote) {
+          if (!total) {
+            searchNote.textContent = `No settings match “${searchState.query}”.`;
+          } else {
+            const countText = `${total} ${total === 1 ? 'match' : 'matches'} on ${matchedPages} ${matchedPages === 1 ? 'page' : 'pages'} for “${searchState.query}”. Press Enter to jump to the next match.`;
+            if (jump && match) {
+              const pageName = activeTab?.querySelector('.settings-page-name')?.textContent?.trim() || '';
+              const labelElement = target?.querySelector?.(
+                '.switch-title, .field-label, .font-group-label, .settings-subhead, .shelf-tab-name'
+              );
+              const optionName =
+                labelElement?.textContent?.trim() ||
+                match.section.querySelector('.settings-section-head h3, .settings-section-head h4, h3, h4')?.textContent?.trim() ||
+                '';
+              const where = [`Match ${index + 1} of ${total}`, pageName, optionName].filter(Boolean).join(' · ');
+              searchNote.textContent = `${where}. ${countText}`;
+            } else {
+              searchNote.textContent = countText;
+            }
+          }
+        }
+        if (!jump) return;
+        target.classList.add('is-search-current');
+        requestAnimationFrame(() => {
+          if (!target.isConnected) return;
+          const top = target.getBoundingClientRect().top - pagesContent.getBoundingClientRect().top + pagesContent.scrollTop - 96;
+          const reduceMotion =
+            window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || state.library.settings?.reduceMotion === true;
+          pagesContent.scrollTo({ top: Math.max(0, top), behavior: reduceMotion ? 'auto' : 'smooth' });
+        });
+      };
+
+      const scoreSearchSection = (section, query) => {
+        let score = 1;
+        const primary = Array.from(section.querySelectorAll(SEARCH_PRIMARY_SELECTOR));
+        if (primary.some((element) => element.textContent.toLowerCase().includes(query))) score += 4;
+        if (sectionKeywordMatch(section, query)) score += 5;
+        const labels = section.querySelectorAll(
+          'h3, h4, .eyebrow, .switch-title, .field-label, .font-group-label, .settings-subhead, .shelf-tab-name'
+        );
+        if (Array.from(labels).some((element) => element.textContent.toLowerCase().includes(query))) score += 10;
+        return score;
       };
 
       const runSearch = () => {
@@ -538,62 +761,65 @@ export function openSettingsModal(trigger = null, { slot = null, section = null,
           showPage(activePage, { scroll: false });
           return;
         }
+        resetSearchMarks();
         pagesContent.classList.add('is-searching');
         if (searchNote) searchNote.hidden = false;
-        pageTabs.forEach((tab) => {
-          const on = tab.dataset.settingsPageTab === activePage;
-          tab.classList.remove('is-active', 'has-matches');
-          tab.setAttribute('aria-selected', 'false');
-          tab.tabIndex = on ? 0 : -1;
-        });
-        let total = 0;
-        let matchedPageCount = 0;
+        const matches = [];
+        const pageCounts = new Map();
         pages.forEach((page) => {
-          let matches = 0;
+          const pageId = page.dataset.settingsPage;
+          let count = 0;
           page.querySelectorAll('.settings-section').forEach((section) => {
-            const match = section.textContent.toLowerCase().includes(query);
-            section.hidden = !match;
-            if (match) matches += 1;
+            if (section.textContent.toLowerCase().includes(query) || sectionKeywordMatch(section, query)) {
+              count += 1;
+              matches.push({ pageId, section, score: scoreSearchSection(section, query) });
+            }
           });
-          const pageInfo = pageInfoById(page.dataset.settingsPage);
-          const label = page.querySelector('.settings-search-page-label');
-          if (label) {
-            label.hidden = matches === 0;
-            label.textContent = matches
-              ? `${pageInfo?.label || 'Settings'} · ${matches} ${matches === 1 ? 'match' : 'matches'}`
-              : '';
-          }
-          const badge = layer.querySelector(`[data-page-match="${page.dataset.settingsPage}"]`);
+          pageCounts.set(pageId, count);
+          const badge = layer.querySelector(`[data-page-match="${pageId}"]`);
           if (badge) {
-            badge.hidden = matches === 0;
-            badge.textContent = String(matches);
+            badge.hidden = count === 0;
+            badge.textContent = String(count);
           }
-          if (matches > 0) {
-            pageTabs.find((tab) => tab.dataset.settingsPageTab === page.dataset.settingsPage)?.classList.add('has-matches');
-          }
-          page.hidden = matches === 0;
-          if (matches > 0) {
-            total += matches;
-            matchedPageCount += 1;
-          }
+          pageTabs.find((tab) => tab.dataset.settingsPageTab === pageId)?.classList.toggle('has-matches', count > 0);
         });
-        if (searchNote) {
-          searchNote.textContent = total
-            ? `${total} ${total === 1 ? 'setting' : 'settings'} on ${matchedPageCount} ${matchedPageCount === 1 ? 'page' : 'pages'} match “${raw}”.`
-            : `No settings match “${raw}”.`;
+        matches.sort((left, right) => right.score - left.score);
+        searchState.query = raw;
+        searchState.queryLower = query;
+        searchState.matches = matches;
+        searchState.pageCounts = pageCounts;
+        searchState.cursor = -1;
+        if (!matches.length) {
+          showSearchPage(activePage, { jump: false });
+          pagesContent.scrollTop = 0;
+          return;
         }
-        pagesContent.scrollTop = 0;
+        const bestScore = matches[0]?.score || 0;
+        const currentIndex = matches.findIndex((match) => match.pageId === activePage && match.score === bestScore);
+        const targetIndex = currentIndex >= 0 ? currentIndex : 0;
+        showSearchPage(matches[targetIndex].pageId, { jump: true, matchIndex: targetIndex });
+      };
+
+      const activatePageTab = (pageId, { focusTab = false } = {}) => {
+        if (searchState.queryLower) {
+          const matchIndex = searchState.matches.findIndex((match) => match.pageId === pageId);
+          if (matchIndex >= 0) {
+            searchState.cursor = matchIndex;
+            showSearchPage(pageId, { jump: true, matchIndex });
+            if (focusTab) pageTabs.find((tab) => tab.dataset.settingsPageTab === pageId)?.focus({ preventScroll: true });
+            return;
+          }
+          if (searchInput) searchInput.value = '';
+          if (searchClear) searchClear.hidden = true;
+        }
+        showPage(pageId, { focusTab });
       };
 
       pageTabs.forEach((tab, index) => {
         tab.addEventListener(
           'click',
           () => {
-            if (searchInput?.value) {
-              searchInput.value = '';
-              if (searchClear) searchClear.hidden = true;
-            }
-            showPage(tab.dataset.settingsPageTab);
+            activatePageTab(tab.dataset.settingsPageTab);
           },
           { signal }
         );
@@ -607,12 +833,7 @@ export function openSettingsModal(trigger = null, { slot = null, section = null,
             else if (event.key === 'End') nextIndex = pageTabs.length - 1;
             else if (event.key === 'ArrowDown' || event.key === 'ArrowRight') nextIndex = (index + 1) % pageTabs.length;
             else nextIndex = (index - 1 + pageTabs.length) % pageTabs.length;
-            const nextTab = pageTabs[nextIndex];
-            if (searchInput?.value) {
-              searchInput.value = '';
-              if (searchClear) searchClear.hidden = true;
-            }
-            showPage(nextTab.dataset.settingsPageTab, { focusTab: true });
+            activatePageTab(pageTabs[nextIndex].dataset.settingsPageTab, { focusTab: true });
           },
           { signal }
         );
@@ -622,6 +843,15 @@ export function openSettingsModal(trigger = null, { slot = null, section = null,
       searchInput?.addEventListener(
         'keydown',
         (event) => {
+          if (event.key === 'Enter' && searchState.queryLower && searchState.matches.length) {
+            event.preventDefault();
+            const step = event.shiftKey ? -1 : 1;
+            const nextIndex = (searchState.cursor + step + searchState.matches.length) % searchState.matches.length;
+            const match = searchState.matches[nextIndex];
+            searchState.cursor = nextIndex;
+            showSearchPage(match.pageId, { jump: true, matchIndex: nextIndex });
+            return;
+          }
           if (event.key === 'Escape' && searchInput.value) {
             event.preventDefault();
             event.stopPropagation();
@@ -1151,6 +1381,56 @@ export function openSettingsModal(trigger = null, { slot = null, section = null,
             showToast(error?.message || 'Could not change the tray setting.');
           } finally {
             trayInput.disabled = false;
+          }
+        },
+        { signal }
+      );
+
+      /* Windows startup behavior */
+      if (startupInput && isDesktop()) {
+        const statusSeq = ++startupSeq;
+        invokeTauri('startup_status')
+          .then((status) => {
+            if (signal.aborted || startupSeq !== statusSeq) return;
+            startupInput.checked = Boolean(status?.enabled);
+            startupInput.disabled = !status?.supported;
+          })
+          .catch(() => {
+            if (signal.aborted || startupSeq !== statusSeq) return;
+            startupInput.disabled = true;
+          });
+      }
+      startupInput?.addEventListener(
+        'change',
+        async () => {
+          if (!isDesktop()) return;
+          const toggleSeq = ++startupSeq;
+          const next = startupInput.checked;
+          startupInput.disabled = true;
+          try {
+            const status = await invokeTauri('set_startup_enabled', { enabled: next });
+            if (signal.aborted || startupSeq !== toggleSeq) return;
+            const enabled = Boolean(status?.enabled ?? next);
+            startupInput.checked = enabled;
+            try {
+              const data = await api('/api/settings', { method: 'PATCH', body: { launchOnStartup: enabled } });
+              state.library.settings = normalizeAppSettings(data.settings);
+              markSettingsWrite();
+            } catch {
+              /* The Windows startup entry is the source of truth. */
+            }
+            if (signal.aborted || startupSeq !== toggleSeq) return;
+            showToast(
+              enabled
+                ? 'beast will launch when you sign in to Windows.'
+                : 'beast will no longer launch when you sign in to Windows.'
+            );
+          } catch (error) {
+            if (signal.aborted || startupSeq !== toggleSeq) return;
+            startupInput.checked = !next;
+            showToast(error?.message || 'Could not change the startup setting.');
+          } finally {
+            if (!signal.aborted && startupSeq === toggleSeq) startupInput.disabled = false;
           }
         },
         { signal }

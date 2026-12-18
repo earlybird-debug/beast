@@ -5,6 +5,7 @@ import { esc, icon, typeLabel } from './utils.js';
 import { ensureHub, formatRelative } from './hub.js';
 import { loadAudioDevices, loadPeripherals, deviceStatusSummary } from './devices.js';
 import { refreshReminders } from './reminders.js';
+import { staticIconSrc } from './launcher.js';
 
 let loadingPromise = null;
 
@@ -39,7 +40,7 @@ function favoritesBody() {
   return `<div class="home-chip-grid">${favorites
     .slice(0, 6)
     .map(
-      (entry) => `<button type="button" class="home-panel-chip" data-launcher-launch="${esc(entry.id)}" title="Launch ${esc(entry.name)}"><span class="home-chip-icon">${entry.icon ? `<img src="${esc(entry.icon)}" alt="" />` : icon('gamepad', 16)}</span><span><strong>${esc(entry.name)}</strong><small>${esc(entry.category || 'App')}</small></span></button>`
+      (entry) => `<button type="button" class="home-panel-chip" data-launcher-launch="${esc(entry.id)}" title="Launch ${esc(entry.name)}"><span class="home-chip-icon">${entry.icon ? `<img src="${esc(staticIconSrc(entry.icon))}" alt="" />` : icon('gamepad', 16)}</span><span><strong>${esc(entry.name)}</strong><small>${esc(entry.category || 'App')}</small></span></button>`
     )
     .join('')}</div>`;
 }
@@ -95,7 +96,7 @@ function gamesBody() {
   if (!entries.length) return '<p class="field-help">Add a game or app in Games &amp; Apps to launch it from here.</p>';
   return `<div class="home-panel-list">${entries
     .map(
-      (entry) => `<div class="home-panel-row home-panel-row--static"><span class="home-row-icon">${entry.icon ? `<img src="${esc(entry.icon)}" alt="" />` : icon('gamepad', 14)}</span><span class="home-row-copy"><strong>${esc(entry.name)}</strong><small>${entry.lastPlayedAt ? `Last played ${esc(formatRelative(entry.lastPlayedAt))}` : 'Not launched through beast yet'}</small></span><button type="button" class="btn btn-outline btn-small" data-launcher-launch="${esc(entry.id)}">${icon('play', 13)} Launch</button></div>`
+      (entry) => `<div class="home-panel-row home-panel-row--static"><span class="home-row-icon">${entry.icon ? `<img src="${esc(staticIconSrc(entry.icon))}" alt="" />` : icon('gamepad', 14)}</span><span class="home-row-copy"><strong>${esc(entry.name)}</strong><small>${entry.lastPlayedAt ? `Last played ${esc(formatRelative(entry.lastPlayedAt))}` : 'Not launched through beast yet'}</small></span><button type="button" class="btn btn-outline btn-small" data-launcher-launch="${esc(entry.id)}">${icon('play', 13)} Launch</button></div>`
     )
     .join('')}</div>`;
 }
