@@ -2,7 +2,9 @@
 
 <img src="public/app-icon.png" alt="Beast app icon" width="72" align="right">
 
-**A calm, local-first Windows home for links, images, and passing thoughts.**
+**lightweight, user-focused, local-first Windows home/dashboard for everything you need. (with expansion planned)**
+
+**(!!) VERY UNPOLISHED AND UNFINISHED PROJECT, POSSIBLE COMPLETE OVERHAULS IN THE FUTURE. IF YOU HAVE ANY ISSUES FEEL FREE TO MESSAGE ME ON DISCORD @EQUIVALENTEXCHANGE. (!!)**
 
 [**Download latest stable build**](https://github.com/earlybird-debug/beast/releases/download/v0.3.3/beast_0.3.3_x64-setup.exe) · [Getting started](#getting-started) · [Screenshots](#screenshots) · [All releases](https://github.com/earlybird-debug/beast/releases)
 
