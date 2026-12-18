@@ -66,6 +66,10 @@ const requestedPort = Number(process.env.PORT);
 const PORT =
   Number.isInteger(requestedPort) && requestedPort > 0 && requestedPort <= 65535 ? requestedPort : 4173;
 const HOST = process.env.HOST || '127.0.0.1';
+if (!['127.0.0.1', 'localhost', '::1'].includes(HOST.toLowerCase())) {
+  console.error('HOST must be a loopback address: 127.0.0.1, localhost, or ::1.');
+  process.exit(1);
+}
 
 // The desktop launcher keeps a stdin pipe open. If the window process exits or
 // crashes, the pipe closes and this server stops instead of staying orphaned.

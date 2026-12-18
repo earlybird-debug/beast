@@ -1,6 +1,10 @@
 # Local library data, uploads, backups, tokens, and custom icons
 data/
 
+# Local-only agent notes and creator history
+AGENTS.md
+CHANGELOG.md
+
 # Review notes, screenshots, backups, and release staging
 review/
 # Creator-only provider/OAuth/account notes stay local and are never published
@@ -13,7 +17,8 @@ desktop/dist/
 desktop/src-tauri/target/
 desktop/src-tauri/runtime/
 desktop/src-tauri/gen/
-desktop/src-tauri/frontend/
+desktop/src-tauri/frontend/*
+!desktop/src-tauri/frontend/index.html
 
 # Local environment and secrets
 .env

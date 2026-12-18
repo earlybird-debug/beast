@@ -6,11 +6,11 @@ All bundled font files in `public/fonts/` are distributed under the SIL Open Fon
 
 ## Application icon artwork
 
-The beast application icon (`public/app-icon.png`, `desktop/app-icon.png`, and the generated files in `desktop/src-tauri/icons/`) is custom artwork supplied for this project. It is **not** covered by the MIT license that applies to the source code. It is included so the app and its official builds display the intended icon. If you fork or redistribute beast, replace the icon artwork with your own asset unless you have permission from the artwork's rights holder.
+The Beast application icon (`public/app-icon.png` and the generated files in `desktop/src-tauri/icons/`) is custom artwork supplied for this project. It is **not** covered by the MIT license that applies to the source code. It is included so the app and its official builds display the intended icon. If you fork or redistribute Beast, replace the icon artwork with your own asset unless you have permission from the artwork's rights holder.
 
 ## Welcome symbol artwork
 
-The welcome-page symbol (`public/welcome-symbol.png`) is derived from custom artwork supplied for this project. It is **not** covered by the MIT license that applies to the source code. The unchanged source copy is kept in the project's review materials and is not part of the public source repository or release assets. To use a different symbol, replace `public/welcome-symbol.png` with your own transparent white-alpha mask (or convert a dark-on-white source with `scripts/make-welcome-symbol.ps1`).
+The welcome-page symbol (`public/welcome-symbol.png`) is derived from custom artwork supplied for this project. It is **not** covered by the MIT license that applies to the source code. To use a different symbol, replace `public/welcome-symbol.png` with your own transparent white-alpha mask.
 
 ## Dependencies
 
@@ -32,4 +32,4 @@ Beast's Devices & Peripherals page uses Windows APIs directly (Core Audio for au
 - **Wooting Analog SDK** — <https://github.com/WootingKb/wooting-analog-sdk> — MPL-2.0; it exposes analog input readings, not lighting, DPI, or profile configuration.
 - **Logitech G Developer Alliance** — <https://www.logitechg.com/en-ch/programs/developer-alliance> — the Logitech G SDK is proprietary and requires a developer agreement.
 
-A brand name does not mean every device from that brand is supported. Devices that need a vendor app are labelled **Requires manufacturer software**, **Status only**, or **Unsupported** with a shortcut to the relevant Windows or manufacturer settings or official page. No vendor SDK, driver, firmware utility, or community adapter code is bundled or redistributed; the links for AULA Toolkit and OpenRazer for Windows point to separate third-party projects under their own licenses. User-facing support details and verified/untested limits are in `docs/DEVICES.md`.
+A brand name does not mean every device from that brand is supported. Devices that need a vendor app are labelled **Requires manufacturer software**, **Status only**, or **Unsupported** with a shortcut to the relevant Windows or manufacturer settings or official page. No vendor SDK, driver, firmware utility, or community adapter code is bundled or redistributed. User-facing support details and limits are in `docs/DEVICES.md`.

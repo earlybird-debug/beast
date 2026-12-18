@@ -1854,6 +1854,12 @@ fn set_audio_profile_shortcut(
     Ok(audio_profile_shortcut_status(app))
 }
 
+fn is_app_navigation(target: &tauri::Url, port: u16) -> bool {
+    target.scheme() == "http"
+        && target.host_str() == Some("127.0.0.1")
+        && target.port() == Some(port)
+}
+
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let config_dir = app
         .path()
@@ -1896,6 +1902,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                 .resizable(true)
                 .theme(Some(tauri::Theme::Dark))
                 .background_color(tauri::window::Color(0, 5, 5, 255))
+                .on_navigation(move |target| is_app_navigation(target, port))
                 .build()?;
             #[cfg(windows)]
             apply_dwm_title_bar(&window);
@@ -2214,6 +2221,20 @@ mod tests {
             .expect("decode chunked");
         assert_eq!(body, "{\"ok\":true,\"a\":1}");
         assert!(decode_chunked_body("zz\r\n").is_err());
+    }
+
+    #[test]
+    fn app_navigation_allows_only_the_local_server_origin() {
+        let allowed: tauri::Url = "http://127.0.0.1:49773/spotify?x=1".parse().unwrap();
+        assert!(is_app_navigation(&allowed, 49773));
+        let other_port: tauri::Url = "http://127.0.0.1:49774/".parse().unwrap();
+        assert!(!is_app_navigation(&other_port, 49773));
+        let localhost: tauri::Url = "http://localhost:49773/".parse().unwrap();
+        assert!(!is_app_navigation(&localhost, 49773));
+        let https: tauri::Url = "https://127.0.0.1:49773/".parse().unwrap();
+        assert!(!is_app_navigation(&https, 49773));
+        let external: tauri::Url = "https://example.com/".parse().unwrap();
+        assert!(!is_app_navigation(&external, 49773));
     }
 
     #[test]
