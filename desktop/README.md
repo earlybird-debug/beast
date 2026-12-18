@@ -2,7 +2,9 @@
 
 A Windows desktop wrapper around the same local `server.js` and `public/` UI. It starts the bundled Node executable on a free `127.0.0.1` port, stores data under `%LOCALAPPDATA%\com.beast.desktop\data`, and opens the app in a native window titled `beast`.
 
-By default, closing the window hides beast in the Windows system tray and leaves it running so reminders and timers stay active. The tray icon opens the window on left click; its menu has **Open beast**, **Reminders**, and **Quit**. **Quit** stops the reminder scheduler, exits, stops the child server, and releases the single-instance lock. With **Settings → Close to tray** turned off, closing the window exits beast the same way. Launching a second copy while one is open exits immediately and writes `Another beast desktop window is already running.` to `desktop.log`.
+By default, closing the window with **X** hides beast in the Windows system tray and leaves it running so reminders and timers stay active. The tray icon opens the window on left click; its menu has **Open Beast**, **Reminders**, and **Quit**. **Quit** stops the reminder scheduler, exits, stops the child server, and releases the single-instance lock. With **Settings → Close to tray** turned off, closing the window exits beast the same way.
+
+Launching beast again while it is running (from Windows Search, the Start Menu shortcut named **Beast**, or another copy) sends an activation request to the existing instance over the single-instance port. The existing window is restored if minimized, shown, and focused; the second process then exits without starting a window, server, or background process. If the running instance has not created its window yet, the activation waits briefly. After **Quit**, the port is released and the next launch starts a fresh instance.
 
 ## What the desktop wrapper adds
 
@@ -16,20 +18,21 @@ By default, closing the window hides beast in the Windows system tray and leaves
 - **Hub commands (`extras.rs`):** `clipboard_read` reads text or an encoded PNG image via `arboard` (40 MP limit, clear error for empty/oversized images); `pick_project_path` picks a project file/folder with `rfd`; `open_folder` and `open_settings_page` open validated paths or Windows settings URIs (`sound`, `bluetooth`, `devices`, `apps`, `mouse`, `keyboard`, etc.) through `ShellExecuteW`; `secret_set`/`secret_get`/`secret_delete` use Windows Credential Manager for the single allowed entry `beast:steam-api-key`; `audio_list_devices`/`audio_set_volume`/`audio_set_mute` use Windows Core Audio endpoint interfaces for explicit user volume/mute controls; `audio_list_sessions`/`audio_set_session_volume`/`audio_set_session_mute` control active app audio sessions; `audio_profile_shortcut_status`/`set_audio_profile_shortcut` register a saved audio profile shortcut that applies even while beast is hidden in the tray; `manufacturer_app_status`/`open_manufacturer_app` check allowlisted install paths and open known manufacturer apps or official pages. Scanning itself performs no hardware writes.
 - **Peripheral scan:** `server.js` invokes the bundled `device-scan.ps1` read-only PowerShell PnP query. It returns at most 80 peripherals with name, maker, class, connection type, status, and vendor/product IDs — no serial numbers or full device paths. Full hardware control is limited to Windows audio endpoints; other devices are labelled **Direct control**, **Status only**, **Requires manufacturer software**, or **Unsupported** and link to Windows/manufacturer settings. No vendor SDK, firmware tool, or input hook is bundled.
 - **Playtime watcher:** after a game/app is launched through Games & Apps, the desktop server polls local processes (about every 6 seconds, with a short startup check) and records `playtimeMs` and `lastPlayedAt` for the launcher entry. Games & Apps cards and the Home games panel show Beast-tracked playtime separately from optional Steam-reported time. Resetting this measurement never changes the launched program.
-- **Tray and toast click paths verified:** real mouse clicks through the Windows tray overflow menu confirm **Open beast**, **Reminders**, and **Quit**; toasts confirm **Snooze 10 min**, **Done**, and **Open**. `review/tools/test-desktop-clicks.mjs` reports 14/14 checks on Windows 11 (tray menu, toast actions, restart/focus, process exit, and local server stop).
+- **Tray and toast click paths verified:** real mouse clicks through the Windows tray overflow menu confirm **Open Beast**, **Reminders**, and **Quit**; toasts confirm **Snooze 10 min**, **Done**, and **Open**. `review/tools/test-desktop-clicks.mjs` reports 14/14 checks on Windows 11 (tray menu, toast actions, restart/focus, process exit, and local server stop).
+- **Reopen from Windows Search and the Start Menu:** the NSIS hook (`src-tauri/nsis/installer-hooks.nsh`) creates one Start Menu shortcut named **Beast** (with the app identifier used for notifications) and removes the old lowercase shortcut. It runs on fresh installs and silent updates. Uninstall removes the **Beast** shortcut when it targets this install. `scripts/portable-shortcut.ps1 -PortableDir <folder>` adds an optional **Beast** Start Menu shortcut for a portable copy, and `-Remove` removes it only when it still targets that portable copy. The runtime custom-icon updater also refreshes this shortcut like other beast shortcuts.
 - **Secure updater:** `tauri-plugin-updater` checks the configured GitHub Releases endpoint and verifies signed packages with the public key in `tauri.conf.json`. Custom commands expose status, check, install, progress, restart, and post-restart completion confirmation. Before install runs, the bundled Node server is stopped and fully exited so runtime files are not locked. If the installer cannot start, the server restarts on the same local port so the app stays usable. The real older-build → published 0.2.0 update was verified; see [../docs/UPDATER.md](../docs/UPDATER.md).
 - **Default icon:** the bundled Ichigo artwork (`src-tauri/icons/icon.ico`, `../public/app-icon.png`, `../desktop/app-icon.png`, from `ichigocourage.jpg`) is the default for outside installers, not the `b.` logo. Replacing those assets and rebuilding changes the default for future installs. The executable/installer icon is not rewritten by the runtime icon picker; `Settings → App icon` updates the running window, taskbar, and matching shortcuts.
 
 ## Ready-to-run copies
 
-Published release assets live on GitHub Releases, not in the repository. The latest published stable release is **0.3.1**:
+Published release assets live on GitHub Releases, not in the repository. The latest published stable release is **0.3.2**:
 
-- `beast_0.3.1_x64-setup.exe` — per-user NSIS installer. Installs under `%LOCALAPPDATA%\beast` and adds a Start Menu shortcut.
-- `beast_0.3.1_x64-setup.exe.sig` — updater signature for the installer.
+- `beast_0.3.2_x64-setup.exe` — per-user NSIS installer. Installs under `%LOCALAPPDATA%\beast` and adds a Start Menu shortcut named **Beast**.
+- `beast_0.3.2_x64-setup.exe.sig` — updater signature for the installer.
 - `latest.json` — updater manifest pointing at the release asset.
 - `SHA256SUMS.txt` — checksums for the release assets.
 
-Release page: <https://github.com/earlybird-debug/beast/releases/tag/v0.3.1>. Ask before any public push or release; when approved, update GitHub wherever necessary for the published build.
+Release page: <https://github.com/earlybird-debug/beast/releases/tag/v0.3.2>. Ask before any public push or release; when approved, update GitHub wherever necessary for the published build.
 
 Local build outputs land in `src-tauri/target/release/` and `src-tauri/target/release/bundle/nsis/`. The installer is unsigned for Windows code signing, so SmartScreen may warn on first launch.
 
@@ -95,6 +98,7 @@ ar rcs "$W64DEVKIT/lib/gcc/x86_64-w64-mingw32/<gcc-version>/libgcc_eh.a"
 - `src-tauri/src/extras.rs` — clipboard, project file picker, folder/settings open, Windows Credential Manager, and Core Audio endpoint commands.
 - `src-tauri/src/games.rs` — local Start Menu/Steam/Epic scanner and icon extraction.
 - `src-tauri/capabilities/default.json` and `src-tauri/permissions/` — main-window permissions, including `games-scan.toml`.
-- `src-tauri/tauri.conf.json` — bundle settings, icons, updater public key and endpoint.
+- `src-tauri/tauri.conf.json` — bundle settings, icons, NSIS installer hook, updater public key and endpoint.
+- `src-tauri/nsis/installer-hooks.nsh` — creates the **Beast** Start Menu shortcut on install/update and removes it on uninstall.
 - `src-tauri/Cargo.toml` — Tauri (with `tray-icon`), updater and global-shortcut plugins, arboard, rfd, serde, base64, png, and Windows API dependencies (Core Audio endpoints, notifications, registry, shell/GDI icon extraction, XML).
 - `src-tauri/icons/` — generated app icons used by the exe, installer, and default window icon.

@@ -342,7 +342,7 @@ export function openSettingsModal(trigger = null, { slot = null, section = null,
             <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
           </span>
         </label>
-        <p class="field-help">The tray icon menu has <strong>Open beast</strong>, <strong>Reminders</strong>, and <strong>Quit</strong>. Hidden in the tray still means beast is running. <strong>Quit</strong> fully exits beast and stops its background work, including reminders and timers.</p>
+        <p class="field-help">Closing the window with <strong>X</strong> hides Beast in the tray, so it keeps running. Choosing <strong>Quit</strong> in the tray menu fully exits Beast and stops its background work, including reminders and timers. Opening Beast again from the tray (<strong>Open Beast</strong>), Start Menu, or Windows Search brings the existing window back.</p>
       </section>
 
       <section class="settings-section" id="settings-fonts" aria-labelledby="settings-fonts-title">

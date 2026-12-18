@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.3.2 — 2026-12-17 (published)
+
+### Added
+
+- **Reopen from Windows Search / Start Menu (`main.rs`, `installer-hooks.nsh`, `tauri.conf.json`):** fixed loopback port 47823 remains the single-instance lock. The running instance now accepts an activation handshake (`activate` -> `beast-instance <pid>` -> `go`) on a listener thread; a second launch connects, calls `AllowSetForegroundWindow(pid)`, and exits without starting a window, server, or background process. The running instance waits briefly for its main window, then shows, unminimizes, focuses, and calls `BringWindowToTop`/`SetForegroundWindow`. After Quit, the port is released and the next launch starts normally. Tray menu item renamed **Open Beast**; Settings copy explains X hides vs Quit exits.
+- **Beast Start Menu shortcut (`desktop/src-tauri/nsis/installer-hooks.nsh`):** NSIS post-install hook deletes old `beast.lnk` and creates `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Beast.lnk` pointing at `$INSTDIR\beast-desktop.exe` with AUMID `com.beast.desktop`, including silent in-app updates; post-uninstall removes it only when it targets this install. Runtime custom-icon updater still refreshes it.
+- **Portable shortcut helper (`scripts/portable-shortcut.ps1`):** optional `-PortableDir` adds `Beast.lnk`; `-Remove` removes it only if it targets that portable copy; refuses to overwrite a shortcut for another target.
+- **AGENTS.md:** added mandatory start-of-task guidance (read docs/current code, check working tree, load relevant skills, self-contained helper briefs, parallel only with non-overlapping ownership, lead integration/review, preserve data and keep secrets/private material out of public files). Added `AGENTS.md` and `desktop/src-tauri/nsis` to `scripts/export-public.mjs`.
+
+### Verified
+
+- `npm run check` exit 0; `cargo check --release` exit 0.
+- Signed 0.3.2 installer built (`scripts/build-release.ps1`): `beast_0.3.2_x64-setup.exe` 30,688,916 bytes, SHA-256 `b2a74eade1bb7c9ae8f6578ad3936e684fb2683cdf8a5db723bb323468864a75`; `.sig` SHA-256 `8589bb70e6467a758ad80703f2c13954f62d10d54a691904b94dd8b1f11fe171`; build-info `builtAt` `2026-12-17T23:56:01.980Z`, sourceHash `97e51e0b1270ec882669c58010299c657a7fed57fcb4ffe49c35c1673c971663`. Generated `installer.nsi` includes `nsis/installer-hooks.nsh`.
+- Silent install exit 0; installed DisplayVersion 0.3.2; installed runtime `server.js`/`settings.js`/`build-info.json` match build; Start Menu `Beast.lnk` exists (old `beast.lnk` absent), target `%LOCALAPPDATA%\beast\beast-desktop.exe`, AUMID `com.beast.desktop` (`Get-StartApps` shows `Beast`), icon updated to `app-icon.ico`.
+- Real packaged Windows flow on installed 0.3.2: closed with X -> hidden, process/server stayed alive; Windows Search (Win key, typed Beast, Enter) -> same PID 10612, same node 18812, same port 64378, window visible/focused, log "Asked the running beast window to open."; repeated hide + Search reopen -> same result; minimized then Search reopen -> restored (minimized false), focused, same PID/ports; tray **Open Beast** real click -> visible/focused same PID; tray **Quit** real click -> process/node gone, port 47823 and server port released; Search after Quit -> fresh PID 18204, new node 5748, new port 56380, visible/focused, version 0.3.2. No duplicate window/server at any step.
+- Portable shortcut flow: refreshed `desktop/dist/portable` from 0.3.2 build; script refused to overwrite installed shortcut; after temporarily backing up installed shortcut, script added `Beast.lnk` -> portable exe, launched portable 0.3.2, hide + shortcut relaunch restored same PID 3796/port 60247, tray Quit stopped it, `-Remove` deleted shortcut; installed `Beast.lnk` restored.
+- Saved data: pre-install backup in `%LOCALAPPDATA%\Temp\beast-pre-0.3.2-data`; `library.json`, `hub.json`, `launcher.json`, `reminders.json`, `app-icon.png`, `app-icon.ico`, `pinterest.json` hashes unchanged; only `desktop.log` and normal startup snapshot `backups/snapshots/auto-2026-12-18.json` added.
+- Not verified: full uninstall of 0.3.2 (hook cleanup path not exercised), and in-app update from 0.3.1 to 0.3.2 was not run end-to-end (same signed channel; installer silent update path exercised locally).
+
+### Published release (2026-12-17)
+
+- Public source pushed to `earlybird-debug/beast` `main`; tag `v0.3.2`; stable latest GitHub Release with `beast_0.3.2_x64-setup.exe`, `.sig`, `latest.json`, and `SHA256SUMS.txt`.
+- `latest.json` SHA-256 `f39b58d90a6ceec413f6c527677ba18d5962f10565f3e1cbbc4b5472c89fc06c`; `SHA256SUMS.txt` SHA-256 `f543a55df0c763b5aa08b6ea5ae8003f850f0afbcec5f96e1cda18e2d6ffa20a`; release notes extracted from `USER_CHANGELOG.md`.
+
 ## 0.3.1 — 2026-12-17 (published)
 
 ### Follow-up pass — settings pages, snow, snapshots, large-data paging, audio, security

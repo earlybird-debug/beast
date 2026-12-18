@@ -2,9 +2,26 @@
 
 A short, plain-language list of what changed in each beast build. This is separate from `CHANGELOG.md`, which keeps the developer notes. GitHub release notes use the matching section from this file.
 
+## 0.3.2 — 2026-12-17
+
+### What's new
+
+- **Reopen Beast from Windows Search.** The installed app now has a Start Menu shortcut named **Beast**. Closing the window with **X** still hides Beast in the tray. If Beast is already running, launching it again from Windows Search or the Start Menu brings the existing window back, restores it if minimized, and focuses it. It does not start a second window, local server, or background process. Choosing **Quit** from the tray fully exits Beast; launching it after that starts a fresh normal instance.
+- **Clearer tray menu.** The tray menu now says **Open Beast**, **Reminders**, and **Quit**. **Open Beast** shows the existing window; **Quit** fully exits.
+- **Optional Start Menu shortcut for the portable build.** The portable copy does not add a shortcut by itself. Add one with `powershell -ExecutionPolicy Bypass -File scripts\portable-shortcut.ps1 -PortableDir "C:\path\to\portable"`, or remove it by adding `-Remove`.
+
+### Improvements and fixes
+
+- Settings explains the difference between closing with **X** (hide) and **Quit** (full exit).
+- Existing saved data and features are kept.
+
+### Install or update
+
+Version 0.3.2 is published on GitHub Releases: <https://github.com/earlybird-debug/beast/releases/tag/v0.3.2>. Download `beast_0.3.2_x64-setup.exe` and run it. Existing library items, uploads, collections, shelves, projects, workflows, reminders, Games & Apps entries, device profiles, and backups are kept in `%LOCALAPPDATA%\com.beast.desktop\data`. Installed 0.3.1 and older builds can update from **Settings → Updates**. The installer is unsigned for Windows SmartScreen, so Windows may show a warning.
+
 ## 0.3.1 — 2026-12-17
 
-Version 0.3.1 is the latest published stable release on GitHub. It includes the 0.3.0 hub features and all of the additions and fixes below.
+Version 0.3.1 was published on GitHub. It includes the 0.3.0 hub features and all of the additions and fixes below.
 
 ### What's new
 

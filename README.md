@@ -5,7 +5,7 @@ beast is a light, local-first dashboard for links, images, and passing thoughts.
 ***!! IF YOU HAVE ANY SUGGESTIONS/BUG REPORTS, PLEASE FEEL FREE TO MESSAGE ME ON DISCORD @equivalentexchange. !!*** 
 **VERY UNFINISHED/UNPOLISHED.**
 
-> **Status:** version **0.3.1** is the latest published stable release ([v0.3.1](https://github.com/earlybird-debug/beast/releases/tag/v0.3.1)). The desktop installer is unsigned, so Windows SmartScreen may show a warning on first launch. See [Known limitations](#known-limitations) and [Publishing rule](#publishing-rule).
+> **Status:** version **0.3.2** is the latest published stable release ([v0.3.2](https://github.com/earlybird-debug/beast/releases/tag/v0.3.2)). The desktop installer is unsigned, so Windows SmartScreen may show a warning on first launch. See [Known limitations](#known-limitations) and [Publishing rule](#publishing-rule).
 
 ## What it does (for now)
 
@@ -38,7 +38,7 @@ beast is a light, local-first dashboard for links, images, and passing thoughts.
 - **Help pages:** page 1 keeps the **WELCOME** header, supplied copy, and theme-tinted symbol. Five short Help pages follow for Capture, opening shelves, Inbox & Library, Games & Apps, and Settings, with Back/Next, dots, Skip, Close, and arrow-key navigation. Reopen Help from the top bar or Settings → Help.
 - **Email tab (plan only)** explains the proposed local-first mailbox data flow, permissions, token storage, opt-in cloud AI, and disconnect/revocation steps. No mailbox is connected; see [docs/EMAIL.md](docs/EMAIL.md).
 
-- **Windows tray behavior** is on by default: closing hides beast in the tray. The tray menu has **Open beast**, **Reminders**, and **Quit**; **Quit** stops background work. Turn **Settings → Close to tray** off to make closing exit.
+- **Windows tray behavior** is on by default: closing the window with **X** hides beast in the tray. The tray menu has **Open Beast**, **Reminders**, and **Quit**. Opening beast again from Windows Search, the Start Menu, or the tray brings the existing window back, restores it if minimized, and focuses it without starting a second window or server. **Quit** fully exits and stops background work; launching beast after **Quit** starts a fresh instance. Turn **Settings → Close to tray** off to make **X** exit instead.
 
 - **Customization:** accent and collection colors, card layout, motion, a 20-family label font catalog, context menus, and a custom app icon. Accent changes now drive shared color tokens across navigation, icons, links, badges, outlines, focus rings, selected controls, and hovers, with contrast-checked ink on fills. **Settings → Appearance** also offers a **Seasonal effect** (gentle falling snow is on by default; soft snow piles on the top edges of selected buttons, both, or off are optional) and an opt-in **Button style** preview comparing the current style with an experimental accent-filled/outlined treatment. The default icon is the bundled Ichigo artwork described below.
 
@@ -50,12 +50,14 @@ beast is a light, local-first dashboard for links, images, and passing thoughts.
 
 ### Windows desktop app
 
-The latest **published** stable release is 0.3.1:
+The latest **published** stable release is 0.3.2:
 
 1. Open [Releases](https://github.com/earlybird-debug/beast/releases).
-2. Download `beast_0.3.1_x64-setup.exe` from the latest stable release.
-3. Run the installer. It installs for the current user and adds a Start Menu shortcut.
-4. Launch **beast** from the Start Menu.
+2. Download `beast_0.3.2_x64-setup.exe` from the latest stable release.
+3. Run the installer. It installs for the current user and adds a Start Menu shortcut named **Beast**.
+4. Launch **Beast** from the Start Menu or Windows Search.
+
+Portable builds do not add a shortcut by themselves. To add an optional Start Menu shortcut for a portable copy, run `powershell -ExecutionPolicy Bypass -File scripts\portable-shortcut.ps1 -PortableDir "C:\path\to\portable"`. Add `-Remove` to remove that shortcut again.
 
 Installed 0.2.0 builds can also update from **Settings → Updates**. Beast keeps data in `%LOCALAPPDATA%\com.beast.desktop\data`, separate from the browser version. Use **Data → Export backup** and **Import backup** to move content between desktop and browser.
 

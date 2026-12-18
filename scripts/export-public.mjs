@@ -21,6 +21,7 @@ if (target === root || root.startsWith(target + path.sep)) {
 
 const include = [
   '.gitignore',
+  'AGENTS.md',
   'README.md',
   'LICENSE',
   'NOTICE',
@@ -42,6 +43,7 @@ const include = [
   'desktop/src-tauri/Cargo.lock',
   'desktop/src-tauri/build.rs',
   'desktop/src-tauri/tauri.conf.json',
+  'desktop/src-tauri/nsis',
   'desktop/src-tauri/src',
   'desktop/src-tauri/capabilities',
   'desktop/src-tauri/permissions',

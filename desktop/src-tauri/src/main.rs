@@ -5,7 +5,7 @@ mod games;
 
 use std::collections::HashSet;
 use std::fs::{self, OpenOptions};
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -130,6 +130,10 @@ fn apply_dwm_title_bar(window: &tauri::WebviewWindow) {
 struct InstanceGuard {
     _listener: TcpListener,
 }
+
+const INSTANCE_PORT: u16 = 47823;
+const INSTANCE_REQUEST: &str = "activate";
+const INSTANCE_REPLY_PREFIX: &str = "beast-instance ";
 
 fn log_line(data_dir: &Path, message: &str) {
     if let Ok(mut file) = OpenOptions::new()
@@ -423,6 +427,23 @@ fn window_eval(app: &tauri::AppHandle, script: &str) {
     }
 }
 
+#[cfg(windows)]
+fn bring_main_window_to_front(window: &tauri::WebviewWindow) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{BringWindowToTop, SetForegroundWindow};
+
+    if let Ok(handle) = window.hwnd() {
+        let hwnd = HWND(handle.0);
+        unsafe {
+            let _ = BringWindowToTop(hwnd);
+            let _ = SetForegroundWindow(hwnd);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn bring_main_window_to_front(_window: &tauri::WebviewWindow) {}
+
 fn show_main_window(app: &tauri::AppHandle, route: Option<&str>, focus_id: Option<&str>) {
     let Some(window) = app.get_webview_window("main") else {
         return;
@@ -430,6 +451,7 @@ fn show_main_window(app: &tauri::AppHandle, route: Option<&str>, focus_id: Optio
     let _ = window.show();
     let _ = window.unminimize();
     let _ = window.set_focus();
+    bring_main_window_to_front(&window);
     let mut script = String::new();
     if let Some(route) = route {
         let safe_route: String = route
@@ -452,6 +474,107 @@ fn show_main_window(app: &tauri::AppHandle, route: Option<&str>, focus_id: Optio
     }
     if !script.is_empty() {
         let _ = window.eval(&script);
+    }
+}
+
+fn activate_main_window(app: &tauri::AppHandle) {
+    for _ in 0..100 {
+        if app.get_webview_window("main").is_some() {
+            let app_on_main = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                show_main_window(&app_on_main, None, None);
+            });
+            return;
+        }
+        if app.state::<LifecycleState>().stop.load(Ordering::SeqCst) {
+            return;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+}
+
+fn start_instance_listener(app: tauri::AppHandle, listener: TcpListener) {
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else {
+                continue;
+            };
+            let _ = stream.set_read_timeout(Some(Duration::from_millis(1500)));
+            let _ = stream.set_write_timeout(Some(Duration::from_millis(1500)));
+            let Ok(reader_stream) = stream.try_clone() else {
+                continue;
+            };
+            let mut reader = BufReader::new(reader_stream);
+            let mut request = String::new();
+            if reader.read_line(&mut request).is_err() {
+                continue;
+            }
+            if request.trim() != INSTANCE_REQUEST {
+                let _ = stream.write_all(b"beast-instance invalid\n");
+                continue;
+            }
+            let reply = format!("{INSTANCE_REPLY_PREFIX}{}\n", std::process::id());
+            if stream.write_all(reply.as_bytes()).is_err() {
+                continue;
+            }
+            let _ = stream.flush();
+            let mut ready = String::new();
+            if reader.read_line(&mut ready).is_err() {
+                continue;
+            }
+            if ready.trim() != "go" {
+                continue;
+            }
+            activate_main_window(&app);
+        }
+    });
+}
+
+fn notify_existing_instance() -> bool {
+    let addr = SocketAddr::from(([127, 0, 0, 1], INSTANCE_PORT));
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        match TcpStream::connect_timeout(&addr, Duration::from_millis(300)) {
+            Ok(mut stream) => {
+                let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+                let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
+                if stream
+                    .write_all(format!("{INSTANCE_REQUEST}\n").as_bytes())
+                    .is_err()
+                {
+                    return false;
+                }
+                let _ = stream.flush();
+                let Ok(reader_stream) = stream.try_clone() else {
+                    return false;
+                };
+                let mut reader = BufReader::new(reader_stream);
+                let mut reply = String::new();
+                if reader.read_line(&mut reply).is_err() {
+                    return false;
+                }
+                let Some(pid_text) = reply.trim().strip_prefix(INSTANCE_REPLY_PREFIX) else {
+                    return false;
+                };
+                let Ok(pid) = pid_text.parse::<u32>() else {
+                    return false;
+                };
+                #[cfg(windows)]
+                unsafe {
+                    use windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
+                    let _ = AllowSetForegroundWindow(pid);
+                }
+                #[cfg(not(windows))]
+                let _ = pid;
+                let _ = stream.write_all(b"go\n");
+                let _ = stream.flush();
+                return true;
+            }
+            Err(_) if Instant::now() < deadline => {
+                thread::sleep(Duration::from_millis(100));
+            }
+            Err(_) => return false,
+        }
     }
 }
 
@@ -669,7 +792,7 @@ fn start_reminder_scheduler(app: tauri::AppHandle) {
 }
 
 fn setup_tray(app: &tauri::App, data_dir: &Path) -> tauri::Result<()> {
-    let open_item = MenuItem::with_id(app, "tray-open", "Open beast", true, None::<&str>)?;
+    let open_item = MenuItem::with_id(app, "tray-open", "Open Beast", true, None::<&str>)?;
     let reminders_item = MenuItem::with_id(app, "tray-reminders", "Reminders", true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
     let quit_item = MenuItem::with_id(app, "tray-quit", "Quit", true, None::<&str>)?;
@@ -1740,16 +1863,24 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     fs::create_dir_all(&data_dir)?;
     record_update_completion(&data_dir, &app.package_info().version.to_string());
 
-    let instance_guard = match TcpListener::bind(("127.0.0.1", 47823)) {
+    let instance_guard = match TcpListener::bind(("127.0.0.1", INSTANCE_PORT)) {
         Ok(listener) => listener,
         Err(_) => {
-            log_line(&data_dir, "Another beast desktop window is already running.");
+            if notify_existing_instance() {
+                log_line(&data_dir, "Asked the running beast window to open.");
+            } else {
+                log_line(&data_dir, "Another beast desktop window is already running.");
+            }
             std::process::exit(0);
         }
     };
+    let instance_listener = instance_guard
+        .try_clone()
+        .map_err(|error| format!("Could not share the instance listener: {error}"))?;
     app.manage(InstanceGuard {
         _listener: instance_guard,
     });
+    start_instance_listener(app.handle().clone(), instance_listener);
 
     match start_server(app.handle(), &data_dir, None) {
         Ok((port, child)) => {
