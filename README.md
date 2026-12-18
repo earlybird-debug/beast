@@ -109,7 +109,7 @@ For security reporting, see [SECURITY.md](SECURITY.md). For device limits, see [
 - **Global shortcuts are desktop-only.** Browser mode falls back to window shortcuts.
 - **Workflows are not a shell.** They open apps/games, folders, or links only.
 - **Email is not connected.** See [docs/EMAIL.md](docs/EMAIL.md).
-- **Spotify Listening is unofficial and needs your own Client ID.** Spotify has not reviewed or approved Beast. Live playback needs the Windows desktop app and Spotify Premium. Spotify's five-user limit applies per Spotify Developer app Client ID, not to Beast overall: each app can be used by its owner plus up to five other Spotify users, and each person can create their own app. Do not present Beast as an approved Spotify app. See [docs/SPOTIFY.md](docs/SPOTIFY.md).
+- **Spotify Listening is unofficial and needs your own Client ID.** Spotify has not reviewed or approved Beast. Live playback needs the Windows desktop app and Spotify Premium. Spotify's five-user limit applies per Spotify Developer app Client ID, not to Beast overall: each app can be used by its owner plus up to five other Spotify users, and each person can create their own app. See [docs/SPOTIFY.md](docs/SPOTIFY.md).
 - **Local files stay on your PC.** Beast indexes only folders you choose and does not upload, sync, or convert local audio.
 
 ## Build from source
