@@ -2,6 +2,14 @@
 
 Short, plain-language notes for each release. Downloads and full details are on [GitHub Releases](https://github.com/earlybird-debug/beast/releases).
 
+## 0.3.7 — 2026-12-19
+
+- Fixed **Gmail folder and list display**: folders use friendly system label names and hide unknown system labels, folder counts now match Gmail, message rows show an attachment marker, and the header no longer shows a misleading total from Google's estimate.
+- Improved **Gmail list loading**: summary rows use a lighter Gmail message format while still detecting attachments.
+- **Email** remains a local/development feature. Google and Microsoft provider review is still pending; see [docs/EMAIL.md](docs/EMAIL.md).
+
+[Download beast 0.3.7](https://github.com/earlybird-debug/beast/releases/tag/v0.3.7)
+
 ## 0.3.6 — 2026-12-19
 
 - Added **Email** as a local/development feature in the Windows desktop app: connect Gmail and Outlook accounts with your own public OAuth client IDs, browse folders, search, read conversations, save attachments on demand, keep local drafts, and send only after reviewing and pressing **Send email**. Tokens and the optional Google Desktop client secret stay in Windows Credential Manager; remote images are blocked by default. Google and Microsoft provider review is still pending; see [docs/EMAIL.md](docs/EMAIL.md).

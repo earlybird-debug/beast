@@ -1,6 +1,6 @@
 {
   "name": "beast",
-  "version": "0.3.6",
+  "version": "0.3.7",
   "private": true,
   "type": "module",
   "description": "beast — a calm, local-first home for links, images, and passing thoughts.",

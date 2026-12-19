@@ -94,10 +94,70 @@ pub(super) fn gmail_payload_has_attachment(part: &Value) -> bool {
     if !filename.trim().is_empty() {
         return true;
     }
+    let attachment_id = part
+        .get("body")
+        .and_then(|body| body.get("attachmentId"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    if !attachment_id.trim().is_empty() {
+        return true;
+    }
     if let Some(children) = part.get("parts").and_then(Value::as_array) {
         return children.iter().any(gmail_payload_has_attachment);
     }
     false
+}
+
+/// Partial response fields for list rows. Gmail omits parts entirely for
+/// `format=metadata`, so use `format=full` with a small bounded field selector
+/// to get headers and attachment filenames without message bodies.
+const GMAIL_SUMMARY_FIELDS: &str = "id,threadId,labelIds,snippet,payload(filename,mimeType,body(attachmentId),headers,parts(filename,mimeType,body(attachmentId),parts(filename,mimeType,body(attachmentId),parts(filename,mimeType,body(attachmentId)))))";
+
+/// Gmail system labels that Beast shows, with friendly names and folder kinds.
+/// Other system labels (for example YELLOW_STAR, CHAT, and categories) are hidden.
+const GMAIL_SYSTEM_FOLDERS: &[(&str, &str, &str)] = &[
+    ("INBOX", "Inbox", "inbox"),
+    ("SENT", "Sent", "sent"),
+    ("DRAFT", "Drafts", "drafts"),
+    ("STARRED", "Starred", "custom"),
+    ("IMPORTANT", "Important", "custom"),
+    ("UNREAD", "Unread", "custom"),
+    ("SPAM", "Spam", "spam"),
+    ("TRASH", "Trash", "trash"),
+];
+
+pub(super) fn gmail_folder_from_label(label: &Value) -> Option<Folder> {
+    let id = label.get("id").and_then(Value::as_str).unwrap_or("");
+    if id.is_empty() || id == "CHAT" || id.starts_with("CATEGORY_") {
+        return None;
+    }
+    let label_type = label.get("type").and_then(Value::as_str).unwrap_or("");
+    let (name, kind) = if label_type == "system" {
+        let (_, name, kind) = GMAIL_SYSTEM_FOLDERS.iter().find(|(system_id, _, _)| *system_id == id)?;
+        (name.to_string(), kind.to_string())
+    } else {
+        let name = label
+            .get("name")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .unwrap_or(id)
+            .to_string();
+        (name, "custom".to_string())
+    };
+    Some(Folder {
+        id: id.to_string(),
+        name,
+        kind,
+        unread_count: 0,
+        total_count: 0,
+    })
+}
+
+pub(super) fn gmail_label_counts(label: &Value) -> Option<(u64, u64)> {
+    let total = label.get("messagesTotal").and_then(Value::as_u64)?;
+    let unread = label.get("messagesUnread").and_then(Value::as_u64).unwrap_or(0);
+    Some((unread, total))
 }
 
 pub(super) fn gmail_detail_from_message(value: &Value) -> EmailDetail {
@@ -241,35 +301,26 @@ pub(super) async fn gmail_fetch_folders(
     let value = gmail_api(state, dir, account, Method::GET, url, None).await?;
     let mut folders = Vec::new();
     for label in value.get("labels").and_then(Value::as_array).into_iter().flatten() {
-        let id = label.get("id").and_then(Value::as_str).unwrap_or("");
-        let label_type = label.get("type").and_then(Value::as_str).unwrap_or("");
-        if id.is_empty() || id == "CHAT" || id.starts_with("CATEGORY_") {
+        let Some(mut folder) = gmail_folder_from_label(label) else {
             continue;
-        }
-        let kind = match id {
-            "INBOX" => "inbox",
-            "SENT" => "sent",
-            "DRAFT" => "drafts",
-            "SPAM" => "spam",
-            "TRASH" => "trash",
-            _ if label_type == "system" && (id == "STARRED" || id == "IMPORTANT") => "custom",
-            _ if label_type == "system" => "custom",
-            _ => "custom",
         };
-        let name = label
-            .get("name")
-            .and_then(Value::as_str)
-            .map(str::to_string)
-            .unwrap_or_else(|| id.to_string());
-        let unread = label.get("messagesUnread").and_then(Value::as_u64).unwrap_or(0);
-        let total = label.get("messagesTotal").and_then(Value::as_u64).unwrap_or(0);
-        folders.push(Folder {
-            id: id.to_string(),
-            name,
-            kind: kind.to_string(),
-            unread_count: unread,
-            total_count: total,
-        });
+        // labels.list returns only id, name, and type. Get exact counts from labels.get.
+        let counts = match gmail_label_counts(label) {
+            Some(counts) => Some(counts),
+            None => {
+                let count_url = endpoint_url(GOOGLE_GMAIL_API, &["labels", &folder.id], &[])?;
+                match gmail_api(state, dir, account, Method::GET, count_url, None).await {
+                    Ok(detail) => gmail_label_counts(&detail),
+                    Err(error) if error.code == "not_found" => continue,
+                    Err(error) => return Err(error),
+                }
+            }
+        };
+        if let Some((unread, total)) = counts {
+            folder.unread_count = unread;
+            folder.total_count = total;
+        }
+        folders.push(folder);
     }
     let priority = |folder: &Folder| match folder.kind.as_str() {
         "inbox" => 0,
@@ -321,7 +372,9 @@ pub(super) async fn gmail_fetch_messages(
     let url = endpoint_url(GOOGLE_GMAIL_API, &["messages"], &pairs)?;
     let value = gmail_api(state, dir, account, Method::GET, url, None).await?;
     let next_page_token = value.get("nextPageToken").and_then(Value::as_str).unwrap_or("").to_string();
-    let total = value.get("resultSizeEstimate").and_then(Value::as_u64);
+    // Gmail's resultSizeEstimate is an approximation and can be much larger than
+    // the folder or search result. Do not present it as an exact total.
+    let total = None;
     let mut messages = Vec::new();
     for entry in value.get("messages").and_then(Value::as_array).into_iter().flatten() {
         let Some(id) = entry.get("id").and_then(Value::as_str) else {
@@ -332,12 +385,8 @@ pub(super) async fn gmail_fetch_messages(
             GOOGLE_GMAIL_API,
             &["messages", &id],
             &[
-                ("format", "metadata"),
-                ("metadataHeaders", "From"),
-                ("metadataHeaders", "To"),
-                ("metadataHeaders", "Cc"),
-                ("metadataHeaders", "Subject"),
-                ("metadataHeaders", "Date"),
+                ("format", "full"),
+                ("fields", GMAIL_SUMMARY_FIELDS),
             ],
         )?;
         match gmail_api(state, dir, account, Method::GET, meta_url, None).await {

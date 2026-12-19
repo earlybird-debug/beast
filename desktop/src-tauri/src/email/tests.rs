@@ -178,8 +178,74 @@ fn gmail_message_parsing_decodes_body_and_attachments() {
     let summary = gmail_summary_from_meta(&value, "INBOX");
     assert_eq!(summary.id, "msg123");
     assert!(summary.unread && summary.starred);
+    assert!(summary.has_attachments);
     assert_eq!(summary.from.email, "maya@example.com");
     assert_eq!(summary.date, "2026-12-17T10:00:00.000Z");
+}
+
+#[test]
+fn gmail_folders_use_friendly_names_hide_unknown_system_labels_and_read_counts() {
+    let labels = json!([
+        {"id": "INBOX", "name": "INBOX", "type": "system"},
+        {"id": "SENT", "name": "SENT", "type": "system"},
+        {"id": "DRAFT", "name": "DRAFT", "type": "system"},
+        {"id": "SPAM", "name": "SPAM", "type": "system"},
+        {"id": "TRASH", "name": "TRASH", "type": "system"},
+        {"id": "STARRED", "name": "STARRED", "type": "system"},
+        {"id": "IMPORTANT", "name": "IMPORTANT", "type": "system"},
+        {"id": "UNREAD", "name": "UNREAD", "type": "system"},
+        {"id": "YELLOW_STAR", "name": "YELLOW_STAR", "type": "system"},
+        {"id": "CHAT", "name": "CHAT", "type": "system"},
+        {"id": "CATEGORY_SOCIAL", "name": "CATEGORY_SOCIAL", "type": "system"},
+        {"id": "Label_9", "name": "Receipts", "type": "user"},
+        {"id": "Label_10", "name": "", "type": "user"}
+    ]);
+    let folders: Vec<Folder> = labels
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(gmail_folder_from_label)
+        .collect();
+    let names: Vec<&str> = folders.iter().map(|folder| folder.name.as_str()).collect();
+    assert_eq!(
+        names,
+        vec!["Inbox", "Sent", "Drafts", "Spam", "Trash", "Starred", "Important", "Unread", "Receipts", "Label_10"]
+    );
+    let inbox = folders.iter().find(|folder| folder.id == "INBOX").unwrap();
+    assert_eq!(inbox.kind, "inbox");
+    assert_eq!(folders.iter().find(|folder| folder.id == "DRAFT").unwrap().kind, "drafts");
+    assert_eq!(folders.iter().find(|folder| folder.id == "Label_9").unwrap().kind, "custom");
+    assert_eq!(gmail_label_counts(&json!({"id": "INBOX", "type": "system"})), None);
+    assert_eq!(gmail_label_counts(&json!({"messagesTotal": 119, "messagesUnread": 83})), Some((83, 119)));
+}
+
+#[test]
+fn gmail_partial_summary_payload_detects_attachments_without_body_data() {
+    let payload_only = json!({
+        "id": "m1",
+        "labelIds": ["INBOX"],
+        "snippet": "See attached",
+        "payload": {
+            "mimeType": "multipart/related",
+            "filename": "",
+            "headers": [
+                {"name": "From", "value": "Maya <maya@example.com>"},
+                {"name": "Subject", "value": "Photo"}
+            ],
+            "parts": [
+                {"mimeType": "multipart/alternative", "filename": "", "parts": [{"mimeType": "text/plain", "filename": ""}]},
+                {"mimeType": "image/png", "filename": "image.png", "body": {"attachmentId": "att-1"}}
+            ]
+        }
+    });
+    let summary = gmail_summary_from_meta(&payload_only, "INBOX");
+    assert!(summary.has_attachments);
+    assert_eq!(summary.subject, "Photo");
+    assert_eq!(summary.snippet, "See attached");
+    let attachment_only = json!({"payload": {"mimeType": "application/pdf", "body": {"attachmentId": "att-2"}}});
+    assert!(gmail_payload_has_attachment(attachment_only.get("payload").unwrap()));
+    let no_attachment = json!({"payload": {"mimeType": "multipart/mixed", "parts": [{"mimeType": "text/html", "body": {"data": "PGgxPkhlbGxvPC9oMT4"}}]}});
+    assert!(!gmail_payload_has_attachment(no_attachment.get("payload").unwrap()));
 }
 
 #[test]
