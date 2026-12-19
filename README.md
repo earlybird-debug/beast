@@ -12,7 +12,7 @@
 
 ![Windows 10/11 x64](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-29335c) ![MIT license](https://img.shields.io/badge/license-MIT-29335c) ![Latest release v0.3.8](https://img.shields.io/badge/release-v0.3.8-29335c)
 
-![hera home screen with custom opening shelves and optional panels](docs/assets/screenshots/home.jpg?v=2)
+![hera home screen with custom opening shelves and optional panels](docs/assets/screenshots/home.jpg?v=3)
 
 hera is a desktop app and local web app for organizing and saving your thoughts for later, accessing all your peripherals, managing your agents, listening to music, keeping your library on your own computer, and more. There is no account, no cloud sync, and no telemetry. (no i have no need nor care for your personal info bruh)
 
@@ -20,11 +20,11 @@ hera is a desktop app and local web app for organizing and saving your thoughts 
 
 | Library | Collections |
 | --- | --- |
-| ![hera library with opening shelves, filters, and saved cards](docs/assets/screenshots/library.jpg) | ![hera collections with cover previews and item counts](docs/assets/screenshots/collections.jpg) |
+| ![hera library with opening shelves, filters, and saved cards](docs/assets/screenshots/library.jpg?v=2) | ![hera collections with cover previews and item counts](docs/assets/screenshots/collections.jpg?v=2) |
 | **Inbox** | **Listening** |
-| ![hera inbox with sample captures waiting for review](docs/assets/screenshots/inbox.jpg) | ![hera Listening view with a synthetic demo playlist and queue](docs/assets/screenshots/listening-demo.jpg) |
+| ![hera inbox with sample captures waiting for review](docs/assets/screenshots/inbox.jpg?v=2) | ![hera Listening view with a synthetic demo track and queue](docs/assets/screenshots/listening-demo.jpg?v=2) |
 
-The screenshots use a temporary sample library with generated cover art, including the Listening image, which uses synthetic demo playlists, tracks, and queue items. Live Spotify playback is explained below and in [docs/SPOTIFY.md](docs/SPOTIFY.md).
+The screenshots use a temporary sample library with generated cover art, including the Listening image, which uses a synthetic demo track and queue items. Live Spotify playback is explained below and in [docs/SPOTIFY.md](docs/SPOTIFY.md).
 
 ## What Hera does
 
