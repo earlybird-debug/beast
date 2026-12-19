@@ -43,7 +43,7 @@ import { closeShelfView, isShelfViewOpen, openShelfView } from './js/shelf.js';
 import { handleLauncherClick } from './js/launcher.js';
 import { handleRemindersClick, initReminders } from './js/reminders.js';
 import { maybeShowOnboarding, openOnboarding } from './js/onboarding.js';
-import { normalizeShortcuts, shortcutMatches } from './js/shortcuts.js';
+import { normalizeShortcuts, normalizeDisabledShortcuts, shortcutMatches } from './js/shortcuts.js';
 
 const ROUTES = ['home', 'library', 'inbox', 'collections', 'games', 'reminders', 'email', 'spotify', 'projects', 'workflows', 'devices'];
 
@@ -64,6 +64,17 @@ function navigate(route, { collection = null } = {}) {
   const target = collection
     ? `#/library?collection=${encodeURIComponent(collection)}`
     : `#/${safeRoute}`;
+  if (location.hash === target) applyRouteFromHash();
+  else location.hash = target;
+}
+
+function openShelfByShortcut(slot) {
+  if (!Number.isInteger(slot) || slot < 0 || slot > 4 || state.shelfSlot === slot) return;
+  if ((state.route === 'home' || state.route === 'library') && state.shelfSlot === null) {
+    openShelfView(slot);
+    return;
+  }
+  const target = `#/home?shelf=${slot}`;
   if (location.hash === target) applyRouteFromHash();
   else location.hash = target;
 }
@@ -378,16 +389,18 @@ function handleKeydown(event) {
   if (typing && !hasModifier) return;
 
   const shortcuts = normalizeShortcuts(state.library.settings?.shortcuts);
+  const disabledShortcuts = new Set(normalizeDisabledShortcuts(state.library.settings?.shortcutsDisabled));
+  const activeMatch = (id) => !disabledShortcuts.has(id) && shortcutMatches(event, shortcuts[id]);
   const focusedCard =
     document.activeElement instanceof Element && document.activeElement.closest('#view .inbox-grid .item-card');
 
-  if (shortcutMatches(event, shortcuts.capture)) {
+  if (activeMatch('capture')) {
     event.preventDefault();
     guardUnsavedCapture(() => openCapture('link', document.activeElement));
-  } else if (shortcutMatches(event, shortcuts.home)) {
+  } else if (activeMatch('home')) {
     event.preventDefault();
     navigate('home');
-  } else if (shortcutMatches(event, shortcuts.search)) {
+  } else if (activeMatch('search')) {
     event.preventDefault();
     if (state.route !== 'library' || isShelfViewOpen()) {
       navigate('library');
@@ -395,23 +408,44 @@ function handleKeydown(event) {
     } else {
       $('#search-input')?.focus();
     }
-  } else if (shortcutMatches(event, shortcuts.games)) {
+  } else if (activeMatch('games')) {
     event.preventDefault();
     navigate('games');
-  } else if (state.route === 'inbox') {
-    if (shortcutMatches(event, shortcuts.inboxNext) || event.key === 'ArrowDown') {
-      if (focusInboxCard(1)) event.preventDefault();
-    } else if (shortcutMatches(event, shortcuts.inboxPrev) || event.key === 'ArrowUp') {
-      if (focusInboxCard(-1)) event.preventDefault();
-    } else if (shortcutMatches(event, shortcuts.inboxReview)) {
-      if (focusedCard) {
-        event.preventDefault();
-        markFocusedInboxReviewed();
+  } else if (activeMatch('email')) {
+    event.preventDefault();
+    navigate('email');
+  } else if (activeMatch('reminders')) {
+    event.preventDefault();
+    navigate('reminders');
+  } else if (activeMatch('listening')) {
+    event.preventDefault();
+    navigate('spotify');
+  } else {
+    let shelfSlot = null;
+    for (let slot = 0; slot < 5; slot += 1) {
+      if (activeMatch(`shelf:${slot}`)) {
+        shelfSlot = slot;
+        break;
       }
-    } else if (shortcutMatches(event, shortcuts.inboxSelect)) {
-      if (focusedCard) {
-        event.preventDefault();
-        toggleFocusedInboxSelection();
+    }
+    if (shelfSlot !== null) {
+      event.preventDefault();
+      openShelfByShortcut(shelfSlot);
+    } else if (state.route === 'inbox') {
+      if (activeMatch('inboxNext') || event.key === 'ArrowDown') {
+        if (focusInboxCard(1)) event.preventDefault();
+      } else if (activeMatch('inboxPrev') || event.key === 'ArrowUp') {
+        if (focusInboxCard(-1)) event.preventDefault();
+      } else if (activeMatch('inboxReview')) {
+        if (focusedCard) {
+          event.preventDefault();
+          markFocusedInboxReviewed();
+        }
+      } else if (activeMatch('inboxSelect')) {
+        if (focusedCard) {
+          event.preventDefault();
+          toggleFocusedInboxSelection();
+        }
       }
     }
   }

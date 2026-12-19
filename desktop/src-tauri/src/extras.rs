@@ -123,6 +123,29 @@ pub(crate) fn open_spotify_authorize(url: &str) -> Result<(), String> {
     }
 }
 
+/// Opens an http, https, or mailto link in the system browser. Callers validate the exact use.
+pub(crate) fn open_external_url(url: &str) -> Result<(), String> {
+    if url.is_empty()
+        || url.len() > 4096
+        || url.chars().any(|ch| ch.is_control() || ch.is_whitespace())
+    {
+        return Err("That link is not valid.".to_string());
+    }
+    let parsed = url::Url::parse(url).map_err(|_| "That link is not valid.".to_string())?;
+    if !matches!(parsed.scheme(), "https" | "http" | "mailto") {
+        return Err("Beast can only open web and email links.".to_string());
+    }
+    #[cfg(windows)]
+    {
+        shell_open(url)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = parsed;
+        Err("Opening links is available in the Windows desktop app.".to_string())
+    }
+}
+
 #[tauri::command]
 pub fn open_folder(path: String) -> Result<(), String> {
     let trimmed = path.trim().trim_matches('"').trim_matches('\'');
@@ -261,8 +284,74 @@ pub fn open_manufacturer_app(app: String) -> Result<String, String> {
 /* Windows Credential Manager (generic credentials, current user)     */
 /* ------------------------------------------------------------------ */
 
+const CREDENTIAL_BLOB_MAX_BYTES: usize = 2560;
+const EMAIL_TOKEN_CHUNK_BYTES: usize = 2000;
+const EMAIL_TOKEN_CHUNK_LIMIT: usize = 64;
+const EMAIL_TOKEN_CHUNK_PREFIX: &str = "__beast_token_chunks_v1__:";
+
+fn email_token_chunk_target(target: &str, generation: usize, index: usize) -> String {
+    if generation <= 1 {
+        format!("{target}:chunk:{index}")
+    } else {
+        format!("{target}:chunk:{generation}:{index}")
+    }
+}
+
+fn split_email_token_chunks(value: &str) -> Option<Vec<&str>> {
+    if value.is_empty() {
+        return None;
+    }
+    if value.len() <= CREDENTIAL_BLOB_MAX_BYTES {
+        return Some(vec![value]);
+    }
+    if value.len() > EMAIL_TOKEN_CHUNK_BYTES * EMAIL_TOKEN_CHUNK_LIMIT {
+        return None;
+    }
+    let mut chunks = Vec::new();
+    let mut rest = value;
+    while !rest.is_empty() {
+        let mut end = rest.len().min(EMAIL_TOKEN_CHUNK_BYTES);
+        while end > 0 && !rest.is_char_boundary(end) {
+            end -= 1;
+        }
+        if end == 0 {
+            return None;
+        }
+        chunks.push(&rest[..end]);
+        rest = &rest[end..];
+    }
+    Some(chunks)
+}
+
+fn email_token_chunk_manifest(generation: usize, count: usize, total: usize) -> String {
+    if generation <= 1 {
+        format!("{EMAIL_TOKEN_CHUNK_PREFIX}{count}:{total}")
+    } else {
+        format!("{EMAIL_TOKEN_CHUNK_PREFIX}{generation}:{count}:{total}")
+    }
+}
+
+fn parse_email_token_chunk_manifest(raw: &str) -> Option<(usize, usize, usize)> {
+    let rest = raw.strip_prefix(EMAIL_TOKEN_CHUNK_PREFIX)?;
+    let parts: Vec<&str> = rest.split(':').collect();
+    match parts.as_slice() {
+        [count, total] => Some((1, count.parse().ok()?, total.parse().ok()?)),
+        [generation, count, total] => Some((
+            generation.parse().ok()?,
+            count.parse().ok()?,
+            total.parse().ok()?,
+        )),
+        _ => None,
+    }
+}
+
 #[cfg(windows)]
 mod secrets {
+    use super::{
+        email_token_chunk_manifest, email_token_chunk_target, parse_email_token_chunk_manifest,
+        split_email_token_chunks, CREDENTIAL_BLOB_MAX_BYTES, EMAIL_TOKEN_CHUNK_BYTES,
+        EMAIL_TOKEN_CHUNK_LIMIT, EMAIL_TOKEN_CHUNK_PREFIX,
+    };
     use std::ffi::c_void;
 
     #[repr(C)]
@@ -318,12 +407,21 @@ mod secrets {
     }
 
     pub fn write(name: &str, value: &str) -> Result<(), String> {
-        let target = target_for(name)?;
-        let mut target_wide = wide(&target);
+        write_target(&target_for(name)?, value)
+    }
+
+    pub fn write_target(target: &str, value: &str) -> Result<(), String> {
+        let mut target_wide = wide(target);
         let mut user_wide = wide("beast");
         let mut bytes = value.as_bytes().to_vec();
         if bytes.is_empty() {
             return Err("The secret value is empty.".to_string());
+        }
+        if bytes.len() > CREDENTIAL_BLOB_MAX_BYTES {
+            bytes.fill(0);
+            return Err(format!(
+                "Windows Credential Manager cannot store a value larger than {CREDENTIAL_BLOB_MAX_BYTES} bytes."
+            ));
         }
         let mut credential = CredentialW {
             flags: 0,
@@ -348,8 +446,11 @@ mod secrets {
     }
 
     pub fn read(name: &str) -> Result<Option<String>, String> {
-        let target = target_for(name)?;
-        let target_wide = wide(&target);
+        read_target(&target_for(name)?)
+    }
+
+    pub fn read_target(target: &str) -> Result<Option<String>, String> {
+        let target_wide = wide(target);
         let mut credential: *mut CredentialW = std::ptr::null_mut();
         let ok = unsafe { CredReadW(target_wide.as_ptr(), CRED_TYPE_GENERIC, 0, &mut credential) };
         if ok == 0 {
@@ -364,8 +465,11 @@ mod secrets {
         }
         let result = unsafe {
             let item = &*credential;
-            let slice =
-                std::slice::from_raw_parts(item.credential_blob, item.credential_blob_size as usize);
+            let slice = if item.credential_blob.is_null() || item.credential_blob_size == 0 {
+                &[]
+            } else {
+                std::slice::from_raw_parts(item.credential_blob, item.credential_blob_size as usize)
+            };
             let value = String::from_utf8_lossy(slice).to_string();
             CredFree(credential as *mut c_void);
             value
@@ -374,8 +478,11 @@ mod secrets {
     }
 
     pub fn remove(name: &str) -> Result<(), String> {
-        let target = target_for(name)?;
-        let target_wide = wide(&target);
+        remove_target(&target_for(name)?)
+    }
+
+    pub fn remove_target(target: &str) -> Result<(), String> {
+        let target_wide = wide(target);
         let ok = unsafe { CredDeleteW(target_wide.as_ptr(), CRED_TYPE_GENERIC, 0) };
         if ok == 0 {
             let code = std::io::Error::last_os_error().raw_os_error().unwrap_or(0);
@@ -383,6 +490,116 @@ mod secrets {
                 return Err("Windows Credential Manager could not remove the saved secret.".to_string());
             }
         }
+        Ok(())
+    }
+
+    fn chunk_read_error() -> String {
+        "Windows Credential Manager could not read the saved email connection.".to_string()
+    }
+
+    fn clear_email_token_chunks(target: &str, generation: usize, start: usize) -> Result<(), String> {
+        let mut index = start;
+        while index < EMAIL_TOKEN_CHUNK_LIMIT {
+            let chunk_target = email_token_chunk_target(target, generation, index);
+            if read_target(&chunk_target)?.is_none() {
+                break;
+            }
+            remove_target(&chunk_target)?;
+            index += 1;
+        }
+        Ok(())
+    }
+
+    fn remove_email_token_generation(
+        target: &str,
+        generation: usize,
+        count: usize,
+    ) -> Result<(), String> {
+        let bounded = count.min(EMAIL_TOKEN_CHUNK_LIMIT);
+        for index in 0..bounded {
+            remove_target(&email_token_chunk_target(target, generation, index))?;
+        }
+        clear_email_token_chunks(target, generation, bounded)
+    }
+
+    fn previous_email_token_manifest(target: &str) -> Result<Option<(usize, usize, usize)>, String> {
+        let Some(raw) = read_target(target)? else {
+            return Ok(None);
+        };
+        if !raw.starts_with(EMAIL_TOKEN_CHUNK_PREFIX) {
+            return Ok(None);
+        }
+        parse_email_token_chunk_manifest(&raw).map(Some).ok_or_else(chunk_read_error)
+    }
+
+    pub fn write_email_token(target: &str, value: &str) -> Result<(), String> {
+        let Some(chunks) = split_email_token_chunks(value) else {
+            return Err(
+                "The saved email connection is too large for Windows Credential Manager.".to_string(),
+            );
+        };
+        let previous = previous_email_token_manifest(target)?;
+        if chunks.len() == 1 {
+            write_target(target, value)?;
+            if let Some((generation, count, _)) = previous {
+                remove_email_token_generation(target, generation, count)?;
+            }
+            clear_email_token_chunks(target, 1, 0)?;
+            return Ok(());
+        }
+        let generation = previous
+            .map(|(old_generation, _, _)| old_generation.saturating_add(1).max(1))
+            .unwrap_or(1);
+        for (index, chunk) in chunks.iter().enumerate() {
+            write_target(&email_token_chunk_target(target, generation, index), chunk)?;
+        }
+        let manifest = email_token_chunk_manifest(generation, chunks.len(), value.len());
+        write_target(target, &manifest)?;
+        if let Some((old_generation, old_count, _)) = previous {
+            remove_email_token_generation(target, old_generation, old_count)?;
+        }
+        clear_email_token_chunks(target, generation, chunks.len())?;
+        Ok(())
+    }
+
+    pub fn read_email_token(target: &str) -> Result<Option<String>, String> {
+        let Some(raw) = read_target(target)? else {
+            return Ok(None);
+        };
+        if raw.starts_with(EMAIL_TOKEN_CHUNK_PREFIX) {
+            let Some((generation, count, total)) = parse_email_token_chunk_manifest(&raw) else {
+                return Err(chunk_read_error());
+            };
+            if generation == 0
+                || count == 0
+                || count > EMAIL_TOKEN_CHUNK_LIMIT
+                || total > EMAIL_TOKEN_CHUNK_BYTES * EMAIL_TOKEN_CHUNK_LIMIT
+            {
+                return Err(chunk_read_error());
+            }
+            let mut value = String::with_capacity(total);
+            for index in 0..count {
+                let Some(chunk) = read_target(&email_token_chunk_target(target, generation, index))?
+                else {
+                    return Err(chunk_read_error());
+                };
+                value.push_str(&chunk);
+            }
+            if value.len() != total {
+                return Err(chunk_read_error());
+            }
+            return Ok(Some(value));
+        }
+        Ok(Some(raw))
+    }
+
+    pub fn remove_email_token(target: &str) -> Result<(), String> {
+        let previous = previous_email_token_manifest(target)?;
+        remove_target(target)?;
+        if let Some((generation, count, _)) = previous {
+            remove_email_token_generation(target, generation, count)?;
+        }
+        clear_email_token_chunks(target, 1, 0)?;
         Ok(())
     }
 }
@@ -395,7 +612,11 @@ fn ui_secret_allowed(name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::ui_secret_allowed;
+    use super::{
+        email_token_chunk_manifest, email_token_chunk_target, parse_email_token_chunk_manifest,
+        split_email_token_chunks, ui_secret_allowed, CREDENTIAL_BLOB_MAX_BYTES,
+        EMAIL_TOKEN_CHUNK_BYTES, EMAIL_TOKEN_CHUNK_LIMIT,
+    };
 
     #[test]
     fn generic_secret_commands_only_allow_the_steam_key() {
@@ -403,6 +624,25 @@ mod tests {
         assert!(!ui_secret_allowed("spotify-auth"));
         assert!(!ui_secret_allowed("spotify-soloist-key"));
         assert!(!ui_secret_allowed("anything-else"));
+    }
+
+    #[test]
+    fn email_tokens_split_into_utf8_safe_credential_chunks() {
+        let small = "x".repeat(CREDENTIAL_BLOB_MAX_BYTES);
+        assert_eq!(split_email_token_chunks(&small).unwrap().len(), 1);
+        let large = format!("{}{}", "a".repeat(EMAIL_TOKEN_CHUNK_BYTES), "é".repeat(3000));
+        let chunks = split_email_token_chunks(&large).unwrap();
+        assert!(chunks.len() > 1);
+        assert!(chunks.iter().all(|chunk| chunk.len() <= EMAIL_TOKEN_CHUNK_BYTES));
+        assert_eq!(chunks.join(""), large);
+        let first_manifest = email_token_chunk_manifest(1, chunks.len(), large.len());
+        assert_eq!(parse_email_token_chunk_manifest(&first_manifest), Some((1, chunks.len(), large.len())));
+        let next_manifest = email_token_chunk_manifest(2, chunks.len(), large.len());
+        assert_eq!(parse_email_token_chunk_manifest(&next_manifest), Some((2, chunks.len(), large.len())));
+        assert!(split_email_token_chunks(&"x".repeat(EMAIL_TOKEN_CHUNK_BYTES * EMAIL_TOKEN_CHUNK_LIMIT + 1)).is_none());
+        assert!(split_email_token_chunks("").is_none());
+        assert_eq!(email_token_chunk_target("beast:email:test", 1, 2), "beast:email:test:chunk:2");
+        assert_eq!(email_token_chunk_target("beast:email:test", 2, 0), "beast:email:test:chunk:2:0");
     }
 }
 
@@ -488,6 +728,94 @@ pub(crate) fn secure_delete(name: &str) -> Result<(), String> {
     {
         let _ = name;
         Err("The secure store is available on Windows.".to_string())
+    }
+}
+
+fn email_secret_target(account_id: &str) -> Result<String, String> {
+    if !(8..=64).contains(&account_id.len())
+        || !account_id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+    {
+        return Err("The email account reference is not valid.".to_string());
+    }
+    Ok(format!("beast:email:{account_id}"))
+}
+
+/// Email tokens are only reachable through the dedicated Email commands in email.rs.
+pub(crate) fn secure_email_token_set(account_id: &str, value: &str) -> Result<(), String> {
+    let target = email_secret_target(account_id)?;
+    #[cfg(windows)]
+    {
+        secrets::write_email_token(&target, value)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (target, value);
+        Err("Windows Credential Manager is available on Windows.".to_string())
+    }
+}
+
+pub(crate) fn secure_email_token_get(account_id: &str) -> Result<Option<String>, String> {
+    let target = email_secret_target(account_id)?;
+    #[cfg(windows)]
+    {
+        secrets::read_email_token(&target)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = target;
+        Err("Windows Credential Manager is available on Windows.".to_string())
+    }
+}
+
+pub(crate) fn secure_email_token_delete(account_id: &str) -> Result<(), String> {
+    let target = email_secret_target(account_id)?;
+    #[cfg(windows)]
+    {
+        secrets::remove_email_token(&target)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = target;
+        Err("Windows Credential Manager is available on Windows.".to_string())
+    }
+}
+
+const EMAIL_GOOGLE_SECRET_TARGET: &str = "beast:email:google-client-secret";
+
+/// Optional Google Desktop client secret. It is only reachable through the dedicated Email commands.
+pub(crate) fn secure_email_google_secret_set(value: &str) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        secrets::write_target(EMAIL_GOOGLE_SECRET_TARGET, value)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = value;
+        Err("Windows Credential Manager is available on Windows.".to_string())
+    }
+}
+
+pub(crate) fn secure_email_google_secret_get() -> Result<Option<String>, String> {
+    #[cfg(windows)]
+    {
+        secrets::read_target(EMAIL_GOOGLE_SECRET_TARGET)
+    }
+    #[cfg(not(windows))]
+    {
+        Err("Windows Credential Manager is available on Windows.".to_string())
+    }
+}
+
+pub(crate) fn secure_email_google_secret_delete() -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        secrets::remove_target(EMAIL_GOOGLE_SECRET_TARGET)
+    }
+    #[cfg(not(windows))]
+    {
+        Err("Windows Credential Manager is available on Windows.".to_string())
     }
 }
 

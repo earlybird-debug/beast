@@ -1,0 +1,25 @@
+[[permission]]
+identifier = "allow-email"
+description = "Allows Email to connect accounts through official sign-in, read and send mail on demand, manage local drafts and optional cache, and open email links safely."
+commands.allow = [
+  "email_status",
+  "email_config_set",
+  "email_google_secret_set",
+  "email_connect",
+  "email_cancel_connect",
+  "email_reconnect",
+  "email_enable_send",
+  "email_disconnect",
+  "email_set_cache",
+  "email_clear_cache",
+  "email_list_folders",
+  "email_list_messages",
+  "email_get_message",
+  "email_save_attachment",
+  "email_fetch_image",
+  "email_open_external",
+  "email_drafts_list",
+  "email_draft_save",
+  "email_draft_delete",
+  "email_send",
+]

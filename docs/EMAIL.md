@@ -1,72 +1,157 @@
-# Email tab: privacy and data-flow plan
+# Email in beast
 
-**Status: plan only — not available yet.** beast does not connect to a mailbox. No email account, token, or message is requested, stored, or sent by this build. The Email page in the app explains this plan, shows a disabled connection state, and keeps **Connect** unavailable.
+**Status: local/development feature in the Windows desktop app.** Email can connect to Gmail and Microsoft Outlook when you add your own public OAuth client IDs in **Email → Connection setup**. The browser version of beast shows an explanation and connects to nothing. A local read-only Gmail sign-in using the optional Desktop client secret was observed in testing on 2026-12-18; other live flows and Outlook are not yet verified. Beast has not completed Google or Microsoft provider review, so public builds must not present these connections as approved or generally available until the requirements below are met.
 
-## What the Email tab is planned to do
+Beast never asks for your mailbox password. Sign-in opens in your system browser. Beast never sends mail automatically. For Google Desktop app clients, you can optionally add the Desktop client secret; Beast stores it only in Windows Credential Manager.
 
-- Connect one or more inboxes through the email provider's official sign-in and API.
-- Browse folders and search messages.
-- Prepare replies as **drafts**. You review the recipient, subject, and body, then choose **Send**. beast never sends automatically.
-- Keep mailbox data local to this PC. There is no beast-operated cloud server.
+## What Email does
 
-## What data would be accessed
+- Connect one or more Gmail and Outlook accounts. A sidebar account switcher shows which mailbox is open.
+- Read inboxes and folders, see unread status, sender, subject, date, and previews, and search with the provider's own search syntax (Gmail search or Microsoft Graph `$search`).
+- Open messages and conversations inside Beast. Message bodies and attachments load only when you open them.
+- Keep local drafts on this PC. Compose, reply, reply all, and forward; edit drafts; review the recipients and full message before pressing **Send email**.
+- Save attachments on demand through a Windows save dialog. Attachment contents are not loaded until you press **Save**.
+- Block remote images by default. **Load images** fetches remote images only when you ask.
+- Turn on an optional local mail cache, clear it, and disconnect an account from Account settings.
 
-- **Only when you connect:** your email address, display name, and the folders, message headers, snippets, bodies, and attachments you open or search.
-- **Only when you enable replies:** permission to send mail. Sending happens only after you review a draft and press **Send**.
-- beast will not request mailbox deletion, permanent delete, label management, or full-account access as part of the starting plan.
+## Not included yet
 
-## Where data and tokens are stored
-
-- **The mailbox stays with your provider.** Google or Microsoft continues to host the mailbox. beast asks for messages through that provider's official sign-in flow (OAuth 2.0) and official API: Gmail API or Microsoft Graph.
-- **Sign-in happens in your system browser.** The provider shows which permissions are requested. beast never asks for or sees your mailbox password.
-- **Tokens go to Windows Credential Manager.** Access and refresh tokens are protected for your Windows user under a beast-specific entry. Tokens are never written to `library.json`, `hub.json`, backups, project files, logs, or release assets. The browser page never receives a token. The local beast server does not store tokens; requests that need a token are made by the desktop helper, or with a short-lived token held only in memory for that request.
-- **Messages are loaded when needed.** Headers, snippets, and bodies are requested from the provider API on demand. beast does not download the whole mailbox when you connect. Attachments are loaded only when you open them.
-- **Caching is optional and protected.** Caching will be off by default. If you turn it on, cached message data lives in `data/email-cache/`, encrypted with Windows DPAPI for your Windows user. Email settings will show the cache size and a **Clear cache** button. Disconnecting removes the cache. The cache is not included in beast backups or exports.
-- **No beast cloud server.** beast has no hosted backend. Provider API calls go directly from this PC to the provider. No mailbox contents, subjects, addresses, or tokens are sent to an earlybird-debug server, analytics service, or sync service.
-
-## What gets sent to providers and other services
-
-- **To your email provider:** sign-in requests, token refresh requests, and the API calls needed to list, search, read, or send the messages you ask for.
-- **To a cloud AI service:** nothing by default. If you later opt in to cloud AI for summaries, search, or draft text, the selected message content would also go to that AI provider under its own terms. Before each opt-in, beast will name the provider, show which fields would be sent, and let you cancel. Nothing is sent to an AI provider unless you explicitly turn it on and confirm. Local-only processing will stay an option.
-- **Drafts and sending:** preparing a draft only edits fields on this PC. Sending calls the provider's send endpoint only after you review the draft and choose **Send**. Nothing is sent in the background.
+- **No provider-side drafts.** Local drafts are stored only on this PC. Beast does not request `gmail.compose` or `Mail.ReadWrite`.
+- **No outgoing attachments.** You can read and save attachments from received mail; compose, reply, and forward send text only.
+- **No inline `cid:` image loading.** Inline images in HTML show a placeholder. Remote images blocked by default can be loaded on demand.
+- **No calendar, contacts, labels, move/delete/archive, or mark-as-read changes.** Beast requests read access plus optional send access only.
+- **No background mail polling or notifications.** Mail loads when you open Email, switch folders or accounts, search, or press Refresh.
+- **No AI features.** Message content is never sent to an AI service or a beast-operated server.
+- **No shared mailboxes or delegated accounts.** Each connected account is the signed-in user's own mailbox.
 
 ## Permissions requested
 
-| Provider | Starting read-only access | Notes | Separate send permission |
-| --- | --- | --- | --- |
-| Google Gmail API | `https://www.googleapis.com/auth/gmail.readonly` | Lets beast browse and search message content. A metadata-only scope cannot read bodies or search message text, so it is not enough for this feature. | `https://www.googleapis.com/auth/gmail.send` — requested only when you turn on replies. |
-| Microsoft Graph | Delegated `Mail.Read` | Reads your signed-in mailbox. Delegated `Mail.ReadBasic` excludes message bodies, previews, and attachments, so it cannot support reading or searching content. | Delegated `Mail.Send` — requested only when you turn on replies. |
+| Provider | Read access (requested when connecting) | Send access (requested only when you enable sending) |
+| --- | --- | --- |
+| Google Gmail API | `openid email profile https://www.googleapis.com/auth/gmail.readonly` | `https://www.googleapis.com/auth/gmail.send` |
+| Microsoft Graph | `User.Read`, delegated `Mail.Read`, and `offline_access` only if you choose a remembered connection | Delegated `Mail.Send` |
 
-How permissions will be handled:
+- `gmail.readonly` is a restricted Google scope. A metadata-only scope cannot read message bodies or search message text.
+- `gmail.send` lets Beast send a message; it cannot create drafts on Gmail. That is why drafts stay local.
+- Microsoft delegated `Mail.Send` can send mail and save a copy to Sent Items without `Mail.ReadWrite`.
+- Beast never requests `https://mail.google.com/`, `gmail.modify`, `gmail.compose`, application permissions, or organisation-wide access.
+- Read access is requested first. When you press **Enable sending permission** in Account settings, Beast runs the provider sign-in again with the send scope added. Google desktop clients do not support incremental installed-app authorization, so this asks for a fresh consent with both read and send scopes. You can cancel at any time.
 
-- Read permission is requested first. Send or mailbox-modify permissions are not requested during initial connection.
-- beast will never request full mailbox control (`https://mail.google.com/` or `gmail.modify`) or organisation-wide application permissions. Only delegated, signed-in-user permissions are planned.
-- Offline access is requested only if you choose a remembered connection; the refresh token goes in Windows Credential Manager. You can disconnect and remove it at any time.
-- Email settings will show the granted permissions and the connected account. Your provider may ask you to sign in again if access expires or permissions change.
-- Some work or school organisations block these permissions. In that case, connection will fail with an explanation instead of bypassing the block.
+## Set up your own public OAuth client ID
 
-## Disconnect and revoking access
+These steps use your own developer projects for local use and testing. Client IDs are public identifiers, not passwords. **Never paste a password, access token, or refresh token into Beast or share one in chat or Git.** Google Desktop app clients can optionally use a client secret; enter it only in the dedicated **Google Desktop client secret** field, which stores it in Windows Credential Manager. Microsoft uses public client flows and no client secret.
 
-Disconnecting will delete the tokens from Windows Credential Manager, remove the local cache and connection record, and try to revoke the token with the provider. If revocation cannot be completed, beast will open the provider's account permissions page so you can remove access yourself:
+### Google Gmail
 
-- **Google:** Google Account → Security → Third-party connections (`myaccount.google.com/permissions`).
-- **Microsoft:** Microsoft Account → Privacy → Services & subscriptions / Apps and services (`account.live.com/consent/Manage`), or your organisation's Entra admin portal.
+1. Open the [Google Cloud Console API Library](https://console.cloud.google.com/apis/library/gmail.googleapis.com), find **Gmail API**, and click **Enable**.
+2. Open [Google Auth Platform → Audience](https://console.cloud.google.com/auth/audience) (or the OAuth consent screen). Choose **External** for your own Google account. Keep the app in **Testing** and add your Google account under **Test users**. If Google offers **Personal mode** for a single account, that also works for local use.
+3. Open [Google Auth Platform → Data Access](https://console.cloud.google.com/auth/scopes) and add `https://www.googleapis.com/auth/gmail.readonly` and `https://www.googleapis.com/auth/gmail.send`.
+4. Open [Google Auth Platform → Clients](https://console.cloud.google.com/auth/clients) → **Create client**. Application type: **Desktop app**. Name it beast, click **Create**, and copy the **Client ID**. You do not need to enter a redirect URI: Beast binds a temporary loopback listener on `http://127.0.0.1:<random port>`. Google also shows a client secret for Desktop app clients; copy it too if Google requires it for token exchange.
+5. In Beast, open **Email → Connection setup**. Paste the Client ID under **Google OAuth Client ID** and, if needed, the Desktop client secret under **Google Desktop client secret**. Click **Save client IDs**, then choose **Connect Gmail**. Beast opens your system browser for consent. The secret is stored only in Windows Credential Manager and is cleared from the field after saving.
 
-You can also remove beast's access at any time from those provider pages even while the app is closed.
+#### If Google blocks sign-in
 
-## Why Email is not available yet
+If Google shows **Access blocked: beast has not completed the Google verification process** or **Error 403: access_denied** and says the app is being tested:
 
-Before a public build can enable real connections, beast must complete the providers' required app review and security checks, publish its privacy policy, and finish the sign-in and token-handling code. Those reviews can take time and, for Google's restricted mail access, include a security assessment. Until they are complete:
+1. Open [Google Auth Platform → Audience](https://console.cloud.google.com/auth/audience) in the **same Google Cloud project** that owns the Client ID.
+2. Under **Test users**, add the Google account you are using to sign in. (The project owner can also use the project account, or Google's Personal mode for a single account.)
+3. Wait a moment, then return to Beast and choose **Connect Gmail** again. If Beast was still waiting for the old sign-in, press **Cancel**, then retry.
+4. Keep in mind that while an External app is in **Testing**, test-user authorizations and refresh tokens for Gmail scopes expire after **7 days**, so you will need to reconnect after that.
 
-- **Connect** stays disabled.
-- No mailbox, calendar, or contact data is accessed.
-- No sign-in window or provider request is made.
-- No account or developer setup is needed from you.
+Other checks: make sure **Gmail API** is enabled in that project, the OAuth client type is **Desktop app**, and the Client ID belongs to the same project as the Test users list.
 
-Users will never need to create developer projects, supply client secrets, or paste API keys to use Email. When the feature becomes available, connecting will use the provider's normal sign-in page.
+#### If Google says `client_secret is missing`
 
-## What is implemented now
+Some Google Desktop app clients require a client secret during token exchange. If Beast shows that Google rejected the sign-in request or that the client secret is missing:
 
-- The **Email** page in beast explains this plan and keeps connection disabled.
-- No OAuth client IDs, secrets, tokens, network calls, or mailbox connections are included in the app or its repository.
-- The connection flow will be added only after provider approval, the privacy policy, and the security checks are complete.
+1. Open [Google Auth Platform → Clients](https://console.cloud.google.com/auth/clients), select the Desktop app client, and copy its client secret. Google shows the full secret only when it is created; if you no longer have it, click **Add secret** on the client page and copy the new secret.
+2. In Beast, open **Email → Connection setup**, paste it under **Google Desktop client secret**, and click **Save client IDs**.
+3. Choose **Connect Gmail** again. To remove a saved secret, use **Remove saved secret** in the same form.
+
+### Microsoft Outlook
+
+1. Open [Microsoft Entra admin center → App registrations](https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade) and click **New registration**. Name it beast. Choose **Accounts in any organizational directory (Any Microsoft Entra ID tenant - Multitenant) and personal Microsoft accounts (e.g. Skype, Xbox, Outlook.com)**. Click **Register**.
+2. On **Authentication** → **Add a platform** → **Mobile and desktop applications**, add the redirect URI `http://localhost`. Beast uses a random loopback port; Microsoft ignores the port for localhost. Under **Advanced settings**, set **Allow public client flows** to **Yes** and click **Save**.
+3. On **API permissions** → **Add a permission** → **Microsoft Graph** → **Delegated permissions**, add `User.Read`, `Mail.Read`, and `Mail.Send`.
+4. Copy the **Application (client) ID** from the app's **Overview** page. Do not create or paste a client secret: public desktop clients must not use one.
+5. In Beast, open **Email → Connection setup**. Paste the ID under **Microsoft Client ID**, click **Save client IDs**, then choose **Connect Outlook**.
+
+Some work or school tenants block `Mail.Read` for user consent. In that case the connection fails with an explanation; a tenant administrator must approve it, or use a personal Microsoft account.
+
+## Where data and tokens live
+
+| Data | Where it is stored |
+| --- | --- |
+| Public OAuth client IDs | `email-config.json` in Beast's local data folder (`%LOCALAPPDATA%\com.beast.desktop\data` on Windows desktop). Never in Git or backups. |
+| Optional Google Desktop client secret | **Windows Credential Manager** for your Windows user under a beast-specific entry. Never returned to the page, written to `email-config.json`, `library.json`, `hub.json`, backups, logs, or release assets. |
+| Account list and settings | Account metadata (provider, email address, display name, remembered flag, permissions, cache setting) in Beast's local data folder. No tokens or message content. |
+| Tokens | **Windows Credential Manager** for your Windows user under beast-specific entries for remembered connections. Session-only connections keep tokens in memory only. Tokens never enter the page, `library.json`, `hub.json`, backups, logs, or release assets. |
+| Local drafts | Only on this PC in Beast's local data folder, encrypted with Windows DPAPI for your Windows user. Local drafts are not in normal Beast backups or exports. |
+| Optional mail cache | Off by default and available for remembered connections only. When enabled, cached headers/messages live under `email-cache/` in Beast's local data folder, encrypted with Windows DPAPI for your Windows user. Cache data is excluded from Beast backups and exports. |
+| Mailbox | Stays with Google or Microsoft. Beast does not download the whole mailbox. |
+| Sign-in | System browser. The desktop layer runs a temporary loopback listener, validates the `state` value, uses PKCE `S256`, and exchanges the authorization code directly with the provider. For Google, the optional Desktop client secret is sent only in the token exchange and refresh requests. |
+
+Beast's local Node server serves the page but never receives tokens. In the Windows desktop app, the Rust desktop layer owns OAuth, token refresh, provider HTTP calls, the protected draft store, and the protected cache. No mailbox contents, subjects, addresses, or tokens are sent to any beast-operated server, analytics service, sync service, or AI service.
+
+### Remembered vs session-only connections
+
+- **Remember this connection on this PC** is unchecked by default. Session-only connections do not request offline access; tokens stay in memory and the account disappears when Beast quits. Session-only connections do not keep a local mail cache.
+- Remembered connections request offline access and store tokens in Windows Credential Manager. Disconnecting removes them.
+
+## Working with mail
+
+- **Folders and search.** Gmail uses its labels and `q` search. Outlook uses Microsoft Graph mail folders and `$search`. Search in Beast runs across All mail; clear the search to return to the selected folder.
+- **Attachments.** Attachment names, types, and sizes load with the message. Press **Save** to fetch that attachment and choose a Windows save location. Beast does not open attachments automatically.
+- **HTML safety.** Message HTML is parsed with a conservative allowlist. Scripts, frames, forms, styles, event-handler attributes, and unsafe URLs are removed. Tables and basic formatting are kept. Links open only through safe `http`, `https`, or `mailto` handlers.
+- **Remote images.** Images with remote URLs are replaced with placeholders and are never requested by the page. Press **Load images** to fetch up to 20 images at a time through the desktop layer using a plain request with no cookies or provider token. Inline `cid:` images are not loaded.
+- **Sending.** Pressing **Review & send…** shows From, To, Cc, Bcc, Subject, and the full message body. Nothing is sent until you press **Send email** in that review view. Replies use `In-Reply-To`, `References`, and the thread ID where the provider supports them.
+- **Account settings.** Open the gear beside an account to review permissions, enable sending, turn the local cache on or off (remembered connections only), clear cache, reconnect an expired session, or disconnect.
+
+## Disconnect and revocation
+
+Disconnecting removes Beast's saved tokens from Windows Credential Manager, removes that account's cached mail, and removes the connection record. Beast also tries to revoke the token with the provider. If automatic revocation is not possible, Beast shows a button that opens the provider's permissions page:
+
+- **Google:** [myaccount.google.com/permissions](https://myaccount.google.com/permissions) — Google Account → Security → Third-party connections.
+- **Microsoft:** [account.live.com/consent/Manage](https://account.live.com/consent/Manage) — Microsoft Account → Privacy → Apps and services, or your organisation's Entra admin portal.
+
+You can remove Beast's access from those pages at any time, even when Beast is closed. Local drafts stay on this PC until you delete them in the draft composer.
+
+## Provider limits, testing, and public distribution
+
+### Google
+
+- **Testing status:** External apps in Testing can have up to 100 test users. Only listed Test users can sign in; other accounts see **Access blocked** with **Error 403: access_denied**. Test-user authorizations and refresh tokens for Gmail scopes expire after **7 days** while the app is in Testing. Expect to reconnect after that.
+- **Personal mode:** Google's Personal mode is limited to the single Google account that created the project; it avoids testing expiry but cannot serve other users.
+- **Published but unverified:** apps show an unverified warning and have a lifetime cap on new users.
+- **Public distribution:** Gmail's `gmail.readonly` and `gmail.send` are restricted scopes. Before offering normal sign-in to the public, Beast must complete Google **brand verification**, **restricted-scope verification**, and the **annual independent security assessment** that Google requires for restricted scopes. Prepare a public privacy policy and terms of service, an authorized domain that the project owns, scope justifications explaining why read and send are needed and how data stays on the user's PC, and a demo video or reviewer test account if Google requests them. Beast's local-first architecture has no hosted backend, but Google's current rules still require review for a distributed app. Gmail API policy lists email clients as an allowed use case; bulk mail, spam, and one exported-data use are not.
+- **Limited Use:** Beast must not sell Gmail data, use it for advertising or credit checks, let people read it except with consent or for security, or use it to train AI models. The in-app Privacy details and public privacy policy state this.
+
+### Microsoft
+
+- **Tenant consent:** some organisations block user consent to `Mail.Read` or use app consent policies. Users may see an admin-approval error; Beast shows the provider error without bypassing it.
+- **Publisher verification:** not required to register an app, but recommended for public multi-tenant distribution. Some tenants require verified publishers for new apps. Verification needs a verified Microsoft AI Cloud Partner Program account, an app registered with a work or school account, a verified publisher domain, and admin approval.
+- **Public distribution:** publish a privacy policy and terms, complete the app registration's publisher/domain metadata, add the privacy policy URL to the registration, and review Microsoft's current Graph data-use, publisher verification, and app-compliance requirements before offering normal sign-in to users. Keep delegated permissions limited to `User.Read`, `Mail.Read`, `Mail.Send`, and `offline_access`; never add application permissions or a client secret. Until provider review is complete, users must create their own OAuth client IDs and the app must say so clearly.
+
+### Public release checklist
+
+1. Decide whether the public build uses approved app-owned public client IDs or keeps bring-your-own client IDs. Never ship a shared client secret in the app, repository, logs, or backups.
+2. Publish the privacy policy and terms. They must cover Gmail and Outlook data, local token storage, drafts and cache, retention, deletion, and contact details.
+3. Complete Google brand verification, restricted-scope verification and security assessment, and Microsoft publisher/app registration checks.
+4. Re-test sign-in, reading, search, attachments, local drafts, token refresh, revocation, disconnect, enabling send, and sending a self-test message on a clean install with real test accounts. Keep mock-only checks clearly labeled as mocks.
+5. Keep UI copy honest: Email is local/development until the provider reviews are complete.
+
+### What was and was not tested
+
+The Email UI and desktop contract are checked locally with syntax/unit checks and mocked desktop responses. As of 2026-12-18, a live read-only, session-only Gmail sign-in was observed with a test account: the account appeared in Email, the Inbox list loaded, and Send stayed Off. The optional Google Desktop client secret stayed in Windows Credential Manager and was not found in `email-config.json`, logs, or backups. Remembered-connection refresh, search, message bodies, attachments, local drafts, revocation/disconnect, cache, sending, and Outlook sign-in have **not** yet been verified in this build. A Gmail desktop client ID can connect in Testing only after the Google account used to sign in is added under **Test users**; otherwise Google shows **Access blocked** (**Error 403: access_denied**). Do not send real email during testing unless you have chosen the message and recipient.
+
+## Official references
+
+- [Google desktop OAuth (loopback + PKCE)](https://developers.google.com/identity/protocols/oauth2/native-app)
+- [Gmail API scopes](https://developers.google.com/workspace/gmail/api/auth/scopes)
+- [Google restricted-scope verification](https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification)
+- [Google app audience and testing limits](https://support.google.com/cloud/answer/15549945)
+- [When Google verification is not needed](https://support.google.com/cloud/answer/13464323)
+- [Microsoft Entra desktop app registration](https://learn.microsoft.com/en-us/entra/identity-platform/scenario-desktop-app-configuration)
+- [Microsoft Graph permissions reference](https://learn.microsoft.com/en-us/graph/permissions-reference)
+- [Microsoft Graph sendMail](https://learn.microsoft.com/en-us/graph/api/user-sendmail)
+- [Send mail with MIME content in Microsoft Graph](https://learn.microsoft.com/en-us/graph/outlook-send-mime-message)

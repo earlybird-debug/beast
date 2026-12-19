@@ -2,7 +2,8 @@
    - Audio plays inside Beast's Tauri WebView2 through Spotify's SDK; no Spotify Desktop window or soloist.exe.
    - The Rust backend owns OAuth PKCE, token storage, refresh, and the allowlisted Web API requests.
    - The page only receives a short-lived access token at runtime for the SDK's getOAuthToken callback.
-   - Demo data and Soloist remain separate modes in spotify.js; this module never presents demo data as live. */
+   - Demo data and Soloist remain separate modes in spotify.js; this module never presents demo data as live.
+   - Rendering lives in ./listening/spotify-views.js and ./listening/local-views.js; the SDK session lives in ./listening/session.js. */
 
 import { closeBaseModal, invokeTauri, isDesktop, openBaseModal, openConfirm, showToast } from './core.js';
 import { esc, hashIndex, icon } from './utils.js';
@@ -17,719 +18,51 @@ import {
   sdkDisconnect,
   sdkStatus,
 } from './spotify-sdk-client.js';
+import {
+  MAX_TRACK_MS,
+  LIBRARY_TABS,
+  DASHBOARD_URL,
+  SPOTIFY_GUIDE_URL,
+  coverProxyUrl,
+  safeExternalUrl,
+  openExternal,
+  formatTime,
+  formatCount,
+  countLabel,
+  artistNames,
+  repeatLabel,
+  nextRepeatMode,
+  maskClientId,
+  errorHtml,
+  artMarkup,
+  setupOpenButton,
+  localOpenButton,
+  trackPayload,
+  trackContextPayload,
+  playlistContextPayload,
+  actionButton,
+  externalButton,
+  iconButton,
+  externalIconButton,
+  panelMarkup,
+  emptyLibraryEntry,
+  emptyLibrary,
+  normalizeSearchData,
+} from './listening/helpers.js';
+import {
+  session,
+  addSessionListener,
+  sessionKey,
+  destroyListeningSession,
+  clearListeningPlaybackError,
+  ensureListeningSession,
+  sdkCall,
+  activateSdkElement,
+} from './listening/session.js';
+import { createSpotifyViews } from './listening/spotify-views.js';
+import { createLocalViews } from './listening/local-views.js';
 
-const MAX_TRACK_MS = 24 * 60 * 60 * 1000;
-const EXTERNAL_HOSTS = new Set([
-  'open.spotify.com',
-  'developer.spotify.com',
-  'www.spotify.com',
-  'support.spotify.com',
-  'github.com',
-]);
-const DASHBOARD_URL = 'https://developer.spotify.com/dashboard';
-const SPOTIFY_GUIDE_URL = 'https://github.com/earlybird-debug/beast/blob/main/docs/SPOTIFY.md';
-const LIBRARY_TABS = [
-  ['playlists', 'Playlists'],
-  ['tracks', 'Songs'],
-  ['albums', 'Albums'],
-  ['artists', 'Artists'],
-];
-
-/* ------------------------------------------------------------------ */
-/* Small display helpers                                               */
-/* ------------------------------------------------------------------ */
-
-function coverProxyUrl(raw) {
-  const value = String(raw || '');
-  // Optimistic preview after a playlist cover upload; CSP allows data: images.
-  if (/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(value) && value.length <= 360000) return value;
-  try {
-    const url = new URL(value);
-    if (url.protocol !== 'https:') return '';
-    const host = url.hostname.toLowerCase().replace(/\.$/, '');
-    if (
-      host === 'i.scdn.co' ||
-      host === 'mosaic.scdn.co' ||
-      host.endsWith('.scdn.co') ||
-      host.endsWith('.spotifycdn.com')
-    ) {
-      return `/api/spotify/cover?url=${encodeURIComponent(url.href)}`;
-    }
-  } catch {
-    /* fall through to no cover */
-  }
-  return '';
-}
-
-function safeExternalUrl(raw) {
-  try {
-    const url = new URL(String(raw || ''));
-    if (url.protocol !== 'https:' || !EXTERNAL_HOSTS.has(url.hostname.toLowerCase())) return '';
-    return url.href;
-  } catch {
-    return '';
-  }
-}
-
-function openExternal(raw) {
-  const href = safeExternalUrl(raw);
-  if (!href) return;
-  if (isDesktop()) {
-    invokeTauri('launch_target', { target: href, args: null, workingDir: null }).catch(() => {
-      showToast('Could not open that page.', { duration: 5000 });
-    });
-  } else {
-    window.open(href, '_blank', 'noopener,noreferrer');
-  }
-}
-
-function formatTime(ms) {
-  const total = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
-  const hours = Math.floor(total / 3600);
-  const minutes = Math.floor((total % 3600) / 60);
-  const seconds = total % 60;
-  if (hours > 0) return `${hours}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
-  return `${minutes}:${String(seconds).padStart(2, '0')}`;
-}
-
-function formatCount(value) {
-  const count = Number(value) || 0;
-  if (count >= 1_000_000) return `${(count / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
-  if (count >= 1_000) return `${(count / 1_000).toFixed(1).replace(/\.0$/, '')}K`;
-  return String(count);
-}
-
-function countLabel(count, singular) {
-  const number = Number(count) || 0;
-  return `${number} ${number === 1 ? singular : `${singular}s`}`;
-}
-
-function artistNames(artists) {
-  if (!Array.isArray(artists)) return '';
-  return artists
-    .map((artist) => (typeof artist === 'string' ? artist : artist?.name))
-    .filter((name) => typeof name === 'string' && name.trim())
-    .map((name) => name.trim())
-    .join(', ');
-}
-
-function repeatLabel(mode) {
-  if (mode === 'context') return 'Context';
-  if (mode === 'track') return 'Track';
-  return 'Off';
-}
-
-function nextRepeatMode(mode) {
-  if (mode === 'off') return 'context';
-  if (mode === 'context') return 'track';
-  return 'off';
-}
-
-function maskClientId(clientId) {
-  const value = String(clientId || '');
-  if (value.length !== 32) return value;
-  return `${value.slice(0, 4)}…${value.slice(-4)}`;
-}
-
-function errorHtml(error) {
-  if (!error) return '';
-  const message = typeof error === 'string' ? error : error.message || '';
-  if (!message) return '';
-  return `<p class="form-error spotify-inline-error" role="alert">${icon('alert', 14)} ${esc(message)}</p>`;
-}
-
-function artMarkup({ imageUrl, title, toneKey, large = false }) {
-  const src = coverProxyUrl(imageUrl);
-  const tone = hashIndex(toneKey || title || 'beast', 4);
-  const classes = ['spotify-art', 'spotify-art--tone-' + tone];
-  if (large) classes.push('spotify-art--large');
-  if (src) {
-    return `<span class="${classes.join(' ')} spotify-art--remote"><img class="spotify-cover" src="${esc(src)}" alt="" referrerpolicy="no-referrer" loading="lazy" />${icon('music', large ? 34 : 22, 'spotify-art-fallback')}</span>`;
-  }
-  return `<span class="${classes.join(' ')} spotify-art--art" aria-hidden="true">${icon('music', large ? 46 : 30)}</span>`;
-}
-
-function setupOpenButton(label = 'Open Listening setup') {
-  return `<button type="button" class="btn btn-outline btn-small" data-action="open-settings" data-settings-section="spotify">${icon('settings', 14)}${esc(label)}</button>`;
-}
-
-function localOpenButton() {
-  return `<button type="button" class="btn btn-outline btn-small" data-listening-action="open-local" data-focus-key="open-local">${icon('folder', 14)}Local files</button>`;
-}
-
-function trackPayload(track) {
-  return esc(
-    JSON.stringify({
-      uri: track.uri || '',
-      title: track.title || 'Untitled track',
-      artists: (track.artists || []).map((artist) => (typeof artist === 'string' ? artist : artist?.name)).filter(Boolean),
-      albumTitle: track.album?.title || '',
-      imageUrl: track.imageUrl || track.album?.imageUrl || '',
-      durationMs: track.durationMs || 0,
-      url: track.url || '',
-    })
-  );
-}
-
-function trackContextPayload(track) {
-  const artists = (Array.isArray(track.artists) ? track.artists : [])
-    .map((artist) => (typeof artist === 'string' ? { id: '', name: artist } : { id: artist?.id || '', name: artist?.name || '' }))
-    .filter((artist) => artist.id || artist.name);
-  const rawAlbum = track.album && typeof track.album === 'object' ? track.album : {};
-  const album = { id: rawAlbum.id || '', title: rawAlbum.title || '', imageUrl: rawAlbum.imageUrl || '' };
-  return esc(
-    JSON.stringify({
-      id: track.id || '',
-      uri: track.uri || '',
-      title: track.title || 'Untitled track',
-      artists,
-      album,
-      imageUrl: track.imageUrl || album.imageUrl || '',
-      durationMs: track.durationMs || 0,
-      url: track.url || '',
-    })
-  );
-}
-
-function playlistContextPayload(playlist) {
-  return esc(
-    JSON.stringify({
-      id: playlist.id || '',
-      uri: playlist.uri || '',
-      title: playlist.title || 'Untitled playlist',
-      description: playlist.description || '',
-      ownerName: playlist.ownerName || '',
-      trackCount: Number(playlist.trackCount) || 0,
-      collaborative: playlist.collaborative === true,
-      url: playlist.url || '',
-    })
-  );
-}
-
-function actionButton({ action, label, className = 'btn btn-outline btn-small', iconName = '', attrs = '', disabled = false, title = '', focusKey = '' }) {
-  return `<button type="button" class="${esc(className)}" data-listening-action="${esc(action)}"${focusKey ? ` data-focus-key="${esc(focusKey)}"` : ''} ${attrs} ${disabled ? 'disabled' : ''}${title ? ` title="${esc(title)}"` : ''}>${iconName ? icon(iconName, 14) : ''}${esc(label)}</button>`;
-}
-
-function externalButton(url, label, className = 'btn btn-outline btn-small', iconName = 'external', focusKey = '') {
-  const href = safeExternalUrl(url);
-  if (!href) return '';
-  return `<button type="button" class="${esc(className)}" data-listening-external="${esc(href)}"${focusKey ? ` data-focus-key="${esc(focusKey)}"` : ''}>${iconName ? icon(iconName, 14) : ''}${esc(label)}</button>`;
-}
-
-function iconButton({ action, iconName, label, attrs = '', disabled = false, className = 'listening-icon-btn', focusKey = '' }) {
-  return `<button type="button" class="${esc(className)}" data-listening-action="${esc(action)}"${focusKey ? ` data-focus-key="${esc(focusKey)}"` : ''} ${attrs} aria-label="${esc(label)}" title="${esc(label)}" ${disabled ? 'disabled' : ''}>${icon(iconName, 15)}</button>`;
-}
-
-function externalIconButton(url, label, focusKey = '') {
-  const href = safeExternalUrl(url);
-  if (!href) return '';
-  return `<button type="button" class="listening-icon-btn" data-listening-external="${esc(href)}"${focusKey ? ` data-focus-key="${esc(focusKey)}"` : ''} aria-label="${esc(label)}" title="${esc(label)}">${icon('external', 15)}</button>`;
-}
-
-function panelMarkup({ eyebrow, title, text, extra = '', actions = '', quiet = false }) {
-  return `<article class="spotify-panel${quiet ? ' spotify-panel--quiet' : ''}">
-    <p class="eyebrow">${esc(eyebrow)}</p>
-    <h2 class="spotify-panel-title">${esc(title)}</h2>
-    <p class="spotify-panel-text">${esc(text)}</p>
-    ${extra}
-    <div class="spotify-panel-actions">${actions}</div>
-  </article>`;
-}
-
-/* ------------------------------------------------------------------ */
-/* Module-level SDK session (survives route changes within Beast)      */
-/* ------------------------------------------------------------------ */
-
-const session = {
-  key: '',
-  player: null,
-  deviceId: '',
-  playerStatus: 'idle', // idle | loading | connecting | ready | not_ready | error
-  playerErrorCode: '',
-  playerError: '',
-  playbackError: '',
-  playbackErrorCode: '',
-  playback: null,
-  volume: 80,
-  initGeneration: 0,
-  sdkPromise: null,
-  listeners: new Set(),
-};
-
-function emitSession() {
-  updateMiniIsland();
-  for (const listener of [...session.listeners]) {
-    try {
-      listener();
-    } catch {
-      /* A detached view must not break the player state. */
-    }
-  }
-}
-
-function addSessionListener(listener) {
-  session.listeners.add(listener);
-  return () => session.listeners.delete(listener);
-}
-
-function disconnectPlayer() {
-  const player = session.player;
-  session.player = null;
-  session.deviceId = '';
-  session.playback = null;
-  if (player) {
-    try {
-      const result = player.disconnect?.();
-      if (result && typeof result.catch === 'function') result.catch(() => {});
-    } catch {
-      /* ignore disconnect errors */
-    }
-  }
-}
-
-function sessionKey(settings) {
-  return `${settings?.clientId || ''}|${settings?.sdkDeviceName || 'beast'}`;
-}
-
-/** Stops and clears the in-app player. Called when leaving SDK mode or disconnecting the account. */
-export function destroyListeningSession() {
-  session.initGeneration += 1;
-  disconnectPlayer();
-  session.key = '';
-  session.playerStatus = 'idle';
-  session.playerErrorCode = '';
-  session.playerError = '';
-  session.playbackError = '';
-  session.playbackErrorCode = '';
-  session.sdkPromise = null;
-  emitSession();
-}
-
-export function clearListeningPlaybackError() {
-  session.playbackError = '';
-  session.playbackErrorCode = '';
-  emitSession();
-}
-
-/* Persistent mini-player shown outside the Listening route. */
-const miniIsland = { el: null, signature: '', busy: false, bound: false };
-
-function onListeningRoute() {
-  return String(location.hash || '').startsWith('#/spotify');
-}
-
-function ensureMiniIsland() {
-  if (!miniIsland.bound) {
-    window.addEventListener('hashchange', updateMiniIsland);
-    miniIsland.bound = true;
-  }
-  if (!miniIsland.el) {
-    const el = document.createElement('div');
-    el.className = 'listening-island';
-    el.hidden = true;
-    el.setAttribute('role', 'region');
-    el.setAttribute('aria-label', 'Spotify mini player');
-    el.addEventListener('click', onMiniIslandClick);
-    document.body.appendChild(el);
-    miniIsland.el = el;
-  }
-  return miniIsland.el;
-}
-
-function updateMiniIsland() {
-  if (typeof document === 'undefined' || !document.body) return;
-  const el = ensureMiniIsland();
-  const playback = session.playback;
-  const track = playback?.track || null;
-  const show = Boolean(track) && session.playerStatus === 'ready' && !onListeningRoute();
-  el.hidden = !show;
-  if (!show) {
-    miniIsland.signature = '';
-    return;
-  }
-  const playing = playback?.paused === false;
-  const title = track.title || 'Untitled track';
-  const artists = artistNames(track.artists) || 'Spotify';
-  const signature = [track.uri || title, title, artists, track.imageUrl || '', playing ? '1' : '0', miniIsland.busy ? 'b' : ''].join('|');
-  if (signature === miniIsland.signature) return;
-  miniIsland.signature = signature;
-  const disabled = miniIsland.busy ? 'disabled' : '';
-  el.innerHTML = `
-    <button type="button" class="listening-island-meta" data-island-action="open" title="Open Listening" aria-label="Open Listening for ${esc(title)}">
-      ${artMarkup({ imageUrl: track.imageUrl, title, toneKey: track.uri || title })}
-      <span class="listening-island-copy">
-        <span class="listening-island-kicker">${playing ? 'Playing now' : 'Paused'}</span>
-        <strong>${esc(title)}</strong>
-        <small>${esc(artists)}</small>
-      </span>
-    </button>
-    <div class="listening-island-controls" role="group" aria-label="Playback controls">
-      <button type="button" class="listening-island-btn" data-island-action="previous" aria-label="Previous track" title="Previous track" ${disabled}>${icon('skipPrev', 16)}</button>
-      <button type="button" class="listening-island-btn is-primary" data-island-action="toggle" aria-label="${playing ? 'Pause' : 'Play'}" title="${playing ? 'Pause' : 'Play'}" ${disabled}>${icon(playing ? 'pause' : 'play', 17)}</button>
-      <button type="button" class="listening-island-btn" data-island-action="next" aria-label="Next track" title="Next track" ${disabled}>${icon('skipNext', 16)}</button>
-    </div>`;
-}
-
-function onMiniIslandClick(event) {
-  const target = event.target instanceof Element ? event.target.closest('[data-island-action]') : null;
-  if (!target || target.disabled) return;
-  const action = target.dataset.islandAction || '';
-  if (action === 'open') {
-    location.hash = '#/spotify';
-    return;
-  }
-  runMiniIslandAction(action).catch(() => {});
-}
-
-async function runMiniIslandAction(action) {
-  if (miniIsland.busy || !session.playback?.track) return;
-  miniIsland.busy = true;
-  updateMiniIsland();
-  try {
-    await activateSdkElement();
-    if (action === 'toggle') {
-      if (session.playback?.paused) await sdkCall('resume');
-      else await sdkCall('pause');
-    } else if (action === 'previous') {
-      await sdkCall('previousTrack');
-    } else if (action === 'next') {
-      await sdkCall('nextTrack');
-    }
-  } catch (error) {
-    const info = normalizeSdkError(error, 'Spotify could not control playback.');
-    showToast(info.message, { duration: 5000 });
-  } finally {
-    miniIsland.busy = false;
-    updateMiniIsland();
-  }
-}
-
-function setPlayerError(generation, code, message) {
-  if (generation !== session.initGeneration) return;
-  disconnectPlayer();
-  session.playerStatus = 'error';
-  session.playerErrorCode = code;
-  session.playerError = message;
-  emitSession();
-}
-
-function payloadDetail(payload) {
-  const message = typeof payload?.message === 'string' ? payload.message.trim() : '';
-  return message ? ` (${message.slice(0, 180)})` : '';
-}
-
-function normalizeSdkTrack(track) {
-  if (!track || typeof track !== 'object') return null;
-  const album = track.album && typeof track.album === 'object' ? track.album : {};
-  const images = Array.isArray(album.images) ? album.images : Array.isArray(track.images) ? track.images : [];
-  let imageUrl = '';
-  let bestWidth = -1;
-  for (const image of images) {
-    const url = typeof image?.url === 'string' ? image.url : '';
-    if (!url) continue;
-    const width = Number(image.width) || 0;
-    if (width > bestWidth) {
-      bestWidth = width;
-      imageUrl = url;
-    }
-  }
-  const artists = Array.isArray(track.artists)
-    ? track.artists
-        .map((artist) => {
-          if (typeof artist === 'string') return { id: '', name: artist.trim() };
-          const name = typeof artist?.name === 'string' ? artist.name.trim() : '';
-          const rawId =
-            typeof artist?.id === 'string'
-              ? artist.id
-              : typeof artist?.uri === 'string'
-                ? artist.uri.split(':')[2] || ''
-                : '';
-          const id = /^[A-Za-z0-9]{22}$/.test(rawId) ? rawId : '';
-          return { id, name };
-        })
-        .filter((artist) => artist.id || artist.name)
-    : [];
-  const uri = typeof track.uri === 'string' ? track.uri : '';
-  const match = uri.match(/^spotify:(track|episode):([A-Za-z0-9]{22})$/);
-  const kind = match ? match[1] : 'track';
-  const id = typeof track.id === 'string' ? track.id : '';
-  const openId = match ? match[2] : id;
-  const rawAlbumId =
-    typeof album.id === 'string' ? album.id : typeof album.uri === 'string' ? album.uri.split(':')[2] || '' : '';
-  const albumId = /^[A-Za-z0-9]{22}$/.test(rawAlbumId) ? rawAlbumId : '';
-  const albumTitle = typeof album.name === 'string' ? album.name.trim().slice(0, 300) : '';
-  return {
-    id,
-    uri,
-    title: typeof track.name === 'string' && track.name.trim() ? track.name.trim().slice(0, 300) : 'Playing from Spotify',
-    artists: artists.length ? artists : [{ id: '', name: 'Unknown artist' }],
-    albumTitle,
-    album: { id: albumId, title: albumTitle, imageUrl },
-    imageUrl,
-    durationMs: Math.max(0, Number(track.duration_ms) || 0),
-    url: openId && /^[A-Za-z0-9]{22}$/.test(openId) ? `https://open.spotify.com/${kind}/${openId}` : '',
-  };
-}
-
-function applySdkState(state) {
-  if (!state || typeof state !== 'object') return;
-  const track = normalizeSdkTrack(state.track_window?.current_track);
-  const durationMs = Math.max(0, Number(state.duration) || track?.durationMs || 0);
-  const positionMs = Math.min(durationMs || MAX_TRACK_MS, Math.max(0, Number(state.position) || 0));
-  session.playback = {
-    paused: state.paused === true,
-    positionMs,
-    durationMs,
-    timestampMs: Date.now(),
-    shuffle: state.shuffle === true,
-    repeat: state.repeat_mode === 2 ? 'track' : state.repeat_mode === 1 ? 'context' : 'off',
-    contextUri: typeof state.context?.uri === 'string' ? state.context.uri : '',
-    track,
-  };
-}
-
-function loadSdkScript() {
-  if (window.Spotify && typeof window.Spotify.Player === 'function') return Promise.resolve();
-  if (session.sdkPromise) return session.sdkPromise;
-  session.sdkPromise = new Promise((resolve, reject) => {
-    let settled = false;
-    const timeout = setTimeout(() => {
-      finish(new Error('The Spotify player script did not load in time. Check your connection and try again.'));
-    }, 15000);
-    function finish(error) {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timeout);
-      if (error) {
-        session.sdkPromise = null;
-        reject(error);
-      } else {
-        resolve();
-      }
-    }
-    const previous = window.onSpotifyWebPlaybackSDKReady;
-    window.onSpotifyWebPlaybackSDKReady = () => {
-      try {
-        if (typeof previous === 'function') previous();
-      } catch {
-        /* ignore earlier handlers */
-      }
-      if (window.Spotify && typeof window.Spotify.Player === 'function') finish(null);
-      else finish(new Error('The Spotify player script loaded without its Player API.'));
-    };
-    let script = document.querySelector('script[data-beast-spotify-sdk]');
-    if (script && (script.dataset.failed === 'true' || script.dataset.loaded === 'true')) {
-      script.remove();
-      script = null;
-    }
-    if (!script) {
-      script = document.createElement('script');
-      script.src = 'https://sdk.scdn.co/spotify-player.js';
-      script.async = true;
-      script.dataset.beastSpotifySdk = 'true';
-      script.addEventListener('load', () => {
-        script.dataset.loaded = 'true';
-      });
-      script.addEventListener('error', () => {
-        script.dataset.failed = 'true';
-        finish(new Error('Could not load the Spotify player script. Check your connection and try again.'));
-      });
-      document.head.appendChild(script);
-    }
-  });
-  return session.sdkPromise;
-}
-
-function requestSdkToken(generation, callback) {
-  sdkAccessToken()
-    .then((token) => {
-      try {
-        callback(generation === session.initGeneration ? token : '');
-      } catch {
-        /* SDK callback errors are handled by SDK events. */
-      }
-    })
-    .catch((error) => {
-      if (generation === session.initGeneration) {
-        const info = normalizeSdkError(error, 'Could not get a Spotify access token.');
-        if (info.code === 'rate_limited' || info.code === 'quota_exceeded') {
-          setPlayerError(generation, 'rate_limited', info.message);
-        } else if (info.code === 'network' || info.code === 'spotify_unavailable') {
-          setPlayerError(generation, 'network_error', info.message);
-        } else {
-          setPlayerError(
-            generation,
-            'authentication_error',
-            info.code === 'auth_revoked' || info.code === 'auth_required'
-              ? info.message
-              : 'Spotify sign-in could not be refreshed. Reconnect your Spotify account in Beast.'
-          );
-        }
-      }
-      try {
-        callback('');
-      } catch {
-        /* ignore */
-      }
-    });
-}
-
-/** Creates or reuses the single Spotify Web Playback SDK player. */
-export function ensureListeningSession(settings, { force = false } = {}) {
-  if (!isDesktop() || !settings?.clientId) return;
-  const key = sessionKey(settings);
-  if (!force && session.key === key && (session.player || session.playerStatus === 'error' || session.playerStatus === 'not_ready')) {
-    return;
-  }
-  session.initGeneration += 1;
-  const generation = session.initGeneration;
-  disconnectPlayer();
-  session.key = key;
-  session.playerStatus = 'loading';
-  session.playerErrorCode = '';
-  session.playerError = '';
-  session.playbackError = '';
-  session.playbackErrorCode = '';
-  emitSession();
-
-  loadSdkScript()
-    .then(() => {
-      if (generation !== session.initGeneration) return;
-      if (!window.Spotify || typeof window.Spotify.Player !== 'function') {
-        setPlayerError(generation, 'initialization_error', 'The Spotify player API is unavailable in this WebView.');
-        return;
-      }
-      let player;
-      try {
-        player = new window.Spotify.Player({
-          name: settings.sdkDeviceName || 'beast',
-          getOAuthToken: (callback) => {
-            requestSdkToken(generation, callback);
-          },
-          volume: Math.max(0, Math.min(1, session.volume / 100)),
-        });
-      } catch {
-        setPlayerError(generation, 'initialization_error', 'Beast could not create the Spotify player in this window.');
-        return;
-      }
-      const listen = (name, handler) => {
-        try {
-          if (typeof player.addListener === 'function') player.addListener(name, handler);
-          else if (typeof player.on === 'function') player.on(name, handler);
-        } catch {
-          /* ignore individual listener registration errors */
-        }
-      };
-      listen('ready', (payload) => {
-        if (generation !== session.initGeneration) return;
-        session.playerStatus = 'ready';
-        session.deviceId = typeof payload?.device_id === 'string' ? payload.device_id : '';
-        session.playerError = '';
-        session.playerErrorCode = '';
-        emitSession();
-      });
-      listen('not_ready', () => {
-        if (generation !== session.initGeneration) return;
-        session.playerStatus = 'not_ready';
-        session.deviceId = '';
-        session.playerError = 'Spotify disconnected the in-app player. Another device may have taken over, or the session may need to reconnect.';
-        emitSession();
-      });
-      listen('player_state_changed', (state) => {
-        if (generation !== session.initGeneration) return;
-        applySdkState(state);
-        emitSession();
-      });
-      listen('initialization_error', (payload) => {
-        if (generation !== session.initGeneration) return;
-        setPlayerError(
-          generation,
-          'initialization_error',
-          'Beast could not start Spotify playback in this WebView. Protected media or DRM may be unavailable on this PC.' + payloadDetail(payload)
-        );
-      });
-      listen('authentication_error', () => {
-        if (generation !== session.initGeneration) return;
-        setPlayerError(generation, 'authentication_error', 'Spotify did not accept this sign-in session. Reconnect your Spotify account in Beast.');
-      });
-      listen('account_error', () => {
-        if (generation !== session.initGeneration) return;
-        setPlayerError(
-          generation,
-          'account_error',
-          'Spotify Premium is required for in-app playback. Free and mobile-only Premium accounts cannot use the Web Playback SDK.'
-        );
-      });
-      listen('playback_error', (payload) => {
-        if (generation !== session.initGeneration) return;
-        session.playbackErrorCode = 'playback_error';
-        session.playbackError = 'Spotify could not play that item.' + payloadDetail(payload);
-        emitSession();
-      });
-      listen('autoplay_failed', () => {
-        if (generation !== session.initGeneration) return;
-        session.playbackErrorCode = 'autoplay_failed';
-        session.playbackError = 'The WebView blocked autoplay. Press Play again to start audio.';
-        emitSession();
-      });
-      session.player = player;
-      session.playerStatus = 'connecting';
-      emitSession();
-      Promise.resolve(player.connect())
-        .then(() => {})
-        .catch(() => {
-          if (generation === session.initGeneration && session.playerStatus !== 'ready') {
-            setPlayerError(generation, 'initialization_error', 'Beast could not connect its Spotify player. Try again.');
-          }
-        });
-    })
-    .catch((error) => {
-      if (generation !== session.initGeneration) return;
-      setPlayerError(generation, 'initialization_error', error?.message || 'Could not load the Spotify player script.');
-    });
-}
-
-async function sdkCall(method, ...args) {
-  const player = session.player;
-  if (!player || typeof player[method] !== 'function') {
-    throw Object.assign(new Error('The in-app Spotify player is not ready yet.'), { code: 'player_not_ready' });
-  }
-  return player[method](...args);
-}
-
-async function activateSdkElement() {
-  try {
-    if (session.player && typeof session.player.activateElement === 'function') await session.player.activateElement();
-  } catch {
-    /* activateElement is best-effort; autoplay_failed covers the blocked case */
-  }
-}
-
-/* ------------------------------------------------------------------ */
-/* Listening UI controller                                             */
-/* ------------------------------------------------------------------ */
-
-function emptyLibraryEntry() {
-  return { loaded: false, loading: false, error: null, items: [], total: 0, nextOffset: null };
-}
-
-function emptyLibrary() {
-  return {
-    playlists: emptyLibraryEntry(),
-    tracks: emptyLibraryEntry(),
-    albums: emptyLibraryEntry(),
-    artists: emptyLibraryEntry(),
-  };
-}
-
-function normalizeSearchData(data) {
-  return {
-    tracks: Array.isArray(data?.tracks) ? data.tracks : [],
-    albums: Array.isArray(data?.albums) ? data.albums : [],
-    artists: Array.isArray(data?.artists) ? data.artists : [],
-    playlists: Array.isArray(data?.playlists) ? data.playlists : [],
-  };
-}
+export { destroyListeningSession, clearListeningPlaybackError, ensureListeningSession };
 
 export function createListeningController(container, { settings, patchSettings, setMode }) {
   const abort = new AbortController();
@@ -744,6 +77,7 @@ export function createListeningController(container, { settings, patchSettings, 
   let unsubscribeSession = null;
   let lastHtml = '';
   let lastPlayerErrorCode = '';
+  let pendingFocusKey = '';
   let localAudio = null;
   let beastQueueSeq = 0;
   let listeningMenu = null;
@@ -812,7 +146,31 @@ export function createListeningController(container, { settings, patchSettings, 
     beastQueue: loadBeastQueue(),
     pinnedPlaylists: loadPinnedPlaylists(),
     localOnly: false,
-    local: { loaded: false, loading: false, error: null, tracks: [], roots: [], formats: [], filter: '', sort: 'title' },
+    local: {
+      loaded: false,
+      loading: false,
+      error: null,
+      tracks: [],
+      roots: [],
+      formats: [],
+      filter: '',
+      sort: 'title',
+      playlists: {
+        loaded: false,
+        loading: false,
+        error: null,
+        items: [],
+        activeId: '',
+        targetId: '',
+        selectedTrackIds: [],
+        editor: null,
+        relink: null,
+        drag: null,
+        busy: false,
+      },
+    },
+    localQueue: [],
+    localQueueLabel: '',
     localPlayer: { trackId: '', playing: false, currentMs: 0, durationMs: 0, volume: 80 },
     localArtEdit: null,
     queueOpen: (() => {
@@ -830,6 +188,60 @@ export function createListeningController(container, { settings, patchSettings, 
     lastTrackUri: '',
     likedOverrides: new Map(),
   };
+
+  const localViews = createLocalViews({
+    state,
+    localTrackById,
+    localPlaylistById,
+    relinkFocusKey,
+    localVisibleTracks,
+  });
+  const spotifyViews = createSpotifyViews({
+    state,
+    playerReady,
+    orderPlaylistsWithPins,
+    isPlaylistPinned,
+    localOnlyHtml: localViews.localOnlyHtml,
+    localDockHtml: localViews.localDockHtml,
+  });
+  const {
+    mainHtml,
+    setupNeededHtml,
+    authenticatingHtml,
+    notConnectedHtml,
+    connectedHtml,
+    connectedBarHtml,
+    playerAreaHtml,
+    playerErrorHtml,
+    playerGridHtml,
+    queueHtml,
+    browseAreaHtml,
+    homeHtml,
+    searchSectionHtml,
+    libraryHtml,
+    libraryBodyHtml,
+    collectionGridHtml,
+    trackListHtml,
+    trackRowHtml,
+    searchHtml,
+    detailBackButton,
+    detailHtml,
+  } = spotifyViews;
+  const {
+    localCoverMarkup,
+    localArtEditorHtml,
+    localRelinkFormHtml,
+    localPlaylistCoverMarkup,
+    localPlaylistEditorHtml,
+    localPlaylistTrackRowHtml,
+    localPlaylistDetailHtml,
+    localPlaylistsHtml,
+    localSelectionBarHtml,
+    localTrackRowHtml,
+    localSectionHtml,
+    localDockHtml,
+    localOnlyHtml,
+  } = localViews;
 
   function playerReady() {
     return session.playerStatus === 'ready' && Boolean(session.deviceId);
@@ -863,6 +275,11 @@ export function createListeningController(container, { settings, patchSettings, 
     container.addEventListener('contextmenu', onContextMenu, { signal });
     container.addEventListener('dblclick', onDoubleClick, { signal });
     container.addEventListener('keydown', onContextKeydown, { signal });
+    container.addEventListener('dragstart', onDragStart, { signal });
+    container.addEventListener('dragover', onDragOver, { signal });
+    container.addEventListener('drop', onDrop, { signal });
+    container.addEventListener('dragend', clearLocalPlaylistDrag, { signal });
+    container.addEventListener('dragleave', onDragLeave, { signal });
     document.addEventListener(
       'visibilitychange',
       () => {
@@ -1537,7 +954,7 @@ export function createListeningController(container, { settings, patchSettings, 
     state.detail = null;
     state.view = 'browse';
     render();
-    if (section === 'local' && !state.local.loaded && !state.local.loading) loadLocalMusic();
+    if (section === 'local') ensureLocalMusicLoaded();
     if (section === 'search') {
       const input = body?.querySelector('#listening-search-input');
       if (input instanceof HTMLInputElement) input.focus({ preventScroll: true });
@@ -1645,15 +1062,22 @@ export function createListeningController(container, { settings, patchSettings, 
   }
 
   function applyLocalMusic(data) {
+    const playlists = state.local.playlists;
+    const nextTracks = Array.isArray(data?.tracks) ? data.tracks : [];
+    const known = new Set(nextTracks.map((track) => track.id));
     state.local = {
       ...state.local,
       loaded: true,
       loading: false,
       error: null,
-      tracks: Array.isArray(data?.tracks) ? data.tracks : [],
+      tracks: nextTracks,
       roots: Array.isArray(data?.roots) ? data.roots : [],
       formats: Array.isArray(data?.formats) ? data.formats : state.local.formats,
     };
+    if (playlists) {
+      playlists.selectedTrackIds = playlists.selectedTrackIds.filter((id) => known.has(id));
+      state.local.playlists = playlists;
+    }
   }
 
   async function loadLocalMusic() {
@@ -1733,6 +1157,590 @@ export function createListeningController(container, { settings, patchSettings, 
     return state.local.tracks.find((track) => track.id === id) || null;
   }
 
+  function localPlaylistById(id) {
+    return state.local.playlists.items.find((playlist) => playlist.id === id) || null;
+  }
+
+  function replaceLocalPlaylist(playlist) {
+    if (!playlist?.id) return;
+    const items = state.local.playlists.items;
+    const index = items.findIndex((entry) => entry.id === playlist.id);
+    if (index === -1) items.push(playlist);
+    else items[index] = playlist;
+    state.local.playlists.loaded = true;
+  }
+
+  function removeLocalPlaylist(playlistId) {
+    const playlists = state.local.playlists;
+    playlists.items = playlists.items.filter((entry) => entry.id !== playlistId);
+    if (playlists.activeId === playlistId) playlists.activeId = '';
+    if (playlists.targetId === playlistId) playlists.targetId = '';
+    if (playlists.editor?.id === playlistId) playlists.editor = null;
+    if (playlists.relink) playlists.relink = null;
+  }
+
+  function ensureLocalMusicLoaded() {
+    if (!state.local.loaded && !state.local.loading) loadLocalMusic();
+    if (!state.local.playlists.loaded && !state.local.playlists.loading) loadLocalPlaylists();
+  }
+
+  async function loadLocalPlaylists() {
+    const playlists = state.local.playlists;
+    if (playlists.loading) return;
+    playlists.loading = true;
+    playlists.error = null;
+    if (!playlists.loaded) render();
+    try {
+      const data = await localApi('/api/music-playlists');
+      if (!mounted) return;
+      playlists.items = Array.isArray(data?.playlists) ? data.playlists : [];
+      playlists.loaded = true;
+      if (playlists.activeId && !playlists.items.some((entry) => entry.id === playlists.activeId)) playlists.activeId = '';
+      if (playlists.targetId && !playlists.items.some((entry) => entry.id === playlists.targetId)) playlists.targetId = '';
+      if (playlists.editor?.id && !playlists.items.some((entry) => entry.id === playlists.editor.id)) playlists.editor = null;
+      if (playlists.relink) {
+        const relink = playlists.relink;
+        const track = localTrackById(relink.trackId);
+        if (track && !track.missing) playlists.relink = null;
+        else if (!track && !relink.playlistId) playlists.relink = null;
+        else if (relink.playlistId) {
+          const owner = localPlaylistById(relink.playlistId);
+          if (!owner || !owner.trackIds.includes(relink.trackId)) playlists.relink = null;
+        }
+      }
+      playlists.drag = null;
+    } catch (error) {
+      if (!mounted) return;
+      playlists.error = error?.message || 'Could not load Beast playlists.';
+    } finally {
+      if (mounted) {
+        playlists.loading = false;
+        render();
+      }
+    }
+  }
+
+  function localPlaylistCoverUpload(img) {
+    const limit = 2 * 1024 * 1024 * 0.78;
+    for (const quality of [0.88, 0.8, 0.72, 0.64, 0.56, 0.48, 0.4]) {
+      const dataUrl = drawPlaylistCover(img, 512, { zoom: 1, x: 50, y: 50 }).toDataURL('image/jpeg', quality);
+      const base64 = dataUrl.split(',')[1] || '';
+      if (base64.length <= limit) return dataUrl;
+    }
+    throw new Error('That cover is too large after resizing. Choose a smaller or simpler image.');
+  }
+
+  async function handleLocalPlaylistCoverFile(file) {
+    const editor = state.local.playlists.editor;
+    if (!editor) return;
+    if (!file || !['image/png', 'image/jpeg', 'image/webp'].includes(String(file.type || '').toLowerCase())) {
+      editor.error = 'Choose a PNG, JPEG, or WebP image.';
+      if (mounted) render();
+      return;
+    }
+    if (file.size > 12 * 1024 * 1024) {
+      editor.error = 'Choose an image smaller than 12 MB.';
+      if (mounted) render();
+      return;
+    }
+    try {
+      const sourceDataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('Beast could not read that image.'));
+        reader.readAsDataURL(file);
+      });
+      const img = await loadLocalImage(sourceDataUrl);
+      if (!img.naturalWidth || !img.naturalHeight) throw new Error('That image has no readable size.');
+      const dataUrl = localPlaylistCoverUpload(img);
+      if (!mounted || state.local.playlists.editor !== editor) return;
+      editor.coverDataUrl = dataUrl;
+      editor.coverPreview = dataUrl;
+      editor.removeCover = false;
+      editor.error = '';
+    } catch (error) {
+      if (state.local.playlists.editor !== editor) return;
+      editor.error = error?.message || 'Beast could not read that image.';
+    }
+    if (mounted) render();
+  }
+
+  function openLocalPlaylistEditor(playlist = null, trigger = null) {
+    const playlists = state.local.playlists;
+    playlists.editor = {
+      id: playlist?.id || '',
+      name: playlist?.name || '',
+      description: playlist?.description || '',
+      coverDataUrl: '',
+      coverPreview: playlist?.coverUrl || '',
+      hadCover: Boolean(playlist?.coverUrl),
+      removeCover: false,
+      returnFocus: trigger?.dataset?.focusKey || (playlist?.id ? `lp-edit-${playlist.id}` : 'lp-new'),
+      error: '',
+      saving: false,
+    };
+    playlists.relink = null;
+    if (mounted) {
+      render();
+      const nameInput = body?.querySelector('#listening-lp-name');
+      if (nameInput instanceof HTMLInputElement) nameInput.focus({ preventScroll: true });
+    }
+  }
+
+  async function saveLocalPlaylistEditor() {
+    const playlists = state.local.playlists;
+    const editor = playlists.editor;
+    if (!editor || editor.saving) return;
+    const name = String(editor.name || '').trim();
+    const description = String(editor.description || '').trim();
+    if (!name) {
+      editor.error = 'Give the playlist a name.';
+      if (mounted) render();
+      return;
+    }
+    if (name.length > 100) {
+      editor.error = 'Playlist name must be 100 characters or less.';
+      if (mounted) render();
+      return;
+    }
+    if (description.length > 500) {
+      editor.error = 'Playlist description must be 500 characters or less.';
+      if (mounted) render();
+      return;
+    }
+    const isNew = !editor.id;
+    editor.saving = true;
+    editor.error = '';
+    if (mounted) render();
+    try {
+      let playlist;
+      if (editor.id) {
+        const data = await localApi(`/api/music-playlists/${editor.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ name, description }),
+        });
+        playlist = data.playlist;
+        replaceLocalPlaylist(playlist);
+      } else {
+        const data = await localApi('/api/music-playlists', {
+          method: 'POST',
+          body: JSON.stringify({ name, description }),
+        });
+        playlist = data.playlist;
+        replaceLocalPlaylist(playlist);
+        editor.id = playlist.id;
+        playlists.activeId = playlist.id;
+        playlists.targetId = playlist.id;
+      }
+      if (editor.coverDataUrl) {
+        const coverData = await localApi(`/api/music-playlists/${editor.id}/cover`, {
+          method: 'POST',
+          body: JSON.stringify({ dataUrl: editor.coverDataUrl }),
+        });
+        playlist = coverData.playlist;
+        replaceLocalPlaylist(playlist);
+        editor.coverDataUrl = '';
+        editor.coverPreview = playlist.coverUrl || '';
+        editor.hadCover = Boolean(playlist.coverUrl);
+        editor.removeCover = false;
+      } else if (editor.removeCover && editor.hadCover) {
+        const coverData = await localApi(`/api/music-playlists/${editor.id}/cover`, { method: 'DELETE' });
+        playlist = coverData.playlist;
+        replaceLocalPlaylist(playlist);
+        editor.hadCover = false;
+        editor.removeCover = false;
+        editor.coverPreview = '';
+      }
+      if (!mounted) return;
+      playlists.editor = null;
+      playlists.activeId = playlist?.id || playlists.activeId;
+      playlists.targetId = playlist?.id || playlists.targetId;
+      state.notice = isNew ? `Created Beast playlist “${name}”. Local files only.` : `Saved “${name}”.`;
+      showToast(state.notice);
+      pendingFocusKey = playlist?.id ? `lp-open-${playlist.id}` : 'lp-new';
+      render();
+    } catch (error) {
+      if (!mounted) return;
+      editor.saving = false;
+      editor.error = error?.message || 'Beast could not save that playlist.';
+      render();
+    }
+  }
+
+  function confirmDeleteLocalPlaylist(playlist) {
+    if (!playlist?.id) return;
+    openConfirm({
+      eyebrow: 'Beast playlist',
+      title: `Delete “${playlist.name || 'this playlist'}”?`,
+      bodyHtml: `<p>This deletes <strong>${esc(playlist.name || 'the playlist')}</strong> and its cover from Beast. Your local audio files stay unchanged and are never deleted. Spotify playlists are separate.</p>`,
+      confirmLabel: 'Delete playlist',
+      danger: true,
+      onConfirm: async () => {
+        try {
+          await localApi(`/api/music-playlists/${playlist.id}`, { method: 'DELETE' });
+          if (!mounted) return;
+          removeLocalPlaylist(playlist.id);
+          state.notice = `Deleted “${playlist.name || 'Beast playlist'}”. Local audio files were not changed.`;
+          showToast(state.notice);
+          render();
+        } catch (error) {
+          if (mounted) {
+            state.local.playlists.error = error?.message || 'Beast could not delete that playlist.';
+            render();
+          }
+          throw new Error(error?.message || 'Beast could not delete that playlist.');
+        }
+      },
+    });
+  }
+
+  async function addSelectedToLocalPlaylist(targetId) {
+    const playlists = state.local.playlists;
+    if (playlists.busy) return;
+    const playlist = localPlaylistById(targetId) || localPlaylistById(playlists.targetId) || localPlaylistById(playlists.activeId) || playlists.items[0];
+    if (!playlist) {
+      playlists.error = 'Create a Beast playlist before adding tracks.';
+      render();
+      return;
+    }
+    const selected = playlists.selectedTrackIds.filter((id) => localTrackById(id));
+    if (!selected.length) {
+      state.notice = 'Select one or more local tracks first.';
+      showToast(state.notice);
+      render();
+      return;
+    }
+    const existing = new Set(playlist.trackIds || []);
+    const addable = [];
+    let duplicates = 0;
+    let missing = 0;
+    for (const id of selected) {
+      const track = localTrackById(id);
+      if (!track) continue;
+      if (existing.has(id)) {
+        duplicates += 1;
+        continue;
+      }
+      if (track.missing) {
+        missing += 1;
+        continue;
+      }
+      addable.push(id);
+    }
+    const skipped = [];
+    if (duplicates) skipped.push(`${duplicates} already in the playlist`);
+    if (missing) skipped.push(`${missing} missing ${missing === 1 ? 'file' : 'files'}`);
+    if (!addable.length) {
+      state.notice = `Nothing added to “${playlist.name}”${skipped.length ? `: skipped ${skipped.join(' and ')}` : ''}.`;
+      showToast(state.notice);
+      render();
+      return;
+    }
+    playlists.busy = true;
+    playlists.error = null;
+    render();
+    try {
+      const data = await localApi(`/api/music-playlists/${playlist.id}/tracks`, {
+        method: 'POST',
+        body: JSON.stringify({ trackIds: addable }),
+      });
+      if (!mounted) return;
+      replaceLocalPlaylist(data.playlist);
+      const addedSet = new Set(addable);
+      playlists.selectedTrackIds = playlists.selectedTrackIds.filter((id) => !addedSet.has(id));
+      playlists.targetId = playlist.id;
+      playlists.activeId = playlist.id;
+      state.notice = `Added ${addable.length} ${addable.length === 1 ? 'track' : 'tracks'} to “${playlist.name}”${skipped.length ? `. Skipped ${skipped.join(' and ')}` : ''}.`;
+      showToast(state.notice);
+    } catch (error) {
+      if (mounted) playlists.error = error?.message || 'Beast could not add those tracks to the playlist.';
+    } finally {
+      if (mounted) {
+        playlists.busy = false;
+        render();
+      }
+    }
+  }
+
+  function openLocalPlaylistPicker(track, trigger) {
+    if (!track) return;
+    if (track.missing) {
+      showToast('Relink this missing file before adding it to a playlist.');
+      return;
+    }
+    const items = state.local.playlists.items;
+    const hasAvailable = items.some((playlist) => !playlist.trackIds.includes(track.id));
+    const listHtml = items.length
+      ? `<div class="listening-pick-list" role="list">${items
+          .map((playlist) => {
+            const already = playlist.trackIds.includes(track.id);
+            const count = playlist.trackIds.length;
+            return `<button type="button" class="listening-pick-item" role="listitem" data-local-pick-playlist="${esc(playlist.id)}" data-playlist-title="${esc(playlist.name)}" data-focus-key="lp-pick-${esc(playlist.id)}" ${already ? 'disabled' : ''}>
+              <span class="listening-pick-copy"><strong>${esc(playlist.name)}</strong><small>${esc(already ? 'Already in this playlist' : `Local only · ${count} ${count === 1 ? 'track' : 'tracks'}`)}</small></span>
+              ${icon(already ? 'check' : 'plus', 15)}
+            </button>`;
+          })
+          .join('')}</div>`
+      : `<p class="listening-muted">No Beast playlists yet. Close this and choose New playlist to make one.</p>`;
+    openBaseModal({
+      kind: 'listening-local-add-to-playlist',
+      trigger,
+      html: `<section class="modal sheet-modal listening-pick-modal" role="dialog" aria-modal="true" aria-labelledby="listening-local-pick-title">
+        <header class="sheet-head">
+          <div><p class="eyebrow">Add to Beast playlist</p><h2 class="sheet-title" id="listening-local-pick-title">${esc(track.title || 'Local track')}</h2></div>
+          <button type="button" class="icon-btn" data-close-modal aria-label="Close">${icon('close', 18)}</button>
+        </header>
+        <div class="sheet-body">
+          <p class="modal-lede">Choose a local Beast playlist. This only adds a reference to your local file; nothing is uploaded or synced to Spotify.</p>
+          <p class="form-error spotify-inline-error" data-pick-error role="alert" hidden></p>
+          ${listHtml}
+        </div>
+        <footer class="sheet-foot"><span></span><div class="foot-actions"><button type="button" class="btn btn-outline" data-close-modal>Cancel</button></div></footer>
+      </section>`,
+      initialFocus: hasAvailable ? '[data-local-pick-playlist]:not([disabled])' : '[data-close-modal]',
+      onReady: (layer, modalSignal) => {
+        const errorEl = layer.querySelector('[data-pick-error]');
+        layer.querySelectorAll('[data-local-pick-playlist]').forEach((button) => {
+          button.addEventListener(
+            'click',
+            async () => {
+              if (button.disabled) return;
+              const playlistId = button.dataset.localPickPlaylist || '';
+              const playlistTitle = button.dataset.playlistTitle || 'the playlist';
+              const buttons = [...layer.querySelectorAll('[data-local-pick-playlist]')];
+              buttons.forEach((entry) => {
+                entry.disabled = true;
+              });
+              if (errorEl) {
+                errorEl.hidden = true;
+                errorEl.textContent = '';
+              }
+              try {
+                const data = await localApi(`/api/music-playlists/${playlistId}/tracks`, {
+                  method: 'POST',
+                  body: JSON.stringify({ trackIds: [track.id] }),
+                });
+                if (!mounted) return;
+                replaceLocalPlaylist(data.playlist);
+                state.notice = `Added “${track.title || 'track'}” to “${playlistTitle}”.`;
+                showToast(state.notice);
+                if (layer.isConnected) closeBaseModal({ restoreFocus: false });
+                render();
+              } catch (error) {
+                if (errorEl) {
+                  errorEl.textContent = error?.message || 'Beast could not add that track to the playlist.';
+                  errorEl.hidden = false;
+                }
+                buttons.forEach((entry) => {
+                  const playlist = localPlaylistById(entry.dataset.localPickPlaylist || '');
+                  entry.disabled = Boolean(playlist?.trackIds.includes(track.id));
+                });
+              }
+            },
+            { signal: modalSignal }
+          );
+        });
+      },
+    });
+  }
+
+  function clearLocalPlaylistDrag() {
+    state.local.playlists.drag = null;
+    body?.querySelectorAll('.listening-lp-track.is-dragging, .listening-lp-track.is-drop-before, .listening-lp-track.is-drop-after').forEach((row) => {
+      row.classList.remove('is-dragging', 'is-drop-before', 'is-drop-after');
+    });
+  }
+
+  async function saveLocalPlaylistOrder(playlistId, order, movedTrackId) {
+    const playlists = state.local.playlists;
+    if (playlists.busy) return false;
+    const playlist = localPlaylistById(playlistId);
+    if (!playlist || !Array.isArray(order)) return false;
+    const current = playlist.trackIds || [];
+    if (order.length !== current.length || order.every((id, index) => id === current[index])) return false;
+    const movedTrack = localTrackById(movedTrackId);
+    const title = movedTrack?.title || 'track';
+    const position = order.indexOf(movedTrackId) + 1;
+    playlists.busy = true;
+    playlists.error = null;
+    playlists.drag = null;
+    render();
+    let saved = false;
+    try {
+      const data = await localApi(`/api/music-playlists/${playlistId}/tracks`, {
+        method: 'PATCH',
+        body: JSON.stringify({ trackIds: order }),
+      });
+      if (!mounted) return false;
+      replaceLocalPlaylist(data.playlist);
+      state.notice = `Moved “${title}” to position ${position} of ${order.length}. Playlist order saved.`;
+      saved = true;
+    } catch (error) {
+      if (mounted) playlists.error = error?.message || 'Beast could not reorder that playlist.';
+    } finally {
+      if (mounted) {
+        playlists.busy = false;
+        const livePlaylist = localPlaylistById(playlistId);
+        if (movedTrackId && livePlaylist?.trackIds?.includes(movedTrackId)) pendingFocusKey = `lp-row-${movedTrackId}`;
+        render();
+      }
+    }
+    return saved;
+  }
+
+  async function moveLocalPlaylistTrack(playlistId, trackId, direction) {
+    const playlist = localPlaylistById(playlistId);
+    if (!playlist) return;
+    const order = [...playlist.trackIds];
+    const index = order.indexOf(trackId);
+    const nextIndex = index + direction;
+    if (index < 0 || nextIndex < 0 || nextIndex >= order.length) return;
+    [order[index], order[nextIndex]] = [order[nextIndex], order[index]];
+    await saveLocalPlaylistOrder(playlistId, order, trackId);
+  }
+
+  function reorderLocalPlaylistIds(order, draggedId, targetId, position) {
+    if (!Array.isArray(order) || draggedId === targetId) return [...order];
+    const from = order.indexOf(draggedId);
+    if (from < 0 || order.indexOf(targetId) < 0) return [...order];
+    const next = order.filter((id) => id !== draggedId);
+    let targetIndex = next.indexOf(targetId);
+    if (targetIndex < 0) return [...order];
+    if (position === 'after') targetIndex += 1;
+    next.splice(targetIndex, 0, draggedId);
+    return next;
+  }
+
+  async function removeLocalPlaylistTrack(playlistId, trackId) {
+    const playlists = state.local.playlists;
+    if (playlists.busy) return;
+    const playlist = localPlaylistById(playlistId);
+    if (!playlist) return;
+    const track = localTrackById(trackId);
+    playlists.busy = true;
+    playlists.error = null;
+    render();
+    let removed = false;
+    try {
+      const data = await localApi(`/api/music-playlists/${playlistId}/tracks/${trackId}`, { method: 'DELETE' });
+      if (!mounted) return;
+      replaceLocalPlaylist(data.playlist);
+      if (playlists.relink?.trackId === trackId && (playlists.relink.playlistId || '') === playlistId) playlists.relink = null;
+      state.notice = `Removed “${track?.title || 'track'}” from “${playlist.name}”. The local audio file was not changed.`;
+      showToast(state.notice);
+      removed = true;
+    } catch (error) {
+      if (mounted) playlists.error = error?.message || 'Beast could not remove that track from the playlist.';
+    } finally {
+      if (mounted) {
+        playlists.busy = false;
+        pendingFocusKey = removed ? `lp-open-${playlistId}` : `lp-row-${trackId}`;
+        render();
+      }
+    }
+  }
+
+  function relinkFocusKey(trackId, playlistId, part) {
+    return playlistId ? `lp-detail-relink-${part}-${trackId}` : `lp-relink-${part}-${trackId}`;
+  }
+
+  function openLocalRelink(trackId, playlistId = '') {
+    const track = localTrackById(trackId);
+    if (!track && !playlistId) return;
+    const current = state.local.playlists.relink;
+    const same = current && current.trackId === trackId && (current.playlistId || '') === playlistId;
+    state.local.playlists.relink = same ? null : { trackId, playlistId, absent: !track, path: '', error: '', busy: false };
+    pendingFocusKey = same ? relinkFocusKey(trackId, playlistId, 'open') : relinkFocusKey(trackId, playlistId, 'path');
+    render();
+  }
+
+  async function submitLocalRelink(trackId, rawPath, playlistId = '') {
+    const playlists = state.local.playlists;
+    const relink = playlists.relink;
+    if (!relink || relink.trackId !== trackId || relink.busy) return;
+    const targetPlaylistId = playlistId || relink.playlistId || '';
+    if ((relink.playlistId || '') !== targetPlaylistId) return;
+    const value = String(rawPath ?? relink.path ?? '').trim();
+    if (!value) {
+      relink.error = 'Enter the full path to the moved audio file.';
+      pendingFocusKey = relinkFocusKey(relink.trackId, relink.playlistId || '', 'path');
+      render();
+      return;
+    }
+    relink.busy = true;
+    relink.error = '';
+    render();
+    try {
+      if (targetPlaylistId && relink.absent) {
+        const data = await localApi(`/api/music-playlists/${targetPlaylistId}/tracks/${trackId}/relink`, {
+          method: 'POST',
+          body: JSON.stringify({ path: value }),
+        });
+        if (!mounted) return;
+        if (data.localMusic) applyLocalMusic(data.localMusic);
+        if (data.playlist) replaceLocalPlaylist(data.playlist);
+        const resolved = data.track || localTrackById(trackId);
+        const newId = resolved?.id || trackId;
+        let stopped = false;
+        if (newId !== trackId) {
+          if (state.localPlayer.trackId === trackId) {
+            stopLocalPlayback({ clear: true });
+            stopped = true;
+          } else if (state.localQueue.includes(trackId)) {
+            state.localQueue = [...new Set(state.localQueue.map((id) => (id === trackId ? newId : id)))];
+          }
+        }
+        playlists.relink = null;
+        pendingFocusKey = `lp-row-${newId}`;
+        const playlistName = data.playlist?.name || localPlaylistById(targetPlaylistId)?.name || 'the playlist';
+        state.notice = `Relinked “${resolved?.title || 'local track'}” in “${playlistName}”. The audio file was not changed.${stopped ? ' Playback stopped because this entry moved to a different file; play it again when ready.' : ''}`;
+        showToast(state.notice);
+        render();
+      } else {
+        const data = await localApi(`/api/local-music/${trackId}/relink`, {
+          method: 'POST',
+          body: JSON.stringify({ path: value }),
+        });
+        if (!mounted) return;
+        applyLocalMusic(data);
+        playlists.relink = null;
+        const track = data.track || localTrackById(trackId);
+        state.notice = `Relinked “${track?.title || 'local track'}”. Playlists keep the same track entry. The audio file was not changed.`;
+        pendingFocusKey = targetPlaylistId ? `lp-row-${trackId}` : `local-row-${trackId}`;
+        showToast(state.notice);
+        render();
+      }
+    } catch (error) {
+      if (!mounted) return;
+      relink.busy = false;
+      relink.error = error?.message || 'That file could not be relinked.';
+      pendingFocusKey = relinkFocusKey(relink.trackId, relink.playlistId || '', 'path');
+      render();
+    }
+  }
+
+  async function browseLocalRelink(trackId, playlistId = '') {
+    if (!isDesktop()) {
+      showToast('Enter the full path to the moved audio file.');
+      return;
+    }
+    try {
+      const picked = await invokeTauri('pick_project_path', { kind: 'file' });
+      if (!picked || !mounted) return;
+      const relink = state.local.playlists.relink;
+      if (!relink || relink.trackId !== trackId || (relink.playlistId || '') !== playlistId) return;
+      relink.path = String(picked);
+      await submitLocalRelink(trackId, picked, playlistId);
+    } catch (error) {
+      const relink = state.local.playlists.relink;
+      if (mounted && relink && relink.trackId === trackId && (relink.playlistId || '') === playlistId) {
+        relink.error = error?.message || 'The file picker could not open.';
+        pendingFocusKey = relinkFocusKey(trackId, playlistId, 'path');
+        render();
+      }
+    }
+  }
+
   function localVisibleTracks() {
     const query = String(state.local.filter || '').trim().toLowerCase();
     const list = state.local.tracks.filter((track) => {
@@ -1782,6 +1790,13 @@ export function createListeningController(container, { settings, patchSettings, 
       if (!mounted) return;
       state.localPlayer.playing = false;
       state.localPlayer.currentMs = state.localPlayer.durationMs || 0;
+      if (state.localQueue.length) {
+        const nextId = nextLocalQueueId(1, { wrap: false, queueOnly: true });
+        if (nextId && nextId !== state.localPlayer.trackId) {
+          playLocalTrack(nextId, { keepQueue: true, queueLabel: state.localQueueLabel }).catch(() => {});
+          return;
+        }
+      }
       render();
     });
     audio.addEventListener('error', () => {
@@ -1795,6 +1810,10 @@ export function createListeningController(container, { settings, patchSettings, 
   }
 
   function stopLocalPlayback({ clear = true, notify = false } = {}) {
+    if (clear) {
+      state.localQueue = [];
+      state.localQueueLabel = '';
+    }
     if (localAudio) {
       try {
         localAudio.pause();
@@ -1810,10 +1829,27 @@ export function createListeningController(container, { settings, patchSettings, 
     if (notify && mounted) render();
   }
 
-  async function playLocalTrack(id) {
+  async function playLocalTrack(id, options = {}) {
     const track = localTrackById(id);
     if (!track) return;
+    if (track.missing) {
+      state.local.error = { message: `“${track.title || 'That local track'}” is missing. Relink the file before playing it.` };
+      if (mounted) render();
+      return;
+    }
     const audio = ensureLocalAudio();
+    if (Array.isArray(options.queue)) {
+      state.localQueue = [...new Set(options.queue)].filter((queueId) => {
+        const queued = localTrackById(queueId);
+        return queued && !queued.missing;
+      });
+      state.localQueueLabel = String(options.queueLabel || '');
+    } else if (options.keepQueue) {
+      if (options.queueLabel) state.localQueueLabel = String(options.queueLabel);
+    } else {
+      state.localQueue = [];
+      state.localQueueLabel = '';
+    }
     if (state.localPlayer.trackId === id) {
       if (audio.paused) {
         try {
@@ -1841,22 +1877,63 @@ export function createListeningController(container, { settings, patchSettings, 
     state.localPlayer = { ...state.localPlayer, trackId: id, playing: false, currentMs: 0, durationMs: 0 };
     state.local.error = null;
     state.actionError = null;
+    state.notice = state.localQueueLabel ? `Playing local playlist “${state.localQueueLabel}”.` : 'Playing local file.';
     try {
       await audio.play();
       state.localPlayer.playing = true;
-      state.notice = 'Playing local file.';
     } catch {
+      state.localPlayer.playing = false;
+      state.notice = '';
       state.local.error = { message: 'Beast could not play that local file. Check that it still exists and is a supported format.' };
     }
     if (mounted) render();
   }
 
+  function nextLocalQueueId(direction, { wrap = true, queueOnly = false } = {}) {
+    let ids = state.localQueue.length ? [...state.localQueue] : queueOnly ? [] : localVisibleTracks().map((track) => track.id);
+    if (!ids.length) return '';
+    ids = ids.filter((id) => {
+      const track = localTrackById(id);
+      return track && !track.missing;
+    });
+    if (!ids.length) return '';
+    const current = ids.indexOf(state.localPlayer.trackId);
+    if (current < 0) return direction >= 0 ? ids[0] : ids[ids.length - 1];
+    if (ids.length === 1) return '';
+    for (let step = 1; step <= ids.length; step += 1) {
+      const index = current + direction * step;
+      if (wrap) {
+        const wrapped = ((index % ids.length) + ids.length) % ids.length;
+        if (wrapped !== current) return ids[wrapped];
+      } else if (index >= 0 && index < ids.length) {
+        return ids[index];
+      } else {
+        return '';
+      }
+    }
+    return '';
+  }
+
   function playAdjacentLocal(direction) {
-    const list = localVisibleTracks();
-    if (!list.length) return;
-    const current = list.findIndex((track) => track.id === state.localPlayer.trackId);
-    const nextIndex = current < 0 ? 0 : (current + direction + list.length) % list.length;
-    playLocalTrack(list[nextIndex].id);
+    const id = nextLocalQueueId(direction, { wrap: true });
+    if (!id || id === state.localPlayer.trackId) return;
+    playLocalTrack(id, { keepQueue: state.localQueue.length > 0, queueLabel: state.localQueueLabel }).catch(() => {});
+  }
+
+  async function playLocalPlaylist(playlistId, startTrackId = '') {
+    const playlist = localPlaylistById(playlistId);
+    if (!playlist) return;
+    const queue = playlist.trackIds.filter((id) => {
+      const track = localTrackById(id);
+      return track && !track.missing;
+    });
+    if (!queue.length) {
+      state.notice = `No playable tracks in “${playlist.name}”. Relink missing files or add available local tracks first.`;
+      if (mounted) render();
+      return;
+    }
+    const targetId = startTrackId && queue.includes(startTrackId) ? startTrackId : queue[0];
+    await playLocalTrack(targetId, { queue, queueLabel: playlist.name });
   }
 
   function loadLocalImage(src) {
@@ -1995,7 +2072,7 @@ export function createListeningController(container, { settings, patchSettings, 
         state.detail = null;
         state.actionError = null;
         render();
-        if (!state.local.loaded && !state.local.loading) loadLocalMusic();
+        ensureLocalMusicLoaded();
         break;
       case 'local-back':
         state.localOnly = false;
@@ -2021,9 +2098,100 @@ export function createListeningController(container, { settings, patchSettings, 
         break;
       case 'local-refresh':
         await loadLocalMusic();
+        await loadLocalPlaylists();
         break;
-      case 'local-play':
-        await playLocalTrack(element.dataset.localId || '');
+      case 'lp-refresh':
+        await loadLocalPlaylists();
+        break;
+      case 'local-play': {
+        const contextPlaylistId = element.dataset.listeningContextPlaylist || '';
+        if (contextPlaylistId) await playLocalPlaylist(contextPlaylistId, element.dataset.localId || '');
+        else await playLocalTrack(element.dataset.localId || '');
+        break;
+      }
+      case 'lp-new':
+        openLocalPlaylistEditor(null, element);
+        break;
+      case 'lp-edit': {
+        const playlist = localPlaylistById(element.dataset.localId || '');
+        if (playlist) openLocalPlaylistEditor(playlist, element);
+        break;
+      }
+      case 'lp-editor-cancel':
+        if (state.local.playlists.editor && !state.local.playlists.editor.saving) {
+          const returnFocus = state.local.playlists.editor.returnFocus || 'lp-new';
+          state.local.playlists.editor = null;
+          pendingFocusKey = returnFocus;
+          render();
+        }
+        break;
+      case 'lp-cover-remove': {
+        const editor = state.local.playlists.editor;
+        if (editor && !editor.saving) {
+          editor.coverDataUrl = '';
+          editor.coverPreview = '';
+          editor.removeCover = Boolean(editor.hadCover);
+          render();
+        }
+        break;
+      }
+      case 'lp-open':
+        state.local.playlists.activeId = element.dataset.localId || '';
+        state.local.playlists.relink = null;
+        state.local.playlists.drag = null;
+        render();
+        break;
+      case 'lp-close': {
+        const activeId = state.local.playlists.activeId;
+        state.local.playlists.activeId = '';
+        state.local.playlists.relink = null;
+        state.local.playlists.drag = null;
+        if (activeId) pendingFocusKey = `lp-open-${activeId}`;
+        render();
+        break;
+      }
+      case 'lp-delete': {
+        const playlist = localPlaylistById(element.dataset.localId || '');
+        if (playlist) confirmDeleteLocalPlaylist(playlist);
+        break;
+      }
+      case 'lp-play':
+        await playLocalPlaylist(element.dataset.localId || '');
+        break;
+      case 'lp-add-selected':
+        await addSelectedToLocalPlaylist(state.local.playlists.targetId);
+        break;
+      case 'lp-clear-selection':
+        state.local.playlists.selectedTrackIds = [];
+        render();
+        break;
+      case 'lp-add-one': {
+        const track = localTrackById(element.dataset.localId || '');
+        if (track) openLocalPlaylistPicker(track, element);
+        break;
+      }
+      case 'lp-move-up':
+        await moveLocalPlaylistTrack(element.dataset.localId || '', element.dataset.trackId || '', -1);
+        break;
+      case 'lp-move-down':
+        await moveLocalPlaylistTrack(element.dataset.localId || '', element.dataset.trackId || '', 1);
+        break;
+      case 'lp-remove-track':
+        await removeLocalPlaylistTrack(element.dataset.localId || '', element.dataset.trackId || '');
+        break;
+      case 'lp-relink-open':
+        openLocalRelink(element.dataset.localId || '', element.dataset.playlistId || '');
+        break;
+      case 'lp-relink-cancel':
+        if (state.local.playlists.relink && !state.local.playlists.relink.busy) {
+          const relink = state.local.playlists.relink;
+          state.local.playlists.relink = null;
+          pendingFocusKey = relinkFocusKey(relink.trackId, relink.playlistId || '', 'open');
+          render();
+        }
+        break;
+      case 'lp-relink-browse':
+        await browseLocalRelink(element.dataset.localId || '', element.dataset.playlistId || '');
         break;
       case 'local-next':
         playAdjacentLocal(1);
@@ -2036,7 +2204,7 @@ export function createListeningController(container, { settings, patchSettings, 
         break;
       case 'local-art-edit': {
         const track = localTrackById(element.dataset.localId || '');
-        if (track) {
+        if (track && !track.missing) {
           state.localArtEdit = {
             id: track.id,
             sourceDataUrl: track.hasCover ? `${track.coverUrl}&t=${Date.now()}` : '',
@@ -3013,14 +3181,109 @@ export function createListeningController(container, { settings, patchSettings, 
     openListeningMenu(context, rect.left + Math.min(28, Math.max(8, rect.width / 2)), rect.top + Math.min(rect.height, 44), context.element);
   }
 
+  function playlistDragRowFromTarget(target) {
+    const row = target instanceof Element ? target.closest('.listening-lp-track[data-lp-drag-row]') : null;
+    return row && container.contains(row) ? row : null;
+  }
+
+  function onDragStart(event) {
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target) return;
+    if (target.closest('button, a, input, textarea, select, label')) {
+      event.preventDefault();
+      return;
+    }
+    const row = playlistDragRowFromTarget(target);
+    if (!row) return;
+    const playlists = state.local.playlists;
+    const playlistId = row.dataset.lpPlaylist || '';
+    const trackId = row.dataset.lpTrack || '';
+    const playlist = localPlaylistById(playlistId);
+    if (!playlistId || !trackId || !playlist || !playlist.trackIds.includes(trackId) || playlists.busy) {
+      event.preventDefault();
+      return;
+    }
+    playlists.drag = { playlistId, trackId };
+    row.classList.add('is-dragging');
+    if (event.dataTransfer) {
+      try {
+        event.dataTransfer.effectAllowed = 'move';
+        event.dataTransfer.setData('text/plain', trackId);
+      } catch {
+        /* Synthetic events can omit a writable DataTransfer. */
+      }
+      try {
+        event.dataTransfer.setDragImage(row, 24, 20);
+      } catch {
+        /* Optional drag image. */
+      }
+    }
+  }
+
+  function onDragOver(event) {
+    const drag = state.local.playlists.drag;
+    if (!drag) return;
+    const row = playlistDragRowFromTarget(event.target);
+    if (!row || row.dataset.lpPlaylist !== drag.playlistId) return;
+    event.preventDefault();
+    if (row.dataset.lpTrack === drag.trackId) {
+      row.classList.remove('is-drop-before', 'is-drop-after');
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'none';
+      return;
+    }
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+    const rect = row.getBoundingClientRect();
+    const position = event.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+    row.classList.toggle('is-drop-before', position === 'before');
+    row.classList.toggle('is-drop-after', position === 'after');
+  }
+
+  function onDragLeave(event) {
+    if (!state.local.playlists.drag) return;
+    const target = event.target instanceof Element ? event.target : null;
+    const row = target?.closest('.listening-lp-track[data-lp-drag-row]');
+    if (!row) return;
+    const related = event.relatedTarget instanceof Node ? event.relatedTarget : null;
+    if (related && row.contains(related)) return;
+    row.classList.remove('is-drop-before', 'is-drop-after');
+  }
+
+  function onDrop(event) {
+    const drag = state.local.playlists.drag;
+    if (!drag) return;
+    const row = playlistDragRowFromTarget(event.target);
+    if (!row || row.dataset.lpPlaylist !== drag.playlistId) {
+      clearLocalPlaylistDrag();
+      return;
+    }
+    event.preventDefault();
+    const rect = row.getBoundingClientRect();
+    const position = event.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+    const targetId = row.dataset.lpTrack || '';
+    clearLocalPlaylistDrag();
+    if (!targetId || targetId === drag.trackId) return;
+    const playlist = localPlaylistById(drag.playlistId);
+    if (!playlist) return;
+    const next = reorderLocalPlaylistIds(playlist.trackIds, drag.trackId, targetId, position);
+    saveLocalPlaylistOrder(drag.playlistId, next, drag.trackId).catch(() => {});
+  }
+
   function onDoubleClick(event) {
     const target = event.target instanceof Element ? event.target : null;
     if (!target) return;
-    if (target.closest('button, a, input, textarea, select, label, .listening-local-art-editor')) return;
+    if (target.closest('button, a, input, textarea, select, label, .listening-lp-drag-handle, .listening-local-art-editor, .listening-relink-form')) return;
     const localRow = target.closest('[data-listen-local]');
     if (localRow && container.contains(localRow)) {
       event.preventDefault();
-      playLocalTrack(localRow.dataset.listenLocal || '').catch(() => {});
+      const trackId = localRow.dataset.listenLocal || '';
+      const track = localTrackById(trackId);
+      if (!track || track.missing) {
+        showToast('Relink this missing file before playing.');
+        return;
+      }
+      const playlistId = localRow.dataset.listenPlaylist || '';
+      if (playlistId) playLocalPlaylist(playlistId, trackId).catch(() => {});
+      else playLocalTrack(trackId).catch(() => {});
       return;
     }
     const row = target.closest('[data-listen-context="track"]');
@@ -3067,6 +3330,21 @@ export function createListeningController(container, { settings, patchSettings, 
       addLocalPath(input?.value || '').catch(() => {});
       return;
     }
+    const playlistForm = event.target instanceof Element ? event.target.closest('[data-listening-form="local-playlist-edit"]') : null;
+    if (playlistForm) {
+      event.preventDefault();
+      saveLocalPlaylistEditor().catch(() => {});
+      return;
+    }
+    const relinkForm = event.target instanceof Element ? event.target.closest('[data-listening-form="lp-relink"]') : null;
+    if (relinkForm) {
+      event.preventDefault();
+      const trackId = relinkForm.dataset.localId || '';
+      const playlistId = relinkForm.dataset.playlistId || '';
+      const input = relinkForm.querySelector('[data-listening-input="lp-relink-path"]');
+      submitLocalRelink(trackId, input?.value || '', playlistId).catch(() => {});
+      return;
+    }
     const form = event.target instanceof Element ? event.target.closest('[data-listening-form="search"]') : null;
     if (!form) return;
     event.preventDefault();
@@ -3091,6 +3369,25 @@ export function createListeningController(container, { settings, patchSettings, 
     } else if (target.matches('[data-listening-input="local-filter"]')) {
       state.local.filter = target.value;
       render();
+    } else if (target.matches('[data-listening-input="local-playlist-name"]')) {
+      const editor = state.local.playlists.editor;
+      if (editor) {
+        editor.name = target.value;
+        if (editor.error) editor.error = '';
+      }
+    } else if (target.matches('[data-listening-input="local-playlist-description"]')) {
+      const editor = state.local.playlists.editor;
+      if (editor) editor.description = target.value;
+    } else if (target.matches('[data-listening-input="lp-relink-path"]')) {
+      const relink = state.local.playlists.relink;
+      if (relink && target.dataset.localId === relink.trackId && (target.dataset.playlistId || '') === (relink.playlistId || '')) {
+        relink.path = target.value;
+        if (relink.error) {
+          relink.error = '';
+          const errorEl = target.closest('.listening-relink-form')?.querySelector('[role="alert"]');
+          if (errorEl) errorEl.hidden = true;
+        }
+      }
     } else if (target.matches('[data-listening-range="local-cover-position"]')) {
       if (state.localArtEdit) state.localArtEdit.position = Math.max(0, Math.min(100, Math.round(Number(target.value) || 50)));
       const label = body?.querySelector('[data-local-cover-position-label]');
@@ -3115,7 +3412,31 @@ export function createListeningController(container, { settings, patchSettings, 
   function onChange(event) {
     const target = event.target instanceof Element ? event.target : null;
     if (!target) return;
-    if (target.matches('[data-listening-select="local-sort"]')) {
+    if (target.matches('[data-listening-check="local-track"]')) {
+      if (target instanceof HTMLInputElement) {
+        const id = target.dataset.localId || '';
+        const selected = new Set(state.local.playlists.selectedTrackIds);
+        if (target.checked) selected.add(id);
+        else selected.delete(id);
+        state.local.playlists.selectedTrackIds = [...selected];
+        render();
+      }
+    } else if (target.matches('[data-listening-check="local-select-all"]')) {
+      if (target instanceof HTMLInputElement) {
+        const selected = new Set(state.local.playlists.selectedTrackIds);
+        for (const track of localVisibleTracks()) {
+          if (target.checked) selected.add(track.id);
+          else selected.delete(track.id);
+        }
+        state.local.playlists.selectedTrackIds = [...selected];
+        render();
+      }
+    } else if (target.matches('[data-listening-select="lp-target"]')) {
+      state.local.playlists.targetId = target.value || '';
+    } else if (target.matches('[data-listening-input="local-playlist-cover"]')) {
+      const file = target instanceof HTMLInputElement ? target.files?.[0] : null;
+      handleLocalPlaylistCoverFile(file);
+    } else if (target.matches('[data-listening-select="local-sort"]')) {
       state.local.sort = target.value === 'artist' || target.value === 'album' || target.value === 'added' ? target.value : 'title';
       render();
     } else if (target.matches('[data-listening-input="local-cover-file"]')) {
@@ -3221,6 +3542,18 @@ export function createListeningController(container, { settings, patchSettings, 
       body.innerHTML = html;
     }
     restoreFocus(focused);
+    if (pendingFocusKey) {
+      const key = pendingFocusKey;
+      pendingFocusKey = '';
+      const target = [...body.querySelectorAll('[data-focus-key]')].find((entry) => entry.dataset.focusKey === key);
+      if (target instanceof HTMLElement && !target.matches(':disabled')) {
+        try {
+          target.focus({ preventScroll: false });
+        } catch {
+          /* focus restoration is best-effort */
+        }
+      }
+    }
     updateProgress();
   }
 
@@ -3260,851 +3593,6 @@ export function createListeningController(container, { settings, patchSettings, 
     if (volumeLabel && document.activeElement !== volume) volumeLabel.textContent = `${session.volume}%`;
   }
 
-  function mainHtml() {
-    if (state.localOnly) return localOnlyHtml();
-    if (!isDesktop()) {
-      return panelMarkup({
-        eyebrow: 'Desktop only',
-        title: 'Open the Beast desktop app for Spotify in Beast.',
-        text: 'In-app playback uses Spotify\'s official Web Playback SDK inside Beast\'s Tauri WebView on Windows x64. This browser tab can use the synthetic demo instead; it never collects Spotify credentials.',
-        actions: `${actionButton({ action: 'demo', label: 'Preview demo data', className: 'btn btn-accent btn-small', iconName: 'play', focusKey: 'demo' })}${setupOpenButton()}${localOpenButton()}`,
-      });
-    }
-    if (state.statusLoading && !state.status) {
-      return panelMarkup({
-        eyebrow: 'Spotify in Beast',
-        title: 'Checking Spotify setup…',
-        text: 'Beast is checking the local secure store and Spotify connection state.',
-        quiet: true,
-        actions: setupOpenButton(),
-      });
-    }
-    if (state.statusError && !state.status) {
-      return panelMarkup({
-        eyebrow: 'Status unavailable',
-        title: 'Beast could not read the Spotify connection.',
-        text: state.statusError,
-        actions: `${actionButton({ action: 'retry-status', label: 'Try again', className: 'btn btn-accent btn-small', iconName: 'refresh', focusKey: 'retry-status' })}${setupOpenButton()}`,
-      });
-    }
-    const status = state.status;
-    if (status && status.supported === false) {
-      return panelMarkup({
-        eyebrow: 'Unsupported platform',
-        title: 'Spotify in Beast needs Windows x64.',
-        text: `This build reports ${status.platform || 'an unsupported platform'}. The in-app Web Playback SDK player is supported only in Beast's Windows x64 desktop app. Demo mode still works.`,
-        actions: `${actionButton({ action: 'demo', label: 'Preview demo data', className: 'btn btn-accent btn-small', iconName: 'play', focusKey: 'demo' })}${setupOpenButton()}`,
-      });
-    }
-    if (!state.settings?.clientId) return setupNeededHtml();
-    if (status && (status.authPhase === 'waiting' || status.authPhase === 'exchanging')) return authenticatingHtml();
-    if (!status || !status.authorized) return notConnectedHtml();
-    return connectedHtml();
-  }
-
-  function setupNeededHtml() {
-    return `<article class="spotify-panel listening-setup-panel">
-      <p class="eyebrow">Spotify in Beast <span class="eyebrow-slash">/</span> Setup</p>
-      <h2 class="spotify-panel-title">Connect your own Spotify app.</h2>
-      <p class="spotify-panel-text">Play Spotify inside Beast with the Web Playback SDK. You need the Windows x64 desktop app, Spotify Premium, and a free Spotify Developer Client ID.</p>
-      <ol class="spotify-setup-steps listening-setup-steps">
-        <li><strong>Create a Spotify Developer app.</strong> Open the <button type="button" class="link-btn" data-listening-external="${esc(DASHBOARD_URL)}">Spotify Developer Dashboard</button>.</li>
-        <li><strong>Add this Redirect URI:</strong> <code class="listening-redirect">${esc(SPOTIFY_REDIRECT_URI)}</code> <span class="opt">Use 127.0.0.1, not localhost.</span> <button type="button" class="link-btn" data-listening-action="copy-redirect" data-focus-key="copy-redirect">Copy</button></li>
-        <li><strong>Paste the Client ID.</strong> It is a 32-character identifier, not a password and not a secret. Beast uses OAuth PKCE and never asks for a Client Secret.</li>
-        <li><strong>Connect Spotify.</strong> Sign in through Spotify's official page in your browser.</li>
-      </ol>
-      <div class="listening-setup-form">
-        <label class="field" for="listening-setup-client-id">
-          <span class="field-label">Spotify Client ID <span class="opt">32 letters and numbers · not a secret</span></span>
-          <input id="listening-setup-client-id" type="text" maxlength="32" autocomplete="off" spellcheck="false" placeholder="Paste your 32-character Client ID" value="${esc(state.setupClientId)}" data-listening-input="setup-client-id" data-focus-key="setup-client-id" />
-        </label>
-        <button type="button" class="btn btn-accent btn-small" data-listening-action="save-client-id" data-focus-key="save-client-id" ${state.busy ? 'disabled' : ''}>${icon('check', 14)}Save Client ID</button>
-      </div>
-      ${state.setupError ? `<p class="form-error spotify-inline-error" role="alert">${icon('alert', 14)} ${esc(state.setupError)}</p>` : ''}
-      ${errorHtml(state.actionError)}
-      <details class="listening-privacy-details">
-        <summary>Privacy and permissions</summary>
-        <p>Beast requests streaming playback, playback state and control, user-read-email and user-read-private (required by Spotify's Web Playback SDK), library read and modify (Liked Songs), followed artists read, and playlist read, edit, and cover upload for playlists you own or can change. Beast does not show your email, profile details, or private listening history.</p>
-        <p>Beast stores your sign-in in Windows Credential Manager. Spotify has not reviewed or approved Beast. Live Spotify features are unofficial and provided as-is. The five-user limit applies per Spotify Developer app Client ID, not to Beast overall: each app can be used by its owner plus up to five other Spotify users, and each person can create their own app. Do not resell or redistribute access. <button type="button" class="link-btn" data-listening-external="${esc(SPOTIFY_GUIDE_URL)}">Open the Spotify guide</button>.</p>
-      </details>
-      <div class="spotify-panel-actions">${setupOpenButton()}${localOpenButton()}${actionButton({ action: 'demo', label: 'Preview demo data', className: 'btn btn-quiet btn-small', iconName: 'play', focusKey: 'demo' })}</div>
-    </article>`;
-  }
-
-  function authenticatingHtml() {
-    const status = state.status;
-    return panelMarkup({
-      eyebrow: 'Authenticating with Spotify',
-      title: 'Finish signing in with Spotify.',
-      text: 'Beast opened Spotify\'s official sign-in page in your system browser. Enter your Spotify details only in that browser page. When you approve access, Beast updates here automatically.',
-      extra: `<p class="listening-auth-state" role="status">${icon('clock', 14)} ${esc(status?.authMessage || 'Waiting for Spotify sign-in…')}</p>${errorHtml(state.actionError)}`,
-      actions: `${actionButton({ action: 'retry-auth-status', label: 'Check status now', className: 'btn btn-outline btn-small', iconName: 'refresh', focusKey: 'retry-auth-status', disabled: state.busy })}${actionButton({ action: 'cancel-auth', label: 'Cancel sign-in', className: 'btn btn-quiet btn-small', iconName: 'close', focusKey: 'cancel-auth', disabled: state.busy })}${setupOpenButton()}`,
-    });
-  }
-
-  function notConnectedHtml() {
-    const status = state.status;
-    const authMessage =
-      status?.authPhase === 'error' || status?.authPhase === 'revoked' || status?.authPhase === 'cancelled'
-        ? status.authMessage || ''
-        : '';
-    const alert =
-      status?.authPhase === 'error' || status?.authPhase === 'revoked'
-        ? `<p class="form-error spotify-inline-error" role="alert">${icon('alert', 14)} ${esc(authMessage || (status.authPhase === 'revoked' ? 'Spotify authorization expired or was revoked. Connect again.' : 'Spotify sign-in did not complete.'))}</p>`
-        : authMessage
-          ? `<p class="spotify-notice">${esc(authMessage)}</p>`
-          : '';
-    return panelMarkup({
-      eyebrow: 'Not connected',
-      title: 'Connect your Spotify account.',
-      text: 'Your Client ID is saved. Sign in through Spotify in your browser. Beast never asks for your Spotify password.',
-      extra: `${alert}${errorHtml(state.actionError)}<dl class="spotify-facts">
-        <div><dt>Client ID</dt><dd>Saved (${esc(maskClientId(state.settings?.clientId || ''))})</dd></div>
-        <div><dt>Player</dt><dd>Inside Beast</dd></div>
-        <div><dt>Account</dt><dd>Spotify Premium required</dd></div>
-      </dl>`,
-      actions: `${actionButton({ action: 'connect', label: status?.authPhase === 'revoked' ? 'Reconnect Spotify' : 'Connect Spotify', className: 'btn btn-accent btn-small', iconName: 'play', focusKey: 'connect', disabled: state.busy })}${setupOpenButton()}${localOpenButton()}${actionButton({ action: 'demo', label: 'Preview demo data', className: 'btn btn-quiet btn-small', iconName: 'play', focusKey: 'demo' })}`,
-    });
-  }
-
-  function connectedHtml() {
-    const authWarning =
-      state.status?.authPhase === 'error' && state.status?.authMessage
-        ? `<p class="form-error spotify-inline-error" role="alert">${icon('alert', 14)} ${esc(state.status.authMessage)}</p>`
-        : '';
-    const ready = session.playerStatus === 'ready';
-    return `<div class="listening-connected${ready ? ' has-player' : ''}">
-      ${connectedBarHtml()}
-      ${state.notice ? `<p class="spotify-notice listening-notice">${esc(state.notice)}</p>` : ''}
-      ${authWarning}
-      ${ready || state.localPlayer.trackId ? '' : playerAreaHtml()}
-      <div class="listening-shell${ready && state.queueOpen ? '' : ' is-queue-collapsed'}">
-        <div class="listening-main-column">${browseAreaHtml()}</div>
-        ${ready ? queueHtml() : ''}
-      </div>
-      ${state.localPlayer.trackId ? localDockHtml() : ready ? playerGridHtml() : ''}
-    </div>`;
-  }
-
-  function connectedBarHtml() {
-    const status = session.playerStatus;
-    const label =
-      status === 'ready'
-        ? 'In-app player ready'
-        : status === 'error'
-          ? 'Player needs attention'
-          : status === 'not_ready'
-            ? 'Player reconnecting'
-            : 'Starting player';
-    return `<div class="listening-bar">
-      <span class="listening-status-pill${status === 'ready' ? ' is-ready' : status === 'error' ? ' is-error' : ''}"><span class="listening-dot" aria-hidden="true"></span>${esc(label)}</span>
-      <span class="fine listening-bar-meta">Spotify · in-app${session.deviceId ? ` · ${esc(state.settings?.sdkDeviceName || 'beast')}` : ''}</span>
-      <span class="listening-bar-actions">${setupOpenButton('Setup')}${actionButton({ action: 'disconnect', label: 'Disconnect', className: 'btn btn-quiet btn-small', iconName: 'stop', focusKey: 'disconnect', disabled: state.busy })}</span>
-    </div>`;
-  }
-
-  function playerAreaHtml() {
-    const status = session.playerStatus;
-    if (status === 'error') return playerErrorHtml();
-    if (status === 'not_ready') {
-      return panelMarkup({
-        eyebrow: 'Player not ready',
-        title: 'Beast player is not ready.',
-        text: session.playerError || 'Spotify disconnected the in-app player. Another device may be active, or the player needs to reconnect.',
-        extra: `${errorHtml(state.actionError)}<p class="fine listening-auth-state">${icon('devices', 14)} Your library stays available below. Playback buttons unlock when Spotify reports the device ready.</p>`,
-        actions: `${actionButton({ action: 'reconnect-player', label: 'Reconnect player', className: 'btn btn-accent btn-small', iconName: 'refresh', focusKey: 'reconnect-player', disabled: state.busy })}${setupOpenButton()}${actionButton({ action: 'disconnect', label: 'Disconnect', className: 'btn btn-quiet btn-small' })}`,
-      });
-    }
-    if (status !== 'ready') {
-      return panelMarkup({
-        eyebrow: 'Connected',
-        title: status === 'connecting' ? 'Starting the Beast player…' : 'Preparing Spotify in Beast…',
-        text: 'Beast is connecting Spotify\'s official Web Playback SDK inside this window. Playback controls unlock when Spotify reports the device ready. You can browse your library below meanwhile.',
-        quiet: true,
-        extra: `${errorHtml(state.actionError)}<p class="fine listening-auth-state">${icon('clock', 14)} ${esc(state.status?.authMessage || 'Connecting to Spotify…')}</p>`,
-        actions: `${setupOpenButton()}`,
-      });
-    }
-    return playerGridHtml();
-  }
-
-  function playerErrorHtml() {
-    const code = session.playerErrorCode;
-    const base = {
-      eyebrow: 'Player unavailable',
-      title: 'Spotify playback needs attention.',
-      text: session.playerError || 'Beast could not use Spotify\'s player in this WebView.',
-      buttons: `${actionButton({ action: 'reconnect-player', label: 'Try again', className: 'btn btn-accent btn-small', iconName: 'refresh', focusKey: 'reconnect-player', disabled: state.busy })}${setupOpenButton()}${actionButton({ action: 'demo', label: 'Preview demo data', className: 'btn btn-quiet btn-small', iconName: 'play' })}`,
-    };
-    if (code === 'account_error') {
-      base.eyebrow = 'Account tier';
-      base.title = 'Spotify Premium is required.';
-      base.text =
-        session.playerError ||
-        'Spotify\'s Web Playback SDK only plays for Premium accounts (mobile-only Premium is not supported). Your library may still be visible, but playback needs Premium.';
-      base.buttons = `${actionButton({ action: 'reconnect-player', label: 'Try player again', className: 'btn btn-accent btn-small', iconName: 'refresh', focusKey: 'reconnect-player', disabled: state.busy })}${setupOpenButton()}${actionButton({ action: 'disconnect', label: 'Disconnect', className: 'btn btn-quiet btn-small' })}`;
-    } else if (code === 'authentication_error') {
-      base.eyebrow = 'Session expired';
-      base.title = 'Connect Spotify again.';
-      base.text = session.playerError || 'Spotify did not accept the current sign-in. Reconnect your account to keep listening in Beast.';
-      base.buttons = `${actionButton({ action: 'connect', label: 'Reconnect Spotify', className: 'btn btn-accent btn-small', iconName: 'play', focusKey: 'reconnect-spotify', disabled: state.busy })}${actionButton({ action: 'reconnect-player', label: 'Try player again', className: 'btn btn-outline btn-small', iconName: 'refresh', focusKey: 'reconnect-player', disabled: state.busy })}${setupOpenButton()}`;
-    } else if (code === 'rate_limited') {
-      base.eyebrow = 'Slow down';
-      base.title = 'Spotify asked Beast to wait.';
-      base.text = session.playerError || 'Spotify rate-limited requests. Wait a moment, then try connecting the player again.';
-    } else if (code === 'network_error') {
-      base.eyebrow = 'Connection';
-      base.title = 'Beast could not reach Spotify.';
-      base.text = session.playerError || 'Check your internet connection, then try again.';
-    } else if (code === 'initialization_error') {
-      base.eyebrow = 'WebView playback';
-      base.title = 'In-app playback is unavailable here.';
-      base.text =
-        session.playerError ||
-        'Beast could not start Spotify playback in this WebView. Protected media or DRM may be unavailable on this PC.';
-    }
-    return panelMarkup({
-      ...base,
-      actions: base.buttons,
-      extra: `${errorHtml(state.actionError)}<p class="fine listening-auth-state">${icon('devices', 14)} You can still search and browse Spotify below. Playback stays unavailable until the player starts.</p>`,
-    });
-  }
-
-  function playerGridHtml() {
-    const playback = session.playback;
-    const track = playback?.track || null;
-    const hasTrack = Boolean(track);
-    const playing = hasTrack && playback?.paused === false;
-    const durationMs = playback?.durationMs || track?.durationMs || 0;
-    const positionMs = playback ? Math.min(durationMs || MAX_TRACK_MS, Math.max(0, playback.positionMs)) : 0;
-    const volume = session.volume;
-    const shuffle = playback?.shuffle === true;
-    const repeat = playback?.repeat || 'off';
-    const canOptions = hasTrack && Boolean(playback) && !state.busy;
-    const artists = track ? artistNames(track.artists) || 'Unknown artist' : '';
-    const banner = session.playbackError
-      ? `<div class="spotify-inactive-banner listening-alert-banner" role="alert">${icon('alert', 15)}<span>${esc(session.playbackError)}</span><button type="button" class="link-btn" data-listening-action="dismiss-playback-error" data-focus-key="dismiss-playback-error">Dismiss</button></div>`
-      : '';
-    const art = track
-      ? artMarkup({ imageUrl: track.imageUrl, title: track.title, toneKey: track.uri || track.title })
-      : `<span class="spotify-art spotify-art--art spotify-art--tone-0" aria-hidden="true">${icon('music', 22)}</span>`;
-    const queueLabel = state.queueOpen ? 'Collapse queue' : 'Show queue';
-    return `${banner}
-    <div class="spotify-player listening-player listening-dock" role="region" aria-label="Player">
-      <div class="listening-dock-row">
-        <div class="spotify-now listening-dock-now">
-          <div class="spotify-now-top" data-listen-context="now-playing" tabindex="0" aria-haspopup="menu" title="Right-click or press Shift+F10 for track actions">
-            ${art}
-            <div class="spotify-meta">
-              <p class="eyebrow">${hasTrack ? (playing ? 'Playing now' : 'Paused') : 'Ready'} <span class="eyebrow-slash">/</span> Spotify</p>
-              <h2 class="spotify-track-title">${esc(track?.title || 'Nothing playing yet')}</h2>
-              <p class="spotify-track-sub">${hasTrack ? esc(artists) : 'Choose a song to play.'}</p>
-            </div>
-          </div>
-        </div>
-        <div class="listening-dock-controls">
-          <div class="spotify-transport" role="group" aria-label="Playback controls">
-            ${iconButton({ action: 'previous', iconName: 'skipPrev', label: 'Previous track', disabled: !hasTrack || state.busy, className: 'spotify-ctl listening-ctl-small', focusKey: 'previous' })}
-            <button type="button" class="spotify-ctl spotify-ctl--primary listening-ctl-primary" data-listening-action="${playing ? 'pause' : 'resume'}" data-focus-key="play-pause" aria-label="${playing ? 'Pause' : 'Play'}" title="${playing ? 'Pause' : 'Play'}" ${!hasTrack || state.busy ? 'disabled' : ''}>${icon(playing ? 'pause' : 'play', 20)}</button>
-            ${iconButton({ action: 'next', iconName: 'skipNext', label: 'Next track', disabled: !hasTrack || state.busy, className: 'spotify-ctl listening-ctl-small', focusKey: 'next' })}
-          </div>
-          <div class="spotify-progress">
-            <span class="spotify-time" data-listening-current-time>${formatTime(positionMs)}</span>
-            <input type="range" class="spotify-range" min="0" max="${Math.max(1000, durationMs || 0)}" step="1000" value="${Math.round(positionMs / 1000) * 1000}" data-listening-seek data-focus-key="seek" aria-label="Seek position" ${hasTrack && durationMs > 0 ? '' : 'disabled'} />
-            <span class="spotify-time">${formatTime(durationMs)}</span>
-          </div>
-        </div>
-        <div class="listening-dock-side">
-          <div class="listening-dock-actions">
-            ${iconButton({ action: 'toggle-shuffle', iconName: 'shuffle', label: `Shuffle: ${shuffle ? 'on' : 'off'}`, disabled: !canOptions, className: `spotify-toggle listening-icon-toggle${shuffle ? ' is-on' : ''}`, focusKey: 'shuffle', attrs: `aria-pressed="${shuffle}"` })}
-            ${iconButton({ action: 'cycle-repeat', iconName: 'repeat', label: `Repeat: ${repeatLabel(repeat)}`, disabled: !canOptions, className: `spotify-toggle listening-icon-toggle${repeat !== 'off' ? ' is-on' : ''}`, focusKey: 'repeat' })}
-            ${iconButton({ action: 'toggle-queue', iconName: 'list', label: queueLabel, disabled: false, className: `spotify-toggle listening-icon-toggle${state.queueOpen ? ' is-on' : ''}`, focusKey: 'toggle-queue', attrs: `aria-expanded="${state.queueOpen}"` })}
-            ${track?.url ? externalIconButton(track.url, 'Open current track in Spotify', 'open-current') : ''}
-          </div>
-          <label class="spotify-volume">
-            <span class="sr-only">Volume</span>
-            ${icon('volume', 15)}
-            <input type="range" class="spotify-range" min="0" max="100" step="1" value="${volume}" data-listening-volume data-focus-key="volume" aria-label="Volume" />
-            <span class="fine" data-listening-volume-label>${volume}%</span>
-          </label>
-          <button type="button" class="listening-device" data-action="open-settings" data-settings-section="spotify" title="Spotify output and player settings">${icon('devices', 14)}<span>Beast WebView</span></button>
-        </div>
-      </div>
-      ${errorHtml(state.actionError)}
-    </div>`;
-  }
-
-  function queueHtml() {
-    const items = state.queue.items.slice(0, 25);
-    let spotifyContent = '';
-    if (state.queue.loading && !items.length) {
-      spotifyContent = '<p class="spotify-queue-empty">Loading Spotify queue…</p>';
-    } else if (state.queue.error) {
-      spotifyContent = `<p class="form-error spotify-inline-error" role="alert">${icon('alert', 14)} ${esc(state.queue.error.message)}</p><button type="button" class="btn btn-outline btn-small" data-listening-action="queue-refresh" data-focus-key="queue-retry" ${state.queue.loading ? 'disabled' : ''}>Try again</button>`;
-    } else if (!items.length) {
-      spotifyContent = `<p class="spotify-queue-empty">${session.playback?.track ? 'No Spotify tracks are queued after this one.' : 'Spotify queue items appear here while something is playing.'}</p>`;
-    } else {
-      spotifyContent = `<ol class="spotify-queue-list">${items
-        .map(
-          (track, index) => `<li class="spotify-queue-item">
-            ${artMarkup({ imageUrl: track.imageUrl || track.album?.imageUrl || '', title: track.title, toneKey: track.uri || String(index) })}
-            <span class="spotify-queue-copy">
-              <strong>${esc(track.title)}</strong>
-              <small>${esc([artistNames(track.artists), track.album?.title].filter(Boolean).join(' · ') || 'Spotify')}</small>
-            </span>
-          </li>`
-        )
-        .join('')}</ol>`;
-    }
-    const beastItems = state.beastQueue;
-    const beastContent = beastItems.length
-      ? `<ol class="spotify-queue-list">${beastItems
-          .map((track, index) => {
-            const queueId = track.queueId || track.uri || String(index);
-            const attrs = `data-listening-id="${esc(queueId)}"`;
-            return `<li class="spotify-queue-item beast-queue-item" data-queue-id="${esc(queueId)}">
-              ${artMarkup({ imageUrl: track.imageUrl || '', title: track.title, toneKey: track.uri || String(index) })}
-              <span class="spotify-queue-copy">
-                <strong>${esc(track.title || 'Untitled track')}</strong>
-                <small>${esc(artistNames(track.artists) || 'Spotify')}</small>
-              </span>
-              <span class="listening-queue-actions">
-                ${iconButton({ action: 'beast-queue-play', iconName: 'play', label: `Play ${track.title || 'track'} from Beast queue`, className: 'listening-icon-btn listening-queue-btn', focusKey: `beast-play-${index}`, attrs })}
-                ${iconButton({ action: 'beast-queue-up', iconName: 'chevronUp', label: `Move ${track.title || 'track'} up`, disabled: index === 0, className: 'listening-icon-btn listening-queue-btn', focusKey: `beast-up-${index}`, attrs })}
-                ${iconButton({ action: 'beast-queue-down', iconName: 'chevronDown', label: `Move ${track.title || 'track'} down`, disabled: index === beastItems.length - 1, className: 'listening-icon-btn listening-queue-btn', focusKey: `beast-down-${index}`, attrs })}
-                ${iconButton({ action: 'beast-queue-remove', iconName: 'close', label: `Remove ${track.title || 'track'} from Beast queue`, className: 'listening-icon-btn listening-queue-btn', focusKey: `beast-remove-${index}`, attrs })}
-              </span>
-            </li>`;
-          })
-          .join('')}</ol>`
-      : '<p class="spotify-queue-empty">Add songs to build your own Beast queue.</p>';
-    return `<aside class="spotify-queue listening-queue-panel" aria-label="Queue">
-      <div class="spotify-queue-head">
-        <p class="eyebrow">Queue</p>
-        <div class="listening-queue-head-actions">
-          <button type="button" class="link-btn" data-listening-action="queue-refresh" data-focus-key="queue-refresh" title="Refresh Spotify queue" ${state.queue.loading || !playerReady() ? 'disabled' : ''}>${icon('refresh', 13)} Refresh</button>
-          <button type="button" class="link-btn" data-listening-action="toggle-queue" data-focus-key="queue-collapse" title="Collapse queue" aria-label="Collapse queue">${icon('close', 14)}</button>
-        </div>
-      </div>
-      <section class="listening-queue-section" aria-label="Beast queue">
-        <div class="listening-queue-subhead"><h3>Beast queue</h3><span class="fine">Plays in Beast order</span>${beastItems.length ? '<button type="button" class="link-btn" data-listening-action="beast-queue-clear" data-focus-key="beast-queue-clear" title="Clear Beast queue">Clear</button>' : ''}</div>
-        ${beastContent}
-      </section>
-      <section class="listening-queue-section" aria-label="Spotify queue">
-        <div class="listening-queue-subhead"><h3>Spotify queue</h3><span class="fine">Read-only</span></div>
-        ${spotifyContent}
-        <details class="spotify-queue-help"><summary>Spotify queue limits</summary><p>Spotify lets Beast add tracks to the queue. Its API does not allow removing or reordering queued items. Use the Beast queue above to put tracks in your own order.</p></details>
-      </section>
-    </aside>`;
-  }
-
-  function browseAreaHtml() {
-    const section = state.detail ? 'home' : state.section;
-    const headings = {
-      home: ['Home', 'Your music, ready to play'],
-      search: ['Search', 'Find something to play'],
-      library: ['Library', 'Your Spotify library'],
-      local: ['Local files', 'Your music on this PC'],
-    };
-    const navItems = [
-      ['home', 'Home', 'home'],
-      ['search', 'Search', 'search'],
-      ['library', 'Library', 'library'],
-      ['local', 'Local files', 'folder'],
-    ];
-    const nav = navItems
-      .map(
-        ([id, label, iconName]) =>
-          `<button type="button" class="listening-nav-btn${section === id && !state.detail ? ' is-active' : ''}" data-listening-action="nav" data-listening-section="${id}" data-focus-key="nav-${id}" ${section === id && !state.detail ? 'aria-current="page"' : ''}>${icon(iconName, 15)}${esc(label)}</button>`
-      )
-      .join('');
-    const [eyebrow, title] = state.detail
-      ? [state.detail.type, state.detail.title || `Open ${state.detail.type}`]
-      : headings[state.section] || headings.home;
-    let content = '';
-    if (state.detail) content = detailHtml();
-    else if (state.section === 'search') content = searchSectionHtml();
-    else if (state.section === 'library') content = libraryHtml();
-    else if (state.section === 'local') content = localSectionHtml();
-    else content = homeHtml();
-    return `<section class="listening-browse" aria-labelledby="listening-browse-title">
-      <div class="listening-nav-row">
-        <nav class="listening-nav" aria-label="Listening sections">${nav}</nav>
-        <form class="listening-search" data-listening-form="search" role="search">
-          ${icon('search', 16)}
-          <input id="listening-search-input" type="search" maxlength="160" autocomplete="off" spellcheck="false" placeholder="Search Spotify" aria-label="Search Spotify" value="${esc(state.search.query)}" data-listening-input="search" data-focus-key="search-input" />
-          <button type="button" class="btn btn-quiet btn-small" data-listening-action="search-clear" data-focus-key="search-clear" aria-label="Clear search" ${state.search.query ? '' : 'hidden'}>Clear</button>
-          <button type="submit" class="btn btn-accent btn-small" data-focus-key="search-submit">${icon('search', 14)}Search</button>
-        </form>
-      </div>
-      <div class="listening-browse-head">
-        <div>
-          <p class="eyebrow">${esc(eyebrow)} <span class="eyebrow-slash">/</span> Spotify</p>
-          <h2 class="listening-browse-title" id="listening-browse-title">${esc(title)}</h2>
-        </div>
-      </div>
-      ${content}
-    </section>`;
-  }
-
-  function homeHtml() {
-    const entry = state.library.playlists;
-    const tiles = [
-      ['search', 'Search', 'search', 'Find songs, albums, and artists'],
-      ['tracks', 'Saved songs', 'music', 'Songs you saved'],
-      ['playlists', 'Playlists', 'list', 'Playlists you own or follow'],
-      ['albums', 'Albums', 'disc', 'Albums you saved'],
-      ['artists', 'Artists', 'mic', 'Artists you follow'],
-    ];
-    const tileHtml = tiles
-      .map(([id, label, iconName, hint]) => {
-        const isSearch = id === 'search';
-        const attrs = isSearch
-          ? `data-listening-action="nav" data-listening-section="search"`
-          : `data-listening-action="tab" data-listening-tab="${id}"`;
-        return `<button type="button" class="listening-tile" ${attrs} data-focus-key="home-tile-${id}">${icon(iconName, 18)}<span><strong>${esc(label)}</strong><small>${esc(hint)}</small></span></button>`;
-      })
-      .join('');
-    let playlists = '';
-    if (entry.loading && !entry.items.length) {
-      playlists = `<p class="listening-muted loading-line">${icon('refresh', 14)} Loading playlists…</p>`;
-    } else if (entry.error) {
-      playlists = `<div class="listening-inline-panel" role="alert">${icon('alert', 16)}<div><strong>Playlists did not load.</strong><p>${esc(entry.error.message)}</p></div><div class="listening-inline-actions"><button type="button" class="btn btn-outline btn-small" data-listening-action="library-refresh" data-focus-key="home-playlists-retry">Try again</button></div></div>`;
-    } else if (entry.items.length) {
-      playlists = collectionGridHtml('playlist', orderPlaylistsWithPins(entry.items).slice(0, 8));
-    } else if (entry.loaded) {
-      playlists = `<div class="listening-empty"><p class="listening-muted">No Spotify playlists yet. Search for music or open your library.</p></div>`;
-    }
-    return `<div class="listening-home">
-      <div class="listening-tile-grid">${tileHtml}</div>
-      <section class="listening-home-section" aria-label="Your playlists">
-        <div class="listening-result-head"><h3>Your playlists</h3>${entry.items.length ? `<button type="button" class="link-btn" data-listening-action="nav" data-listening-section="library" data-focus-key="home-open-library">Open library</button>` : ''}</div>
-        ${playlists}
-      </section>
-    </div>`;
-  }
-
-  function searchSectionHtml() {
-    if (!state.search.submitted && !state.search.loading && !state.search.error && !state.search.data) {
-      return `<div class="listening-empty"><p class="eyebrow">Search</p><h3>What do you want to hear?</h3><p class="spotify-panel-text">Search Spotify for songs, albums, artists, or playlists.</p></div>`;
-    }
-    return searchHtml();
-  }
-
-  function libraryHtml() {
-    const kind = state.libraryKind;
-    const tabs = LIBRARY_TABS.map(
-      ([id, label]) =>
-        `<button type="button" role="tab" class="listening-tab${kind === id ? ' is-active' : ''}" aria-selected="${kind === id}" data-listening-action="tab" data-listening-tab="${id}" data-focus-key="tab-${id}">${label}</button>`
-    ).join('');
-    const refreshDisabled = state.library[kind].loading || state.busy;
-    return `<div class="listening-tabs-row">
-        <div class="listening-tabs" role="tablist" aria-label="Your Spotify library">${tabs}</div>
-        <button type="button" class="btn btn-quiet btn-small" data-listening-action="library-refresh" data-focus-key="library-refresh" ${refreshDisabled ? 'disabled' : ''}>${icon('refresh', 13)}Refresh</button>
-      </div>
-      <div class="listening-results" role="tabpanel">${libraryBodyHtml(kind, state.library[kind])}</div>`;
-  }
-
-  function libraryBodyHtml(kind, entry) {
-    const label = LIBRARY_TABS.find(([id]) => id === kind)?.[1]?.toLowerCase() || 'library';
-    if (entry.loading && !entry.items.length) {
-      return `<p class="listening-muted loading-line">${icon('refresh', 14)} Loading your ${esc(label)} from Spotify…</p>`;
-    }
-    if (entry.error) {
-      const scopeHint = entry.error.code === 'scope_missing' ? setupOpenButton('Open Listening setup') : '';
-      return `<div class="listening-inline-panel" role="alert">${icon('alert', 16)}<div><strong>Spotify could not load your ${esc(label)}.</strong><p>${esc(entry.error.message)}</p></div><div class="listening-inline-actions"><button type="button" class="btn btn-outline btn-small" data-listening-action="library-refresh" data-focus-key="library-retry" ${entry.loading ? 'disabled' : ''}>Try again</button>${scopeHint}</div></div>`;
-    }
-    if (!entry.loaded) {
-      return `<p class="listening-muted loading-line">${icon('refresh', 14)} Loading your ${esc(label)} from Spotify…</p>`;
-    }
-    if (!entry.items.length) {
-      const emptyCopy = {
-        playlists: 'No playlists were returned for this Spotify account. Playlists you create or follow appear here.',
-        tracks: 'No saved songs were returned for this Spotify account. Save songs in Spotify or search for something to play.',
-        albums: 'No saved albums were returned for this Spotify account. Save albums in Spotify or search for one.',
-        artists: 'No followed artists were returned for this Spotify account. Follow artists in Spotify or search for one.',
-      }[kind];
-      return `<div class="listening-empty"><p class="eyebrow">Your library</p><h3>Nothing here yet.</h3><p class="spotify-panel-text">${esc(emptyCopy)}</p><div class="listening-empty-actions"><button type="button" class="btn btn-outline btn-small" data-listening-action="library-refresh" data-focus-key="library-refresh-empty">${icon('refresh', 13)}Refresh</button>${setupOpenButton()}</div></div>`;
-    }
-    let content = '';
-    if (kind === 'tracks') content = trackListHtml(entry.items, { contextUri: '', numbered: false });
-    else {
-      const items = kind === 'playlists' ? orderPlaylistsWithPins(entry.items) : entry.items;
-      content = collectionGridHtml(kind === 'playlists' ? 'playlist' : kind === 'albums' ? 'album' : 'artist', items);
-    }
-    const footer = entry.loading
-      ? `<p class="listening-muted loading-line">${icon('refresh', 13)} Loading more…</p>`
-      : entry.nextOffset !== null && entry.nextOffset !== undefined
-        ? `<div class="listening-more"><button type="button" class="btn btn-outline btn-small" data-listening-action="library-more" data-focus-key="library-more">Load more ${esc(label)}</button><span class="fine">Showing ${entry.items.length} of ${entry.total}</span></div>`
-        : `<p class="fine listening-count">Showing ${entry.items.length} of ${entry.total} ${esc(label)} from your Spotify library${kind === 'artists' && entry.total > entry.items.length ? ' · first page only' : ''}.</p>`;
-    return `${content}${footer}`;
-  }
-
-  function collectionGridHtml(type, items) {
-    const cards = items
-      .map((item) => {
-        const isArtist = type === 'artist';
-        const title = isArtist ? item.name || 'Unknown artist' : item.title || 'Untitled';
-        let subtitle = '';
-        let description = '';
-        if (type === 'playlist') {
-          subtitle = [item.ownerName || 'Spotify', countLabel(item.trackCount, 'track')].join(' · ');
-          description = item.description || '';
-        } else if (type === 'album') {
-          const year = typeof item.releaseDate === 'string' ? item.releaseDate.slice(0, 4) : '';
-          subtitle = [artistNames(item.artists), year, item.totalTracks ? countLabel(item.totalTracks, 'track') : ''].filter(Boolean).join(' · ') || 'Album';
-        } else {
-          subtitle = [Array.isArray(item.genres) ? item.genres.slice(0, 2).join(', ') : '', item.followers ? `${formatCount(item.followers)} followers` : ''].filter(Boolean).join(' · ') || 'Artist';
-        }
-        const kicker = type === 'playlist' ? 'Playlist' : type === 'album' ? 'Album' : 'Artist';
-        const pinned = type === 'playlist' && isPlaylistPinned(item.id);
-        const contextAttrs = type === 'playlist' ? ` data-listen-context="playlist" data-listen-playlist="${playlistContextPayload(item)}"` : '';
-        return `<article class="listening-card${pinned ? ' is-pinned' : ''}"${contextAttrs}>
-          <button type="button" class="listening-card-hit" data-listening-action="open-detail" data-listening-type="${type}" data-listening-id="${esc(item.id)}" data-listening-title="${esc(title)}" data-focus-key="card-${type}-${esc(item.id)}" aria-label="Open ${type} ${esc(title)}">
-            ${artMarkup({ imageUrl: item.imageUrl, title, toneKey: item.uri || item.id })}
-            <span class="listening-card-copy">
-              <span class="listening-card-kicker">${kicker}${pinned ? `<span class="listening-pin-badge">${icon('pin', 10)}Pinned</span>` : ''}</span>
-              <strong class="listening-card-title">${esc(title)}</strong>
-              <small class="listening-card-meta">${esc(subtitle)}</small>
-              ${description ? `<small class="listening-card-desc">${esc(description)}</small>` : ''}
-            </span>
-          </button>
-          <div class="listening-card-foot">${externalButton(item.url, 'Open in Spotify', 'link-btn listening-card-link', 'external', `card-open-${type}-${esc(item.id)}`)}</div>
-        </article>`;
-      })
-      .join('');
-    return `<div class="listening-card-grid">${cards}</div>`;
-  }
-
-  function trackListHtml(tracks, { contextUri = '', numbered = false } = {}) {
-    return `<ol class="listening-track-list">${tracks.map((track, index) => trackRowHtml(track, { index, contextUri, numbered })).join('')}</ol>`;
-  }
-
-  function trackRowHtml(track, { index, contextUri, numbered, playlistId = '' }) {
-    const title = track.title || 'Untitled track';
-    const subtitle = [artistNames(track.artists), track.album?.title].filter(Boolean).join(' · ') || 'Spotify';
-    const canPlay = playerReady() && !state.busy;
-    const playAttrs = contextUri
-      ? `data-listening-uri="${esc(contextUri)}" data-listening-offset="${esc(track.uri)}" data-listening-action="play-context"`
-      : `data-listening-uri="${esc(track.uri)}" data-listening-action="play-track"`;
-    const playDisabled = !canPlay || !(contextUri || track.uri) ? 'disabled' : '';
-    const titleAttr = canPlay ? `Play ${title}` : 'Player must be ready to play';
-    const queueDisabled = canPlay && track.uri ? '' : 'disabled';
-    const queueTitle = canPlay ? `Add ${title} to Spotify queue` : 'Player must be ready to add to queue';
-    const beastTitle = canPlay ? `Add ${title} to Beast queue` : 'Player must be ready to add to Beast queue';
-    return `<li class="listening-track" data-listen-context="track" data-listen-track="${trackContextPayload(track)}" data-listen-context-uri="${esc(contextUri || '')}" data-listen-playlist-id="${esc(playlistId || '')}" title="Double-click to play">
-      <span class="listening-track-index" aria-hidden="true">${numbered ? index + 1 : icon('music', 14)}</span>
-      ${artMarkup({ imageUrl: track.imageUrl || track.album?.imageUrl || '', title, toneKey: track.uri || String(index) })}
-      <span class="listening-track-copy">
-        <strong>${esc(title)}</strong>
-        <small>${esc(subtitle)}</small>
-      </span>
-      <span class="listening-track-time">${formatTime(track.durationMs)}</span>
-      <span class="listening-track-actions">
-        <button type="button" class="listening-icon-btn" ${playAttrs} data-focus-key="play-${esc(track.id)}-${index}" aria-label="${esc(titleAttr)}" title="${esc(titleAttr)}" ${playDisabled}>${icon('play', 15)}</button>
-        <button type="button" class="listening-icon-btn" data-listening-action="queue-add" data-listening-uri="${esc(track.uri)}" data-focus-key="queue-${esc(track.id)}-${index}" aria-label="${esc(queueTitle)}" title="${esc(queueTitle)}" ${queueDisabled}>${icon('plus', 15)}</button>
-        <button type="button" class="listening-icon-btn" data-listening-action="beast-queue-add" data-listening-track="${trackPayload(track)}" data-focus-key="beast-queue-${esc(track.id)}-${index}" aria-label="${esc(beastTitle)}" title="${esc(beastTitle)}" ${queueDisabled}>${icon('list', 15)}</button>
-        ${externalIconButton(track.url, `Open ${title} in Spotify`, `open-${esc(track.id)}-${index}`)}
-      </span>
-    </li>`;
-  }
-
-  function searchHtml() {
-    const search = state.search;
-    if (search.loading) {
-      return `<div class="listening-results" role="status"><p class="listening-muted loading-line">${icon('refresh', 14)} Searching Spotify for “${esc(search.submitted)}”…</p></div>`;
-    }
-    if (search.error) {
-      const scopeHint = search.error.code === 'scope_missing' ? setupOpenButton('Open Listening setup') : '';
-      return `<div class="listening-results"><div class="listening-inline-panel" role="alert">${icon('alert', 16)}<div><strong>Spotify search failed.</strong><p>${esc(search.error.message)}</p></div><div class="listening-inline-actions"><button type="button" class="btn btn-outline btn-small" data-listening-action="search-retry" data-focus-key="search-retry">Try again</button>${scopeHint}</div></div></div>`;
-    }
-    const data = search.data;
-    if (!data) return '';
-    const total = data.tracks.length + data.albums.length + data.artists.length + data.playlists.length;
-    if (!total) {
-      return `<div class="listening-results"><div class="listening-empty"><p class="eyebrow">Search</p><h3>No results for “${esc(search.submitted)}”.</h3><p class="spotify-panel-text">Try a different spelling or a simpler song, album, artist, or playlist name.</p><div class="listening-empty-actions"><button type="button" class="btn btn-outline btn-small" data-listening-action="search-clear" data-focus-key="search-clear-empty">Back to your library</button></div></div></div>`;
-    }
-    const sections = [];
-    if (data.tracks.length) {
-      sections.push(`<section class="listening-result-section"><div class="listening-result-head"><h3>Songs</h3><span class="fine">${data.tracks.length} shown</span></div>${trackListHtml(data.tracks, { contextUri: '', numbered: false })}</section>`);
-    }
-    if (data.artists.length) {
-      sections.push(`<section class="listening-result-section"><div class="listening-result-head"><h3>Artists</h3><span class="fine">${data.artists.length} shown</span></div>${collectionGridHtml('artist', data.artists)}</section>`);
-    }
-    if (data.albums.length) {
-      sections.push(`<section class="listening-result-section"><div class="listening-result-head"><h3>Albums</h3><span class="fine">${data.albums.length} shown</span></div>${collectionGridHtml('album', data.albums)}</section>`);
-    }
-    if (data.playlists.length) {
-      sections.push(`<section class="listening-result-section"><div class="listening-result-head"><h3>Playlists</h3><span class="fine">${data.playlists.length} shown</span></div>${collectionGridHtml('playlist', data.playlists)}</section>`);
-    }
-    return `<div class="listening-results">
-      <p class="listening-results-lede">Results for <strong>“${esc(search.submitted)}”</strong>. Spotify's current Web API limit is 10 items per type.</p>
-      ${sections.join('')}
-    </div>`;
-  }
-
-  function detailBackButton() {
-    return `<button type="button" class="btn btn-quiet btn-small listening-back" data-listening-action="back-to-browse" data-focus-key="detail-back">${icon('arrowLeft', 14)}Back</button>`;
-  }
-
-  function detailHtml() {
-    const detail = state.detail;
-    if (!detail) return '';
-    const back = detailBackButton();
-    if (detail.loading) {
-      return `<div class="listening-results listening-detail">${back}<p class="listening-muted loading-line">${icon('refresh', 14)} Loading ${esc(detail.type)} from Spotify…</p></div>`;
-    }
-    if (detail.error) {
-      const restricted = detail.error.code === 'playlist_restricted';
-      const title = restricted ? 'Spotify does not share this playlist\'s tracks.' : `Beast could not open this ${detail.type}.`;
-      const showRetry = !restricted && detail.error.code !== 'not_found';
-      return `<div class="listening-results listening-detail">${back}
-        <article class="spotify-panel listening-detail-error">
-          <p class="eyebrow">${esc(detail.type)} <span class="eyebrow-slash">/</span> Unavailable</p>
-          <h2 class="spotify-panel-title">${esc(title)}</h2>
-          <p class="spotify-panel-text">${esc(detail.error.message || 'Try again, or open this item in Spotify.')}</p>
-          <div class="spotify-panel-actions">
-            ${showRetry ? actionButton({ action: 'detail-retry', label: 'Try again', className: 'btn btn-accent btn-small', iconName: 'refresh', focusKey: 'detail-retry', disabled: state.busy }) : ''}
-            ${externalButton(detail.fallbackUrl, 'Open in Spotify', 'btn btn-outline btn-small', 'external', 'detail-open-error')}
-            ${setupOpenButton()}
-          </div>
-        </article>
-      </div>`;
-    }
-    const data = detail.data;
-    if (!data) return '';
-    if (detail.type === 'artist') {
-      const artist = data.artist;
-      if (!artist) return '';
-      const meta = [Array.isArray(artist.genres) ? artist.genres.slice(0, 3).join(', ') : '', artist.followers ? `${formatCount(artist.followers)} followers` : ''].filter(Boolean).join(' · ') || 'Artist on Spotify';
-      return `<div class="listening-results listening-detail">${back}
-        <article class="listening-detail-hero">
-          ${artMarkup({ imageUrl: artist.imageUrl, title: artist.name, toneKey: artist.id, large: true })}
-          <div class="listening-detail-copy">
-            <p class="eyebrow">Artist <span class="eyebrow-slash">/</span> Spotify provider</p>
-            <h2 class="listening-detail-title">${esc(artist.name || 'Unknown artist')}</h2>
-            <p class="spotify-track-sub">${esc(meta)}</p>
-            <div class="spotify-meta-actions">${externalButton(artist.url, 'Open in Spotify', 'btn btn-outline btn-small', 'external', 'artist-open')}</div>
-          </div>
-        </article>
-        <p class="spotify-panel-text listening-artist-note">Top tracks and related artist lists are not available through Spotify's current Web API access for this app. Open this artist in Spotify to explore their music. Songs and albums you search for or save in your library can still be played in Beast.</p>
-      </div>`;
-    }
-    const meta = detail.type === 'playlist' ? data.playlist : data.album;
-    if (!meta) return '';
-    const tracks = Array.isArray(data.tracks) ? data.tracks : [];
-    const title = meta.title || detail.title || `Untitled ${detail.type}`;
-    const subtitle =
-      detail.type === 'playlist'
-        ? [meta.ownerName || 'Spotify', countLabel(meta.trackCount, 'track'), meta.collaborative ? 'Collaborative' : ''].filter(Boolean).join(' · ')
-        : [artistNames(meta.artists), typeof meta.releaseDate === 'string' ? meta.releaseDate.slice(0, 4) : '', countLabel(meta.totalTracks || data.total, 'track')].filter(Boolean).join(' · ');
-    const canPlay = playerReady() && !state.busy && tracks.length > 0 && Boolean(meta.uri);
-    const openUrl = meta.url || detail.fallbackUrl;
-    const loadMore =
-      detail.loadingMore
-        ? `<p class="listening-muted loading-line">${icon('refresh', 14)} Loading more tracks…</p>`
-        : data.nextOffset !== null && data.nextOffset !== undefined
-          ? `<div class="listening-more"><button type="button" class="btn btn-outline btn-small" data-listening-action="detail-more" data-focus-key="detail-more">Load more tracks</button><span class="fine">Showing ${tracks.length} of ${data.total}</span></div>`
-          : data.total > tracks.length
-            ? `<p class="fine listening-count">Showing ${tracks.length} of ${data.total} items. Open in Spotify for the rest.</p>`
-            : '';
-    const heroContextAttrs = detail.type === 'playlist' ? ` data-listen-context="playlist" data-listen-playlist="${playlistContextPayload(meta)}"` : '';
-    return `<div class="listening-results listening-detail">${back}
-      <article class="listening-detail-hero"${heroContextAttrs}>
-        ${artMarkup({ imageUrl: meta.imageUrl, title, toneKey: meta.id, large: true })}
-        <div class="listening-detail-copy">
-          <p class="eyebrow">${detail.type === 'playlist' ? 'Playlist' : 'Album'} <span class="eyebrow-slash">/</span> Spotify provider</p>
-          <h2 class="listening-detail-title">${esc(title)}</h2>
-          <p class="spotify-track-sub">${esc(subtitle)}</p>
-          ${meta.description ? `<p class="listening-detail-desc">${esc(meta.description)}</p>` : ''}
-          <div class="spotify-meta-actions">
-            <button type="button" class="btn btn-accent btn-small" data-listening-action="play-context" data-listening-uri="${esc(meta.uri || '')}" data-focus-key="detail-play-all" ${canPlay ? '' : 'disabled'}>${icon('play', 14)}Play ${detail.type === 'playlist' ? 'playlist' : 'album'}</button>
-            ${detail.type === 'playlist' ? `<button type="button" class="btn btn-outline btn-small" data-listening-action="edit-playlist" data-listening-playlist="${playlistContextPayload(meta)}" data-focus-key="detail-edit-playlist" ${state.status?.authorized && !state.busy ? '' : 'disabled'}>${icon('pencil', 14)}Edit details</button>` : ''}
-            ${externalButton(openUrl, 'Open in Spotify', 'btn btn-outline btn-small', 'external', 'detail-open')}
-            <button type="button" class="btn btn-quiet btn-small" data-listening-action="detail-refresh" data-focus-key="detail-refresh" ${state.busy || detail.loading ? 'disabled' : ''}>${icon('refresh', 13)}Refresh</button>
-          </div>
-        </div>
-      </article>
-      ${detail.type === 'playlist' ? '<p class="fine listening-count">Playlist tracks come from Spotify and are available only for playlists you own or collaborate on.</p>' : ''}
-      ${tracks.length ? `<ol class="listening-track-list listening-detail-tracks">${tracks.map((track, index) => trackRowHtml(track, { index, contextUri: meta.uri, numbered: true, playlistId: detail.type === 'playlist' ? meta.id : '' })).join('')}</ol>` : `<div class="listening-empty"><h3>No playable tracks returned.</h3><p class="spotify-panel-text">Spotify returned no tracks Beast can show here. The ${detail.type} may be empty, or it may contain episodes or unavailable items.</p></div>`}
-      ${loadMore}
-    </div>`;
-  }
-
-  function localCoverMarkup(track) {
-    if (track.hasCover && track.coverUrl) {
-      const position = Number.isFinite(Number(track.coverPosition)) ? Number(track.coverPosition) : 50;
-      return `<span class="spotify-art spotify-art--remote listening-local-cover"><img class="spotify-cover" src="${esc(track.coverUrl)}" alt="" referrerpolicy="no-referrer" loading="lazy" style="object-position:50% ${position}%" />${icon('music', 22, 'spotify-art-fallback')}</span>`;
-    }
-    return artMarkup({ imageUrl: '', title: track.title, toneKey: track.id });
-  }
-
-  function localArtEditorHtml(track) {
-    const edit = state.localArtEdit;
-    if (!edit || edit.id !== track.id) return '';
-    const preview = edit.sourceDataUrl
-      ? `<img src="${esc(edit.sourceDataUrl)}" class="listening-local-art-preview" data-local-cover-preview alt="" style="object-position:50% ${edit.position}%" />`
-      : `<span class="listening-local-art-preview listening-local-art-empty" aria-hidden="true">${icon('image', 24)}</span>`;
-    return `<li class="listening-local-art-editor">
-      <div class="listening-local-art-preview-wrap">${preview}</div>
-      <div class="listening-local-art-controls">
-        <strong>Artwork for ${esc(track.title)}</strong>
-        <label class="field listening-local-art-file">
-          <span class="field-label">Choose an image <span class="opt">PNG, JPEG, or WebP</span></span>
-          <input id="listening-local-cover-file-${esc(track.id)}" type="file" accept="image/png,image/jpeg,image/webp" data-listening-input="local-cover-file" data-focus-key="local-cover-file-${esc(track.id)}" />
-        </label>
-        <label class="spotify-volume listening-local-art-position">
-          <span class="sr-only">Vertical artwork position</span>
-          <input type="range" class="spotify-range" min="0" max="100" step="1" value="${edit.position}" data-listening-range="local-cover-position" data-focus-key="local-cover-position-${esc(track.id)}" aria-label="Vertical artwork position" />
-          <span class="fine" data-local-cover-position-label>${edit.position}%</span>
-        </label>
-        ${edit.error ? `<p class="form-error spotify-inline-error" role="alert">${icon('alert', 14)} ${esc(edit.error)}</p>` : ''}
-        <div class="listening-local-art-actions">
-          <button type="button" class="btn btn-accent btn-small" data-listening-action="local-cover-save" data-focus-key="local-cover-save-${esc(track.id)}" ${edit.sourceDataUrl ? '' : 'disabled'}>${icon('check', 14)}Save artwork</button>
-          <button type="button" class="btn btn-quiet btn-small" data-listening-action="local-cover-cancel" data-focus-key="local-cover-cancel-${esc(track.id)}">Cancel</button>
-        </div>
-        <span class="fine">Saved inside Beast. Original audio and tags stay unchanged.</span>
-      </div>
-    </li>`;
-  }
-
-  function localTrackRowHtml(track, isCurrent) {
-    const playing = isCurrent && state.localPlayer.playing;
-    const subtitle = [track.artist || 'Unknown artist', track.album].filter(Boolean).join(' · ');
-    const playLabel = `${playing ? 'Pause' : 'Play'} ${track.title || 'local track'}`;
-    return `<li class="listening-track listening-local-track${isCurrent ? ' is-current' : ''}" data-listen-local="${esc(track.id)}" title="Double-click to play">
-        <span class="listening-track-index" aria-hidden="true">${playing ? icon('volume', 14) : icon('music', 14)}</span>
-        ${localCoverMarkup(track)}
-        <span class="listening-track-copy">
-          <strong>${esc(track.title || 'Untitled track')}</strong>
-          <small>${esc(subtitle)} <span class="listening-source-tag">Local · ${esc(track.format || 'File')}</span></small>
-        </span>
-        <span class="listening-track-actions">
-          <button type="button" class="listening-icon-btn" data-listening-action="local-play" data-local-id="${esc(track.id)}" data-focus-key="local-play-${esc(track.id)}" aria-label="${esc(playLabel)}" title="${esc(playLabel)}">${icon(playing ? 'pause' : 'play', 15)}</button>
-          <button type="button" class="listening-icon-btn" data-listening-action="local-art-edit" data-local-id="${esc(track.id)}" data-focus-key="local-art-${esc(track.id)}" aria-label="Artwork for ${esc(track.title || 'local track')}" title="Artwork">${icon('image', 15)}</button>
-        </span>
-      </li>${localArtEditorHtml(track)}`;
-  }
-
-  function localSectionHtml() {
-    const local = state.local;
-    const list = localVisibleTracks();
-    const formats = (local.formats.length ? local.formats : ['MP3', 'M4A', 'AAC', 'WAV', 'FLAC', 'OGG', 'OPUS']).join(', ');
-    let content = '';
-    if (local.loading && !local.loaded) {
-      content = `<p class="listening-muted loading-line">${icon('refresh', 14)} Loading local music…</p>`;
-    } else if (local.error && !local.tracks.length) {
-      content = `<div class="listening-inline-panel" role="alert">${icon('alert', 16)}<div><strong>Local music did not load.</strong><p>${esc(local.error.message || '')}</p></div><div class="listening-inline-actions"><button type="button" class="btn btn-outline btn-small" data-listening-action="local-refresh" data-focus-key="local-retry">Try again</button></div></div>`;
-    } else if (!local.tracks.length) {
-      content = `<div class="listening-empty"><p class="eyebrow">Local files</p><h3>Add music from your PC.</h3><p class="spotify-panel-text">Choose a folder or audio files. Beast scans only what you choose and leaves originals unchanged.</p><div class="listening-empty-actions"><button type="button" class="btn btn-outline btn-small" data-listening-action="local-add-folder" data-focus-key="local-empty-folder">${icon('folder', 14)}Add folder</button><button type="button" class="btn btn-quiet btn-small" data-listening-action="local-add-file" data-focus-key="local-empty-file">${icon('music', 14)}Add file</button></div></div>`;
-    } else if (!list.length) {
-      content = `<div class="listening-empty"><p class="listening-muted">No local tracks match “${esc(local.filter)}”.</p></div>`;
-    } else {
-      content = `<ol class="listening-track-list listening-local-list">${list.map((track) => localTrackRowHtml(track, track.id === state.localPlayer.trackId)).join('')}</ol><p class="fine listening-count">${list.length} of ${local.tracks.length} local ${local.tracks.length === 1 ? 'track' : 'tracks'}. Only folders you add are scanned.</p>`;
-    }
-    const roots = local.roots.length ? `<p class="fine listening-local-roots">Sources: ${local.roots.map((root) => `${icon(root.kind === 'folder' ? 'folder' : 'music', 12)} ${esc(root.label)}`).join(' · ')}</p>` : '';
-    return `<div class="listening-local">
-      <div class="listening-local-toolbar">
-        <div class="listening-local-actions">
-          <button type="button" class="btn btn-accent btn-small" data-listening-action="local-add-folder" data-focus-key="local-add-folder">${icon('folder', 14)}Add folder</button>
-          <button type="button" class="btn btn-outline btn-small" data-listening-action="local-add-file" data-focus-key="local-add-file">${icon('music', 14)}Add file</button>
-          <button type="button" class="btn btn-quiet btn-small" data-listening-action="local-rescan" data-focus-key="local-rescan" ${local.loading ? 'disabled' : ''}>${icon('refresh', 13)}Refresh</button>
-        </div>
-        ${local.tracks.length ? `<div class="listening-local-filters">
-          <label class="listening-local-filter"><span class="sr-only">Filter local tracks</span>${icon('search', 14)}<input id="listening-local-filter" type="search" autocomplete="off" placeholder="Filter local tracks" value="${esc(local.filter)}" data-listening-input="local-filter" data-focus-key="local-filter" /></label>
-          <label class="listening-local-sort"><span class="sr-only">Sort local tracks</span><select data-listening-select="local-sort" data-focus-key="local-sort">${[['title', 'Title'], ['artist', 'Artist'], ['album', 'Album'], ['added', 'Recently added']].map(([value, label]) => `<option value="${value}" ${local.sort === value ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
-        </div>` : ''}
-      </div>
-      <details class="listening-local-path">
-        <summary>Enter a folder or file path</summary>
-        <form class="listening-local-add-form" data-listening-form="local-add">
-          <label class="sr-only" for="listening-local-path">Folder or audio file path</label>
-          <input id="listening-local-path" type="text" autocomplete="off" spellcheck="false" placeholder="Folder or audio file path" data-focus-key="local-path" />
-          <button type="submit" class="btn btn-outline btn-small">Add path</button>
-        </form>
-      </details>
-      <details class="listening-local-help">
-        <summary>Local files, artwork, and formats</summary>
-        <p>Supported formats: ${esc(formats)}. Beast plays files through this app's audio engine, reads basic MP3 tags, and saves artwork and cropping inside Beast. It never edits your original audio files or embedded tags.</p>
-        <p>Local files stay separate from Spotify. They are not added to Spotify playlists or synced to other devices.</p>
-      </details>
-      ${roots}
-      ${local.error && local.tracks.length ? `<p class="form-error spotify-inline-error" role="alert">${icon('alert', 14)} ${esc(local.error.message || '')}</p>` : ''}
-      ${local.loading && local.loaded ? `<p class="listening-muted loading-line">${icon('refresh', 13)} Refreshing local files…</p>` : ''}
-      ${content}
-    </div>`;
-  }
-
-  function localDockHtml({ inline = false } = {}) {
-    const lp = state.localPlayer;
-    const track = localTrackById(lp.trackId);
-    if (!track) return '';
-    const playing = lp.playing;
-    const durationMs = Math.max(0, lp.durationMs || 0);
-    const positionMs = Math.max(0, Math.min(durationMs || MAX_TRACK_MS, lp.currentMs || 0));
-    const playLabel = `${playing ? 'Pause' : 'Play'} ${track.title || 'local track'}`;
-    const controlAttrs = `data-local-id="${esc(track.id)}"`;
-    return `<div class="spotify-player listening-player listening-dock listening-local-dock${inline ? ' is-inline' : ''}" role="region" aria-label="Local player">
-      <div class="listening-dock-row">
-        <div class="spotify-now listening-dock-now">
-          <div class="spotify-now-top">
-            ${localCoverMarkup(track)}
-            <div class="spotify-meta">
-              <p class="eyebrow">${playing ? 'Playing now' : 'Paused'} <span class="eyebrow-slash">/</span> Local file</p>
-              <h2 class="spotify-track-title">${esc(track.title || 'Untitled track')}</h2>
-              <p class="spotify-track-sub">${esc(track.artist || 'Unknown artist')} · ${esc(track.format || 'Local')}</p>
-            </div>
-          </div>
-        </div>
-        <div class="listening-dock-controls">
-          <div class="spotify-transport" role="group" aria-label="Local playback controls">
-            ${iconButton({ action: 'local-prev', iconName: 'skipPrev', label: 'Previous local track', className: 'spotify-ctl listening-ctl-small', focusKey: 'local-prev' })}
-            <button type="button" class="spotify-ctl spotify-ctl--primary listening-ctl-primary" data-listening-action="local-play" ${controlAttrs} data-focus-key="local-play-current" aria-label="${esc(playLabel)}" title="${esc(playLabel)}">${icon(playing ? 'pause' : 'play', 20)}</button>
-            ${iconButton({ action: 'local-next', iconName: 'skipNext', label: 'Next local track', className: 'spotify-ctl listening-ctl-small', focusKey: 'local-next' })}
-          </div>
-          <div class="spotify-progress">
-            <span class="spotify-time" data-local-current-time>${formatTime(positionMs)}</span>
-            <input type="range" class="spotify-range" min="0" max="${Math.max(1000, durationMs || MAX_TRACK_MS)}" step="1000" value="${Math.round(positionMs / 1000) * 1000}" data-local-seek data-focus-key="local-seek" aria-label="Seek local track" ${durationMs > 0 ? '' : 'disabled'} />
-            <span class="spotify-time" data-local-duration>${formatTime(durationMs)}</span>
-          </div>
-        </div>
-        <div class="listening-dock-side">
-          <div class="listening-dock-actions">
-            ${iconButton({ action: 'local-close', iconName: 'close', label: 'Close local player', className: 'spotify-toggle listening-icon-toggle', focusKey: 'local-close' })}
-          </div>
-          <label class="spotify-volume">
-            <span class="sr-only">Local volume</span>
-            ${icon('volume', 15)}
-            <input type="range" class="spotify-range" min="0" max="100" step="1" value="${lp.volume}" data-local-volume data-focus-key="local-volume" aria-label="Local volume" />
-            <span class="fine" data-local-volume-label>${lp.volume}%</span>
-          </label>
-          <span class="listening-device">${icon('music', 14)}<span>Local · ${esc(track.format || 'File')}</span></span>
-        </div>
-      </div>
-    </div>`;
-  }
-
-  function localOnlyHtml() {
-    return `<div class="listening-connected listening-local-only">
-      <div class="listening-bar">
-        <span class="listening-status-pill is-ready"><span class="listening-dot" aria-hidden="true"></span>Local files</span>
-        <span class="fine listening-bar-meta">Plays inside Beast · Spotify not connected</span>
-        <span class="listening-bar-actions">${actionButton({ action: 'local-back', label: 'Back to Spotify', className: 'btn btn-quiet btn-small', iconName: 'arrowLeft', focusKey: 'local-back' })}</span>
-      </div>
-      ${state.notice ? `<p class="spotify-notice listening-notice">${esc(state.notice)}</p>` : ''}
-      <div class="listening-shell is-queue-collapsed">
-        <div class="listening-main-column">
-          <section class="listening-browse">
-            <div class="listening-browse-head">
-              <div><p class="eyebrow">Local files <span class="eyebrow-slash">/</span> This PC</p><h2 class="listening-browse-title">Your music on this PC</h2></div>
-            </div>
-            ${localSectionHtml()}
-          </section>
-        </div>
-      </div>
-      ${state.localPlayer.trackId ? localDockHtml() : ''}
-    </div>`;
-  }
 
   return { mount, update, destroy };
 }

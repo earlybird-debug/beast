@@ -1,4 +1,4 @@
-/* Capture flow: Link, Thought, or Image. New captures always go to the Inbox. */
+/* Capture flow: Link, Thought, Image, or File. New captures always go to the Inbox. */
 
 import {
   state,
@@ -24,6 +24,15 @@ import {
   prepareImageFile,
 } from './capture-fields.js';
 
+const CAPTURE_TYPES = ['link', 'thought', 'image', 'file'];
+const MAX_FILE_BYTES = 50 * 1024 * 1024;
+
+function titleFromFilename(name) {
+  const clean = String(name || '').trim();
+  const stripped = clean.replace(/\.[^.]+$/, '');
+  return stripped || clean || 'Untitled file';
+}
+
 function newCaptureDraft(type = 'link') {
   return {
     type,
@@ -38,6 +47,8 @@ function newCaptureDraft(type = 'link') {
     backgroundColor: '',
     pendingImage: null,
     pendingImageUrl: '',
+    pendingFile: null,
+    uploadedFile: null,
     imageTouched: false,
     titleTouched: false,
     sourceTouched: false,
@@ -120,17 +131,29 @@ function updateCapturePreview(modal) {
       ? 'A passing thought'
       : draft.type === 'image'
         ? 'Untitled image'
-        : hostOf(draft.url) || 'A new link');
+        : draft.type === 'file'
+          ? titleFromFilename(draft.pendingFile?.name)
+          : hostOf(draft.url) || 'A new link');
+  const visualType = draft.type === 'link' || draft.type === 'image';
   const previewItem = {
     id: 'preview',
     type: draft.type,
     title,
     note: draft.note.trim(),
-    url: draft.type === 'thought' ? '' : draft.url,
-    source: draft.source.trim(),
-    image: draft.type === 'thought' ? null : draft.pendingImageUrl || draft.image || null,
-    imageAlt: draft.imageAlt || '',
-    backgroundColor: draft.backgroundColor || '',
+    url: visualType ? draft.url : '',
+    source: draft.type === 'file' ? '' : draft.source.trim(),
+    image: visualType ? draft.pendingImageUrl || draft.image || null : null,
+    imageAlt: visualType ? draft.imageAlt || '' : '',
+    backgroundColor: draft.type === 'file' ? '' : draft.backgroundColor || '',
+    ...(draft.type === 'file' && draft.pendingFile
+      ? {
+          file: {
+            name: draft.pendingFile.name || 'file',
+            size: draft.pendingFile.size,
+            mimeType: draft.pendingFile.type || 'application/octet-stream',
+          },
+        }
+      : {}),
     tags: draft.tags,
     reviewStatus: 'inbox',
     collectionId: draft.collectionId || null,
@@ -379,6 +402,37 @@ function removeCaptureImage(modal) {
   mountCaptureFields(modal);
 }
 
+function handleDocumentFile(modal, file) {
+  const cap = modal.capture;
+  if (!file || cap.submitting) return;
+  const draft = cap.draft;
+  if (draft.type !== 'file') return;
+  if (typeof file.size === 'number' && file.size <= 0) {
+    setCaptureError(modal, 'That file is empty. Choose a non-empty file.');
+    return;
+  }
+  if (typeof file.size === 'number' && file.size > MAX_FILE_BYTES) {
+    setCaptureError(modal, 'That file is larger than 50 MB. Choose a smaller file.');
+    return;
+  }
+  syncCaptureFields(modal);
+  draft.pendingFile = file;
+  draft.uploadedFile = null;
+  setCaptureError(modal, '');
+  mountCaptureFields(modal);
+}
+
+function removeDocumentFile(modal) {
+  const cap = modal.capture;
+  if (cap.submitting) return;
+  syncCaptureFields(modal);
+  cap.draft.pendingFile = null;
+  cap.draft.uploadedFile = null;
+  setCaptureError(modal, '');
+  mountCaptureFields(modal);
+  modal.layer.querySelector('[data-cap-dropzone]')?.focus();
+}
+
 /* ------------------------------------------------------------------ */
 /* Mounting fields + switching type                                    */
 /* ------------------------------------------------------------------ */
@@ -501,11 +555,9 @@ function mountCaptureFields(modal) {
   refreshCaptureSuggestions(modal);
 }
 
-function switchCaptureType(modal, newType) {
+function performSwitchCaptureType(modal, newType) {
   const cap = modal.capture;
   const draft = cap.draft;
-  if (!['link', 'thought', 'image'].includes(newType) || draft.type === newType || cap.submitting) return;
-
   syncCaptureFields(modal);
   cap.fetchSeq += 1;
   cap.fetchingFor = '';
@@ -523,6 +575,8 @@ function switchCaptureType(modal, newType) {
   draft.imageAlt = '';
   draft.pendingImage = null;
   draft.pendingImageUrl = '';
+  draft.pendingFile = null;
+  draft.uploadedFile = null;
   draft.imageTouched = false;
   draft.fetchedFor = '';
   draft.fetchedTitle = '';
@@ -537,6 +591,54 @@ function switchCaptureType(modal, newType) {
   modal.layer.querySelector('#cap-url, #cap-note, [data-cap-dropzone]')?.focus();
 }
 
+function focusCaptureTypeField(modal, newType) {
+  if (state.modal !== modal) return;
+  const selector = newType === 'file' || newType === 'image' ? '[data-cap-dropzone]' : newType === 'thought' ? '#cap-note' : '#cap-url';
+  modal.layer.querySelector(selector)?.focus();
+}
+
+function switchCaptureType(modal, newType) {
+  const cap = modal.capture;
+  const draft = cap.draft;
+  if (!CAPTURE_TYPES.includes(newType) || draft.type === newType || cap.submitting) return;
+
+  /* Only confirm when switching would actually clear tab-specific content. */
+  let prompt = null;
+  if (draft.type === 'file' && draft.pendingFile) {
+    prompt = {
+      title: 'Discard this selected file?',
+      bodyHtml: `<p>“${esc(draft.pendingFile.name || 'Selected file')}” has not been saved yet. Switching tabs will clear it. Your title, note, tags, and collection stay.</p>`,
+    };
+  } else if (draft.type === 'image' && draft.pendingImage) {
+    prompt = {
+      title: 'Discard this selected image?',
+      bodyHtml: '<p>The chosen image has not been saved yet. Switching tabs will clear it. Your title, note, tags, and collection stay.</p>',
+    };
+  } else if (draft.type === 'link' && (draft.url.trim() || draft.image)) {
+    prompt = {
+      title: 'Switch capture type?',
+      bodyHtml: '<p>The link and its preview image will be cleared. Your title, note, tags, and collection stay.</p>',
+    };
+  }
+  if (!prompt) {
+    performSwitchCaptureType(modal, newType);
+    return;
+  }
+  openConfirm({
+    eyebrow: 'Unsaved capture',
+    title: prompt.title,
+    bodyHtml: prompt.bodyHtml,
+    confirmLabel: 'Switch tab',
+    cancelLabel: 'Keep editing',
+    danger: true,
+    onConfirm: async () => {
+      if (state.modal !== modal || modal.capture !== cap) return;
+      performSwitchCaptureType(modal, newType);
+      window.setTimeout(() => focusCaptureTypeField(modal, newType), 0);
+    },
+  });
+}
+
 /* ------------------------------------------------------------------ */
 /* Saving                                                              */
 /* ------------------------------------------------------------------ */
@@ -549,6 +651,20 @@ async function uploadImageBlob(blob) {
   });
   if (!data?.image) throw new Error('The image could not be uploaded.');
   return data.image;
+}
+
+async function uploadDocumentFile(file) {
+  const data = await api('/api/upload-file', {
+    method: 'POST',
+    body: file,
+    headers: {
+      'Content-Type': file.type || 'application/octet-stream',
+      'X-File-Name': encodeURIComponent(file.name || 'file'),
+    },
+  });
+  const uploaded = data?.file;
+  if (!uploaded || !uploaded.stored) throw new Error('The file could not be uploaded. Try again.');
+  return { name: uploaded.name, stored: uploaded.stored, size: uploaded.size, mimeType: uploaded.mimeType };
 }
 
 /** Save a compact clipboard capture using the same upload and item endpoints as full capture. */
@@ -599,6 +715,8 @@ export function captureIsDirty(modal) {
       String(draft.source || '').trim() ||
       draft.pendingImage ||
       draft.pendingImageUrl ||
+      draft.pendingFile ||
+      draft.uploadedFile ||
       draft.image ||
       (Array.isArray(draft.tags) && draft.tags.length) ||
       draft.collectionId
@@ -655,6 +773,14 @@ async function submitCapture(modal) {
       error = 'Choose an image first.';
       focusSelector = '[data-cap-dropzone]';
     }
+  } else if (draft.type === 'file') {
+    if (!draft.pendingFile) {
+      error = 'Choose a file first.';
+      focusSelector = '[data-cap-dropzone]';
+    } else if (draft.pendingFile.size > MAX_FILE_BYTES) {
+      error = 'That file is larger than 50 MB. Choose a smaller file.';
+      focusSelector = '[data-cap-dropzone]';
+    }
   }
   if (error) {
     setCaptureError(modal, error);
@@ -671,10 +797,20 @@ async function submitCapture(modal) {
 
   try {
     let image = null;
+    let fileMeta = null;
     if ((draft.type === 'image' || draft.type === 'link') && draft.pendingImage) {
       image = await uploadImageBlob(draft.pendingImage);
     } else if (draft.type === 'link' || draft.type === 'image') {
       image = draft.image || null;
+    } else if (draft.type === 'file') {
+      const original = draft.pendingFile;
+      if (!original) throw new Error('Choose a file first.');
+      if (draft.uploadedFile && draft.uploadedFile.original === original) {
+        fileMeta = draft.uploadedFile.meta;
+      } else {
+        fileMeta = await uploadDocumentFile(original);
+        draft.uploadedFile = { original, meta: fileMeta };
+      }
     }
 
     const payload = {
@@ -683,7 +819,7 @@ async function submitCapture(modal) {
       note: draft.note.trim(),
       tags: draft.tags,
       collectionId: draft.collectionId || null,
-      backgroundColor: draft.backgroundColor || null,
+      backgroundColor: draft.type === 'file' ? null : draft.backgroundColor || null,
     };
     if (draft.type === 'link') {
       payload.url = draft.url;
@@ -696,6 +832,10 @@ async function submitCapture(modal) {
       payload.source = draft.source.trim();
       payload.image = image;
       payload.imageAlt = draft.imageAlt || draft.title.trim() || '';
+    } else if (draft.type === 'file') {
+      payload.url = '';
+      payload.source = '';
+      payload.file = fileMeta;
     }
 
     const response = await api('/api/items', { method: 'POST', body: payload });
@@ -705,6 +845,8 @@ async function submitCapture(modal) {
       draft.pendingImageUrl = '';
     }
     draft.pendingImage = null;
+    draft.pendingFile = null;
+    draft.uploadedFile = null;
     closeBaseModal({ restoreFocus: false, force: true });
     const refreshed = await refreshAfterWrite();
     if (refreshed) {
@@ -728,9 +870,9 @@ async function submitCapture(modal) {
 
 export function openCapture(preferredType = 'link', trigger = null, options = {}) {
   const prefill = options?.prefill && typeof options.prefill === 'object' ? options.prefill : null;
-  const type = prefill && ['link', 'thought', 'image'].includes(prefill.type)
+  const type = prefill && CAPTURE_TYPES.includes(prefill.type)
     ? prefill.type
-    : ['link', 'thought', 'image'].includes(preferredType)
+    : CAPTURE_TYPES.includes(preferredType)
       ? preferredType
       : 'link';
   const draft = newCaptureDraft(type);
@@ -752,7 +894,7 @@ export function openCapture(preferredType = 'link', trigger = null, options = {}
 
   openBaseModal({
     kind: 'capture',
-    html: captureShellMarkup(),
+    html: captureShellMarkup(draft.type),
     trigger,
     beforeClose: () => {
       const modal = state.modal;
@@ -798,6 +940,8 @@ export function openCapture(preferredType = 'link', trigger = null, options = {}
             URL.revokeObjectURL(draft.pendingImageUrl);
             draft.pendingImageUrl = '';
           }
+          draft.pendingFile = null;
+          draft.uploadedFile = null;
         },
         { once: true }
       );
@@ -838,7 +982,19 @@ export function openCapture(preferredType = 'link', trigger = null, options = {}
             removeCaptureImage(modal);
             return;
           }
-          if (target.closest('[data-cap-dropzone]')) layer.querySelector('#cap-image-file')?.click();
+          if (target.closest('[data-cap-file-choose]')) {
+            if (!modal.capture.submitting) layer.querySelector('#cap-file-input')?.click();
+            return;
+          }
+          if (target.closest('[data-cap-file-remove]')) {
+            removeDocumentFile(modal);
+            return;
+          }
+          const zone = target.closest('[data-cap-dropzone]');
+          if (zone) {
+            if (draft.type === 'file') layer.querySelector('#cap-file-input')?.click();
+            else if (draft.type === 'image') layer.querySelector('#cap-image-file')?.click();
+          }
         },
         { signal }
       );
@@ -855,7 +1011,8 @@ export function openCapture(preferredType = 'link', trigger = null, options = {}
           }
           if (target.closest('[data-cap-dropzone]') && (event.key === 'Enter' || event.key === ' ')) {
             event.preventDefault();
-            layer.querySelector('#cap-image-file')?.click();
+            if (draft.type === 'file') layer.querySelector('#cap-file-input')?.click();
+            else if (draft.type === 'image') layer.querySelector('#cap-image-file')?.click();
           }
         },
         { signal }
@@ -866,39 +1023,84 @@ export function openCapture(preferredType = 'link', trigger = null, options = {}
         (event) => {
           if (event.target?.id === 'cap-image-file') {
             const file = event.target.files?.[0];
+            event.target.value = '';
             if (file) handleCaptureFile(modal, file);
+            return;
+          }
+          if (event.target?.id === 'cap-file-input') {
+            const file = event.target.files?.[0];
+            event.target.value = '';
+            if (file) handleDocumentFile(modal, file);
           }
         },
         { signal }
       );
 
+      const clearDropHighlight = () => {
+        layer.querySelectorAll('.dropzone.is-dragging').forEach((zone) => zone.classList.remove('is-dragging'));
+      };
       fields?.addEventListener(
         'dragover',
         (event) => {
           const zone = event.target.closest?.('[data-cap-dropzone]');
-          if (!zone) return;
+          const fallback = draft.type === 'file' ? fields.querySelector('.dropzone--file') : null;
+          if (!zone && !fallback) return;
           event.preventDefault();
-          zone.classList.add('is-dragging');
+          if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+          (zone || fallback).classList.add('is-dragging');
         },
         { signal }
       );
       fields?.addEventListener(
         'dragleave',
         (event) => {
-          const zone = event.target.closest?.('[data-cap-dropzone]');
-          if (zone) zone.classList.remove('is-dragging');
+          if (event.relatedTarget instanceof Node && fields.contains(event.relatedTarget)) return;
+          clearDropHighlight();
         },
         { signal }
       );
       fields?.addEventListener(
         'drop',
         (event) => {
-          const zone = event.target.closest?.('[data-cap-dropzone]');
+          let zone = event.target.closest?.('[data-cap-dropzone]');
+          if (!zone && draft.type === 'file') zone = fields.querySelector('.dropzone--file');
           if (!zone) return;
           event.preventDefault();
-          zone.classList.remove('is-dragging');
+          clearDropHighlight();
           const file = event.dataTransfer?.files?.[0];
-          if (file) handleCaptureFile(modal, file);
+          if (!file) {
+            setCaptureError(modal, 'No file was found in that drop. Try choosing the file instead.');
+            return;
+          }
+          if (draft.type === 'file') handleDocumentFile(modal, file);
+          else if (draft.type === 'image') handleCaptureFile(modal, file);
+        },
+        { signal }
+      );
+
+      /* In file mode, dropping anywhere on the capture sheet accepts the file. */
+      layer.addEventListener(
+        'dragover',
+        (event) => {
+          if (draft.type !== 'file') return;
+          const types = Array.from(event.dataTransfer?.types || []);
+          if (types.length && !types.includes('Files')) return;
+          event.preventDefault();
+          if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+          fields?.querySelector('.dropzone--file')?.classList.add('is-dragging');
+        },
+        { signal }
+      );
+      layer.addEventListener(
+        'drop',
+        (event) => {
+          if (draft.type !== 'file') return;
+          if (event.target instanceof Element && event.target.closest('#capture-fields')) return;
+          const files = event.dataTransfer?.files;
+          if (!files?.length) return;
+          event.preventDefault();
+          clearDropHighlight();
+          handleDocumentFile(modal, files[0]);
         },
         { signal }
       );

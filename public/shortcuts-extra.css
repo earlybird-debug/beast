@@ -1,0 +1,144 @@
+/* Keyboard shortcut settings: shelf bindings, disabled state, and hints beside shelves. */
+
+.shortcut-scope-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin: 0 0 12px;
+  padding: 9px 11px;
+  border: 1px solid var(--line-soft);
+  border-radius: 7px;
+  background: rgba(0, 0, 0, 0.2);
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--muted-2);
+}
+.shortcut-scope-note svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+  color: var(--accent-hi);
+}
+.shortcut-scope-note strong {
+  color: var(--paper);
+  font-weight: 500;
+}
+
+.shortcut-manager .shortcut-group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 9px 13px;
+  border-bottom: 1px solid var(--line-soft);
+  background: rgba(242, 236, 223, 0.035);
+}
+.shortcut-manager .shortcut-group-head h4 {
+  margin: 0;
+  font-family: var(--font-label);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--accent-hi);
+}
+.shortcut-manager .shortcut-group-head span {
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--muted-2);
+}
+
+.shortcut-edit-row.is-disabled .shortcut-edit-label,
+.shortcut-edit-row.is-disabled .shortcut-edit-desc {
+  opacity: 0.68;
+}
+.shortcut-edit-row.is-disabled [data-shortcut-current] {
+  border-style: dashed;
+  color: var(--muted-2);
+}
+.shortcut-disabled-tag {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 4px;
+  padding: 1px 5px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 7.5px;
+  letter-spacing: 0.07em;
+  line-height: 1.35;
+  text-transform: uppercase;
+  color: var(--muted-2);
+  vertical-align: middle;
+}
+.shortcut-edit-control {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.shortcut-edit-control kbd {
+  min-width: 56px;
+  white-space: nowrap;
+  letter-spacing: 0.02em;
+}
+.shortcut-edit-control .btn {
+  white-space: nowrap;
+}
+.shortcut-edit-row:not(.is-capturing) .shortcut-edit-control .btn.is-capturing {
+  border-color: var(--line);
+  color: var(--muted);
+}
+.shortcut-group-note {
+  margin: 0 0 9px;
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: var(--muted-2);
+  max-width: 68ch;
+}
+
+/* Shortcut badges beside opening shelves and in the opened shelf header. */
+.shelf-shortcut-hint {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 6px;
+  border: 1px solid color-mix(in srgb, var(--accent-hi) 42%, transparent);
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.62);
+  color: var(--paper);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  line-height: 1.35;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+.shelf-shortcut-hint[hidden],
+[data-shortcut-hint][hidden] {
+  display: none !important;
+}
+.shelf-tile-hit > .shelf-shortcut-hint {
+  position: absolute;
+  top: 30px;
+  left: 10px;
+  z-index: 4;
+  pointer-events: none;
+}
+.shelf-shortcut-hint--stage {
+  margin: 3px 0 5px;
+  border-color: var(--line-strong);
+  background: rgba(0, 0, 0, 0.25);
+  color: var(--paper);
+  font-size: 8.5px;
+}
+.shelf-editor-preview .shelf-shortcut-hint {
+  display: none !important;
+}
+
+@media (max-width: 760px) {
+  .shortcut-edit-control {
+    width: 100%;
+    justify-content: flex-start;
+  }
+}

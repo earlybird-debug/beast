@@ -20,13 +20,14 @@ import {
 } from './core.js';
 import { esc, icon } from './utils.js';
 import { renderNavState } from './views.js';
+import { globalShortcutConflict, normalizeDisabledShortcuts } from './shortcuts.js';
 
 const MODULE_DESCRIPTIONS = {
   projects: 'Project spaces and game workspaces. Existing captures, apps, and folders stay where they are; hiding this only removes the Projects page and links.',
   workflows: 'Named routines of safe launch actions (apps, folders, links) with a preview before every run.',
   devices: 'Windows audio volume and mute, connected peripheral status, and saved audio profiles.',
   reminders: 'Reminders, countdown timers, and their Windows notifications while beast is running.',
-  email: 'The planned Email area. No mailbox connects in this version.',
+  email: 'Email on Windows desktop. Connect Gmail and Outlook with your own OAuth client IDs, read mail, keep local drafts, and send after review. Setup and provider limits are explained inside Email.',
   games: 'Games & Apps catalog, installed game discovery, launch tracking, and optional Steam stats.',
   spotify: 'Listening with Spotify as provider. Off by default. Spotify in Beast plays inside the desktop app with your own Spotify Developer Client ID and Premium account; demo mode uses synthetic data; Soloist is a separate fallback.',
 };
@@ -89,12 +90,12 @@ export function globalShortcutsSettingsMarkup(settings) {
   return `<section class="settings-section" id="settings-global-shortcuts" aria-labelledby="settings-global-shortcuts-title">
     <div class="settings-section-head">
       <div>
-        <p class="eyebrow">Hub <span class="eyebrow-slash">/</span> Global shortcuts</p>
+        <p class="eyebrow">Hub <span class="eyebrow-slash">/</span> Windows global shortcuts <span class="opt">Optional</span></p>
         <h3 id="settings-global-shortcuts-title">Open beast from other apps</h3>
       </div>
-      <span class="fine">Desktop: works from anywhere</span>
+      <span class="fine">Desktop: works while Beast is hidden</span>
     </div>
-    <p class="settings-lede">Use at least one modifier (Ctrl, Alt, Shift, or Win) plus a key. Use a letter, number, Space, Tab, arrow key, or F1–F12. Shortcuts must be different from each other. In the desktop app Windows may reject a shortcut that another program already uses; beast shows that error here. In a browser tab the shortcuts work only while beast has focus.</p>
+    <p class="settings-lede">These are optional Windows-wide shortcuts. They work from any app, even while Beast is hidden in the tray. Use Ctrl, Alt, or Shift plus a key (a letter, number, Space, Tab, arrow key, or function key). They must be different from each other and from active inside-Beast shortcuts. Windows reserves Win-key and system combinations, and may reject a shortcut another program already uses; beast shows that error here. Inside-Beast shortcuts work only while Beast has focus.</p>
     <div class="global-shortcut-grid">
       <label class="field"><span class="field-label">Command palette</span><input id="settings-global-palette" type="text" maxlength="60" value="${esc(shortcuts.commandPalette)}" placeholder="Ctrl+Alt+Space" autocomplete="off" spellcheck="false" /></label>
       <label class="field"><span class="field-label">Quick capture from clipboard</span><input id="settings-global-quick" type="text" maxlength="60" value="${esc(shortcuts.quickCapture)}" placeholder="Ctrl+Alt+C" autocomplete="off" spellcheck="false" /></label>
@@ -295,17 +296,34 @@ export function bindGlobalShortcutSettings(layer, signal, active) {
     errorElement.textContent = message || '';
     errorElement.hidden = !message;
   };
+  const activeInAppShortcuts = () => {
+    const settings = normalizeAppSettings(state.library.settings);
+    const disabled = new Set(normalizeDisabledShortcuts(settings.shortcutsDisabled));
+    const map = {};
+    for (const [id, combo] of Object.entries(settings.shortcuts || {})) {
+      if (combo && !disabled.has(id)) map[id] = combo;
+    }
+    return map;
+  };
   const saveShortcuts = async (rawPalette, rawQuick) => {
     if (busy) return;
     showError('');
     const palette = normalizeGlobalShortcutValue(rawPalette, null);
     const quick = normalizeGlobalShortcutValue(rawQuick, null);
     if (!palette || !quick) {
-      showError('Use a shortcut like Ctrl+Alt+Space: at least one modifier (Ctrl, Alt, Shift, or Win) plus a valid key.');
+      showError('Use a shortcut like Ctrl+Alt+Space: Ctrl, Alt, or Shift plus a valid key. Win-key combinations are reserved by Windows.');
       return;
     }
-    if (palette.toLowerCase() === quick.toLowerCase()) {
-      showError('Choose different shortcuts for the command palette and quick capture.');
+    const inApp = activeInAppShortcuts();
+    const otherGlobal = { commandPalette: palette, quickCapture: quick };
+    const paletteConflict = globalShortcutConflict(palette, 'commandPalette', otherGlobal, inApp);
+    if (paletteConflict) {
+      showError(paletteConflict.message);
+      return;
+    }
+    const quickConflict = globalShortcutConflict(quick, 'quickCapture', otherGlobal, inApp);
+    if (quickConflict) {
+      showError(quickConflict.message);
       return;
     }
     busy = true;

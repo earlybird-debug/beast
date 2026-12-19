@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-email-set-cache"
+description = "Enables the email_set_cache command without any pre-configured scope."
+commands.allow = ["email_set_cache"]
+
+[[permission]]
+identifier = "deny-email-set-cache"
+description = "Denies the email_set_cache command without any pre-configured scope."
+commands.deny = ["email_set_cache"]

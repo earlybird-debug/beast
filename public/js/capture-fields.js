@@ -1,12 +1,13 @@
 /* Markup + small helpers for the Capture modal. Behavior lives in capture.js. */
 
-import { esc, icon } from './utils.js';
+import { esc, icon, fileKindLabel, formatFileSize } from './utils.js';
 import { state } from './core.js';
 
 export const CAPTURE_TABS = [
   { type: 'link', label: 'Link', desc: 'Webpage or pin', icon: 'link' },
   { type: 'thought', label: 'Thought', desc: 'A passing idea', icon: 'thought' },
-  { type: 'image', label: 'Image', desc: 'Upload a file', icon: 'image' },
+  { type: 'image', label: 'Image', desc: 'Upload a photo', icon: 'image' },
+  { type: 'file', label: 'File', desc: 'Any document', icon: 'file' },
 ];
 
 export function captureTabsMarkup(activeType) {
@@ -171,13 +172,63 @@ function imageFieldsMarkup(draft, collections) {
     ${collectionFieldMarkup(draft, collections)}`;
 }
 
+function fileDropzoneMarkup(draft) {
+  const file = draft.pendingFile;
+  if (!file) {
+    return `<div class="dropzone dropzone--file" data-cap-dropzone data-cap-file-dropzone role="button" tabindex="0" aria-label="Choose a file">
+        <span class="dropzone-icon">${icon('upload', 26)}</span>
+        <span class="dropzone-title">Drop a file here or click to choose</span>
+        <span class="dropzone-hint">Any file up to 50 MB · documents, archives, audio, images, and more</span>
+      </div>`;
+  }
+  const name = String(file.name || 'Selected file');
+  const meta = [formatFileSize(file.size), file.type || 'Unknown type'].filter(Boolean).join(' · ');
+  return `<div class="dropzone dropzone--file has-file" data-cap-dropzone data-cap-file-dropzone role="button" tabindex="0" aria-label="Replace selected file ${esc(name)}">
+      <span class="file-drop-icon">${icon('file', 30)}</span>
+      <span class="file-drop-body">
+        <span class="file-drop-name">${esc(name)}</span>
+        <span class="file-drop-meta">${esc(meta)}</span>
+      </span>
+      <span class="file-drop-badge">${esc(fileKindLabel({ name, mimeType: file.type }))}</span>
+    </div>`;
+}
+
+function fileFieldsMarkup(draft, collections) {
+  const hasFile = Boolean(draft.pendingFile);
+  return `<div class="field">
+      <div class="label-row">
+        <span class="field-label">File <span class="req">Required</span></span>
+        <span class="field-hint">Stored on this device</span>
+      </div>
+      ${fileDropzoneMarkup(draft)}
+      <div class="file-pick-actions">
+        <button type="button" class="btn btn-outline btn-small" data-cap-file-choose>${hasFile ? 'Replace file' : 'Choose file'}</button>
+        ${hasFile ? '<button type="button" class="link-btn link-btn--muted" data-cap-file-remove>Remove</button>' : ''}
+        <span class="file-pick-limit">Up to 50 MB</span>
+      </div>
+      <input type="file" id="cap-file-input" class="sr-only" tabindex="-1" />
+      <p class="field-help">Saved as a download. beast never opens, previews, or runs the file.</p>
+    </div>
+    <label class="field">
+      <span class="field-label">Title <span class="opt">Optional</span></span>
+      <input id="cap-title" type="text" maxlength="180" autocomplete="off" placeholder="Leave empty to use the file name" value="${esc(draft.title)}" />
+    </label>
+    <label class="field">
+      <span class="field-label">Note <span class="opt">Optional</span></span>
+      <textarea id="cap-note" rows="3" placeholder="Why are you keeping this file? A line for your future self.">${esc(draft.note)}</textarea>
+    </label>
+    ${tagsFieldMarkup()}
+    ${collectionFieldMarkup(draft, collections)}`;
+}
+
 export function captureFieldsMarkup(draft, collections) {
   if (draft.type === 'thought') return thoughtFieldsMarkup(draft, collections);
   if (draft.type === 'image') return imageFieldsMarkup(draft, collections);
+  if (draft.type === 'file') return fileFieldsMarkup(draft, collections);
   return linkFieldsMarkup(draft, collections);
 }
 
-export function captureShellMarkup() {
+export function captureShellMarkup(activeType = 'link') {
   return `<section class="modal capture-modal" role="dialog" aria-modal="true" aria-labelledby="capture-title">
     <div class="capture-preview">
       <div class="preview-top">
@@ -196,7 +247,7 @@ export function captureShellMarkup() {
         <button type="button" class="icon-btn" data-close-modal aria-label="Close capture">${icon('close', 18)}</button>
       </header>
       <div class="capture-tabs" role="group" aria-label="Capture type">
-        ${captureTabsMarkup('link')}
+        ${captureTabsMarkup(activeType)}
       </div>
       <form id="capture-form" class="capture-form" novalidate>
         <div id="capture-fields" class="capture-fields"></div>

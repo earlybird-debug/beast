@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-email-open-external"
+description = "Enables the email_open_external command without any pre-configured scope."
+commands.allow = ["email_open_external"]
+
+[[permission]]
+identifier = "deny-email-open-external"
+description = "Denies the email_open_external command without any pre-configured scope."
+commands.deny = ["email_open_external"]

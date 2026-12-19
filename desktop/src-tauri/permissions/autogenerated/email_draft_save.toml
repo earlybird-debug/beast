@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-email-draft-save"
+description = "Enables the email_draft_save command without any pre-configured scope."
+commands.allow = ["email_draft_save"]
+
+[[permission]]
+identifier = "deny-email-draft-save"
+description = "Denies the email_draft_save command without any pre-configured scope."
+commands.deny = ["email_draft_save"]

@@ -1,19 +1,67 @@
 /* Markup for library cards, live preview cards, placeholder panels, and empty states. */
 
-import { esc, hostOf, icon, localImageSrc, pad2, safeColor, statusLabel, typeLabel } from './utils.js';
+import {
+  esc,
+  hashIndex,
+  hostOf,
+  icon,
+  localImageSrc,
+  pad2,
+  safeColor,
+  statusLabel,
+  typeLabel,
+  fileKindLabel,
+  formatFileSize,
+  readableInk,
+} from './utils.js';
 import { coverMarkup, coverTone, coverCropClass, coverCropStyle } from './covers.js';
 import { collectionById, state } from './core.js';
+
+function fileMeta(item) {
+  const file = item?.file && typeof item.file === 'object' ? item.file : null;
+  if (!file) return { file: null, name: '', kind: 'FILE', size: '', meta: 'File' };
+  const name = String(file.name || '').trim() || String(item.title || '').trim() || 'File';
+  const kind = fileKindLabel(file);
+  const size = formatFileSize(file.size);
+  return { file, name, kind, size, meta: [kind, size].filter(Boolean).join(' · ') };
+}
+
+/** Non-image document cover: a paper-like sheet with extension, filename, and size. */
+function fileCoverMarkup(item, { background = '' } = {}) {
+  const { name, kind, size } = fileMeta(item);
+  const darkTheme = DARK_FILE_THEMES[hashIndex(`${item.id || ''}|${name}`, DARK_FILE_THEMES.length)];
+  const custom = background && /^#[0-9a-fA-F]{6}$/.test(background);
+  const customStyle = custom
+    ? ` has-custom-bg" style="--cover-bg:${esc(background)};--cover-ink:${esc(readableInk(background))}`
+    : '';
+  return `<span class="cover cover--file theme-${darkTheme}${customStyle}" aria-hidden="true">
+      <span class="file-cover-sheet">
+        <span class="file-cover-fold"></span>
+        <span class="file-cover-sheet-icon">${icon('file', 22)}</span>
+        <span class="file-cover-ext">${esc(kind)}</span>
+        <span class="file-cover-lines"><i></i><i></i><i></i></span>
+      </span>
+      <span class="file-cover-name">${esc(name)}</span>
+      ${size ? `<span class="file-cover-size">${esc(size)}</span>` : ''}
+    </span>`;
+}
+
+const DARK_FILE_THEMES = ['ink', 'petrol', 'moss', 'rust'];
 
 export function cardInnerMarkup(item, { indexLabel = '01', preview = false } = {}) {
   const collection = collectionById(item.collectionId);
   const coverBackground = item.backgroundColor || collection?.color || state.library.settings?.captureBg || '';
+  const isFile = item.type === 'file';
+  const file = isFile ? fileMeta(item) : null;
   const revealNote = item.note
     ? item.note
     : preview
       ? 'Your note will show up here.'
-      : collection
-        ? `Filed in ${collection.name}.`
-        : 'No note yet.';
+      : file
+        ? `${file.name}${file.size ? ` · ${file.size}` : ''}`
+        : collection
+          ? `Filed in ${collection.name}.`
+          : 'No note yet.';
   const tags = (item.tags || [])
     .slice(0, 4)
     .map((tag) => `<span class="card-tag">${esc(tag)}</span>`)
@@ -21,7 +69,7 @@ export function cardInnerMarkup(item, { indexLabel = '01', preview = false } = {
   const sourceLabel = (
     item.source ||
     (item.type === 'link' ? hostOf(item.url) : '') ||
-    typeLabel(item.type)
+    (file ? file.meta : typeLabel(item.type))
   ).trim();
   const status = item.reviewStatus === 'reviewed' ? 'reviewed' : 'inbox';
   const numericIndex = /^\d+$/.test(indexLabel) ? Number(indexLabel) : null;
@@ -29,7 +77,7 @@ export function cardInnerMarkup(item, { indexLabel = '01', preview = false } = {
   const giantClass = giantLabel.length > 1 ? ' card-index--wide' : '';
 
   return [
-    coverMarkup(item, { background: coverBackground }),
+    file ? fileCoverMarkup(item, { background: coverBackground }) : coverMarkup(item, { background: coverBackground }),
     '<span class="card-shade" aria-hidden="true"></span>',
     `<span class="card-meta"><span class="card-meta-left"><span class="card-no">${esc(indexLabel)}</span>${item.pinned ? `<span class="card-pin" title="Pinned">${icon('pin', 11)}<span class="sr-only">Pinned</span></span>` : ''}<span class="meta-dot" aria-hidden="true">·</span><span class="card-source">${esc(sourceLabel)}</span></span><span class="card-status status-${status}">${status === 'inbox' ? '<i aria-hidden="true"></i>' : ''}${statusLabel(status)}</span></span>`,
     `<span class="card-body"><span class="card-title">${esc(item.title || 'Untitled')}</span><span class="card-reveal"><span class="card-reveal-inner"><span class="card-note">${esc(revealNote)}</span>${tags ? `<span class="card-tags">${tags}</span>` : ''}<span class="card-open">Open panel ${icon('arrowUpRight', 12)}</span></span></span></span>`,
@@ -93,6 +141,7 @@ export function shelfArtMarkup(entry, slot, { imageOverride, cropOverride } = {}
     `<span class="shelf-face"><span class="shelf-title">${esc(title)}</span>${
       subtitle ? `<span class="shelf-subtitle">${esc(subtitle)}</span>` : ''
     }${collection ? '' : '<span class="shelf-unassigned-note">No collection yet · open to assign</span>'}</span>`,
+    `<kbd class="shelf-shortcut-hint" data-shelf-shortcut="${slot}" aria-hidden="true" hidden></kbd>`,
     `<span class="shelf-open-hint" aria-hidden="true">${icon('arrowRight', 11)}<span>Open shelf</span></span>`,
   ].join('');
 }

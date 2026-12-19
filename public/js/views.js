@@ -10,6 +10,7 @@ import {
   collectionName,
   collectionById,
   applyAppPreferences,
+  updateShortcutHints,
   normalizeAppSettings,
   SHELF_DEFAULTS,
   SHELF_LIMITS,
@@ -31,7 +32,7 @@ import {
 import { sortByManualOrder } from './order.js';
 import { launcherMarkup, mountLauncherView } from './launcher.js';
 import { remindersMarkup, mountRemindersView } from './reminders.js';
-import { emailMarkup } from './email.js';
+import { emailMarkup, mountEmailView } from './email.js';
 import { projectsMarkup, mountProjectsView } from './projects.js';
 import { workflowsMarkup } from './workflows.js';
 import { devicesMarkup, mountDevicesView } from './devices.js';
@@ -43,6 +44,7 @@ const FILTER_TYPES = [
   ['link', 'Links'],
   ['thought', 'Thoughts'],
   ['image', 'Images'],
+  ['file', 'Files'],
 ];
 
 const FILTER_STATUSES = [
@@ -104,6 +106,7 @@ export function filteredLibraryItems() {
       item.note,
       item.source,
       item.url,
+      item.file?.name || '',
       (item.tags || []).join(' '),
       collection?.name || '',
       typeLabel(item.type),
@@ -361,7 +364,7 @@ function libraryEmptyMarkup() {
     ${emptyStateMarkup({
       eyebrow: shelfHasAnything ? 'Your opening shelf' : 'An empty shelf',
       title: 'Keep the first thing<br><em>that catches you.</em>',
-      text: 'Make a shelf your own in Settings: give it an image, a title, and the collection it opens. Then capture a link, thought, or image — captures wait in your Inbox until you decide where they belong.',
+      text: 'Make a shelf your own in Settings: give it an image, a title, and the collection it opens. Then capture a link, thought, image, or file — captures wait in your Inbox until you decide where they belong.',
       actions: `<button type="button" class="btn btn-accent" data-action="open-capture">${icon('plus', 16)} Capture something</button>`,
     })}
   </div>`;
@@ -500,6 +503,7 @@ function shelfSearchHaystack(item) {
     item.note,
     item.source,
     item.url,
+    item.file?.name || '',
     (item.tags || []).join(' '),
     collection?.name || '',
     typeLabel(item.type),
@@ -644,6 +648,7 @@ function shelfCollectionMarkup() {
           ? `<header class="shelf-panel-head">
         <div class="shelf-panel-copy">
           <p class="eyebrow">Shelf ${pad2(slot + 1)} <span class="eyebrow-slash">/</span> ${esc(countLabel(total, 'item'))}</p>
+          <kbd class="shelf-shortcut-hint shelf-shortcut-hint--stage" data-shelf-shortcut="${slot}" aria-hidden="true" hidden></kbd>
           <h2 class="shelf-panel-title" tabindex="-1">${esc(collection.name)}</h2>
           <p class="shelf-panel-desc">${esc(collection.description || 'Everything filed in this collection, pinned items first.')}</p>
         </div>
@@ -1453,5 +1458,7 @@ export function renderView() {
   if (state.route === 'devices') mountDevicesView();
   if (state.route === 'games') mountLauncherView();
   if (state.route === 'spotify') mountSpotifyView();
+  if (state.route === 'email') mountEmailView();
   if (state.route === 'home') mountHomePanels();
+  updateShortcutHints(normalizeAppSettings(state.library.settings));
 }

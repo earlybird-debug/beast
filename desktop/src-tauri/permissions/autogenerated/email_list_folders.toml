@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-email-list-folders"
+description = "Enables the email_list_folders command without any pre-configured scope."
+commands.allow = ["email_list_folders"]
+
+[[permission]]
+identifier = "deny-email-list-folders"
+description = "Denies the email_list_folders command without any pre-configured scope."
+commands.deny = ["email_list_folders"]

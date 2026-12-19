@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-email-connect"
+description = "Enables the email_connect command without any pre-configured scope."
+commands.allow = ["email_connect"]
+
+[[permission]]
+identifier = "deny-email-connect"
+description = "Denies the email_connect command without any pre-configured scope."
+commands.deny = ["email_connect"]

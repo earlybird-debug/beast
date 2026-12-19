@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-email-fetch-image"
+description = "Enables the email_fetch_image command without any pre-configured scope."
+commands.allow = ["email_fetch_image"]
+
+[[permission]]
+identifier = "deny-email-fetch-image"
+description = "Denies the email_fetch_image command without any pre-configured scope."
+commands.deny = ["email_fetch_image"]

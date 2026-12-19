@@ -25,6 +25,8 @@ import {
   debounce,
   readableInk,
   localImageSrc,
+  fileKindLabel,
+  formatFileSize,
 } from './utils.js';
 import { inspectorVisualMarkup, coverCropClass, coverCropStyle } from './covers.js';
 import { openCoverAdjuster } from './cover-adjust.js';
@@ -44,6 +46,64 @@ const TYPE_OPTIONS = [
   ['thought', 'Thought'],
   ['image', 'Image'],
 ];
+const FILE_TYPE_OPTION = ['file', 'File'];
+
+/* Only existing file items can keep the File type; other types have no stored file to attach. */
+function typeOptionsFor(itemType) {
+  return itemType === 'file' ? [...TYPE_OPTIONS, FILE_TYPE_OPTION] : TYPE_OPTIONS;
+}
+
+function isStoredFileRef(value) {
+  return typeof value === 'string' && /^[a-f0-9]{32}\.[a-z0-9]{1,10}$/.test(value);
+}
+
+function fileDetailMarkup(item) {
+  const file = item.file && typeof item.file === 'object' ? item.file : {};
+  const name = String(file.name || item.title || 'File');
+  const kind = fileKindLabel(file);
+  const size = formatFileSize(file.size) || 'Unknown size';
+  const mime = file.mimeType || 'application/octet-stream';
+  const downloadable = isStoredFileRef(file.stored);
+  const href = downloadable ? `/api/files/${encodeURIComponent(file.stored)}` : '';
+  return `<div class="detail-section file-detail" id="file-detail-section">
+    <div class="label-row">
+      <span class="field-label">Attached file</span>
+      <span class="field-hint">Stored on this device</span>
+    </div>
+    <div class="file-detail-card">
+      <span class="file-detail-icon">${icon('file', 22)}</span>
+      <div class="file-detail-text">
+        <p class="file-detail-name" id="file-detail-name">${esc(name)}</p>
+        <p class="file-detail-meta"><span>${esc(kind)}</span><span aria-hidden="true">·</span><span>${esc(size)}</span></p>
+        <p class="file-detail-mime">${esc(mime)}</p>
+      </div>
+      ${
+        downloadable
+          ? `<a class="btn btn-outline btn-small file-detail-download" id="detail-file-download" href="${esc(href)}" download="${esc(name)}">${icon('download', 14)}<span>Download</span></a>`
+          : '<span class="file-detail-missing">File unavailable</span>'
+      }
+    </div>
+    <p class="field-help">Downloads as an attachment. beast never opens, previews, or runs stored files.</p>
+    <p class="file-remove-hint" id="file-remove-hint" hidden>Changing the type and saving removes this stored file from this device.</p>
+  </div>`;
+}
+
+function fileVisualMarkup(item) {
+  const file = item.file && typeof item.file === 'object' ? item.file : {};
+  const name = String(file.name || item.title || 'File');
+  const kind = fileKindLabel(file);
+  const size = formatFileSize(file.size);
+  return `<div class="file-visual" aria-hidden="true">
+    <span class="file-visual-ring"></span>
+    <span class="file-visual-sheet">
+      <span class="file-visual-fold"></span>
+      <span class="file-visual-icon">${icon('file', 46)}</span>
+      <span class="file-visual-kind">${esc(kind)}</span>
+      <span class="file-visual-lines"><i></i><i></i><i></i></span>
+    </span>
+    <span class="file-visual-caption">${esc(name)}${size ? `<span class="file-visual-sep">·</span>${esc(size)}` : ''}</span>
+  </div>`;
+}
 
 const STATUS_OPTIONS = [
   ['inbox', 'Inbox — needs a look'],
@@ -154,6 +214,10 @@ function updateDetailChrome(modal) {
   if (typeEl) typeEl.textContent = typeLabel(draft.type);
   const collectionEl = layer.querySelector('#inspector-collection-label');
   if (collectionEl) collectionEl.textContent = collectionName(draft.collectionId);
+  const fileRemoveHint = layer.querySelector('#file-remove-hint');
+  if (fileRemoveHint) fileRemoveHint.hidden = draft.type === 'file';
+  const fileDetailSection = layer.querySelector('#file-detail-section');
+  if (fileDetailSection) fileDetailSection.classList.toggle('is-dropping', draft.type !== 'file');
 
   /* Keep the thought note preview and the inline editor in sync with the right-hand field. */
   const notePreview = layer.querySelector('#thought-note-preview');
@@ -339,9 +403,12 @@ export function openInspector(itemId, trigger = null) {
     pinned: item.pinned === true,
     hideSuggestions: Boolean(item.hideSuggestions),
     backgroundColor: item.backgroundColor || '',
+    file: item.type === 'file' && item.file && typeof item.file === 'object' ? { ...item.file } : null,
   };
   const url = safeUrl(item.url);
   const isThought = item.type === 'thought';
+  const isFile = item.type === 'file';
+  const fileSectionMarkup = isFile ? fileDetailMarkup(item) : '';
   const headlineMarkup = `<div class="visual-headline${isThought ? ' thought-headline' : ''}">
         <p class="visual-kicker">No. ${pad2(index)} <span aria-hidden="true">/</span> <span id="visual-type-label">${esc(typeLabel(draft.type))}</span></p>
         <p class="visual-title" id="visual-title">${esc(draft.title.trim() || 'Untitled')}</p>
@@ -350,8 +417,8 @@ export function openInspector(itemId, trigger = null) {
 
   const html = `<section class="modal inspector" role="dialog" aria-modal="true" aria-labelledby="detail-title">
     <button type="button" class="icon-btn inspector-close" data-close-modal aria-label="Close item details">${icon('close', 18)}</button>
-    <div class="inspector-visual${isThought ? ' inspector-visual--thought' : ''}" data-tone="${isThought ? 'light' : 'dark'}">
-      ${isThought ? inspectorVisualMarkup(item, { background: draft.backgroundColor, headline: headlineMarkup }) : `${inspectorVisualMarkup(item, { background: draft.backgroundColor })}${headlineMarkup}`}
+    <div class="inspector-visual${isThought ? ' inspector-visual--thought' : ''}${isFile ? ' inspector-visual--file' : ''}" data-tone="${isThought ? 'light' : 'dark'}">
+      ${isFile ? `${fileVisualMarkup(item)}${headlineMarkup}` : isThought ? inspectorVisualMarkup(item, { background: draft.backgroundColor, headline: headlineMarkup }) : `${inspectorVisualMarkup(item, { background: draft.backgroundColor })}${headlineMarkup}`}
       <div class="visual-bar">
         <span class="status-pill status-${draft.reviewStatus}" id="visual-status">${statusPillInner(draft.reviewStatus)}</span>
         <div class="visual-bar-actions">
@@ -379,6 +446,8 @@ export function openInspector(itemId, trigger = null) {
           <a class="text-link" id="detail-url-link" ${url ? `href="${esc(url)}" target="_blank" rel="noopener noreferrer"` : 'hidden'}>${esc(url ? prettyUrl(url) : '')}</a>
         </div>
 
+        ${fileSectionMarkup}
+
         <div class="detail-section">
           <label class="field-label" for="detail-note">Note</label>
           <textarea id="detail-note" class="detail-note" rows="4" placeholder="Add a thought, quote, or reason you saved this.">${esc(draft.note)}</textarea>
@@ -387,7 +456,7 @@ export function openInspector(itemId, trigger = null) {
         <div class="detail-grid">
           <label class="field">
             <span class="field-label">Type</span>
-            <select id="detail-type">${selectOptions(TYPE_OPTIONS, draft.type)}</select>
+            <select id="detail-type">${selectOptions(typeOptionsFor(item.type), draft.type)}</select>
           </label>
           <label class="field">
             <span class="field-label">Review status</span>

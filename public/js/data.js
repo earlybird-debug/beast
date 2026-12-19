@@ -1,4 +1,4 @@
-/* Data & backup: shows where data lives, exports one-file backups, restores, and removes legacy starters. */
+/* Data & backup: shows where data lives, exports streaming backups, restores old and new backups, and removes legacy starters. */
 
 import {
   state,
@@ -14,12 +14,126 @@ import { esc, icon, countLabel } from './utils.js';
 import { refreshAfterWrite } from './views.js';
 
 const BACKUP_APPS = new Set(['beast', 'commonplace']);
+const EXPORT_ARCHIVE_URL = '/api/export?format=archive';
+const ARCHIVE_EXTENSIONS = /\.(?:beastbackup|gz|tgz)$/i;
+const LEGACY_JSON_LIMIT = 200 * 1024 * 1024;
 
 function formatSnapshotBytes(value) {
   const bytes = Number(value) || 0;
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+function countNumber(value) {
+  if (Array.isArray(value)) return value.length;
+  if (value && typeof value === 'object') {
+    if (Array.isArray(value.roots)) return value.roots.length;
+    if (Number.isFinite(Number(value.count))) return Math.max(0, Math.round(Number(value.count)));
+  }
+  const numeric = Number(value);
+  return Number.isFinite(numeric) && numeric > 0 ? Math.round(numeric) : 0;
+}
+
+function localMusicFolderCount(value) {
+  if (value && typeof value === 'object' && !Array.isArray(value) && Array.isArray(value.roots)) {
+    return value.roots.length;
+  }
+  return countNumber(value);
+}
+
+function musicFolderNote(count) {
+  if (!count) return '';
+  return `<p>The backup also includes a local music folder index (${esc(countLabel(count, 'music folder'))}). Audio files stay in their folders and are not copied; saved tracks resolve again when those folders are available on this PC.</p>`;
+}
+
+function importPreviewHtml({
+  items = 0,
+  collections = 0,
+  images = 0,
+  files = 0,
+  playlists = 0,
+  playlistCovers = 0,
+  localMusicFolders = 0,
+  sourceName = '',
+  sourceSize = 0,
+} = {}) {
+  const currentItems = state.library.items.length;
+  const currentCollections = state.library.collections.length;
+  const source = sourceName
+    ? `<p class="fine">${esc(sourceName)}${sourceSize ? ` · ${esc(formatSnapshotBytes(sourceSize))}` : ''}</p>`
+    : '';
+  const covers = playlistCovers ? ` (${esc(countLabel(playlistCovers, 'cover'))})` : '';
+  return `${source}<p>The backup holds <strong>${esc(countLabel(countNumber(items), 'item'))}</strong>, <strong>${esc(countLabel(countNumber(collections), 'collection'))}</strong>, ${esc(countLabel(countNumber(images), 'image'))}, ${esc(countLabel(countNumber(files), 'captured file'))}, and ${esc(countLabel(countNumber(playlists), 'local Beast playlist'))}${covers}.</p>
+    ${musicFolderNote(countNumber(localMusicFolders))}
+    <p>Importing replaces your current library (${esc(countLabel(currentItems, 'item'))}, ${esc(countLabel(currentCollections, 'collection'))}). A safety copy of your current library is saved in <code>data/backups/</code> first.</p>`;
+}
+
+async function readJsonResponse(response, fallback) {
+  let text = '';
+  try {
+    text = await response.text();
+  } catch {
+    text = '';
+  }
+  let data = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = null;
+    }
+  }
+  if (!response.ok) {
+    const message =
+      data?.error ||
+      (response.status === 413
+        ? 'That backup is too large to import.'
+        : fallback);
+    throw new Error(message);
+  }
+  if (data && data.ok === false) throw new Error(data.error || fallback);
+  return data || {};
+}
+
+async function fetchJsonStrict(path, options, fallback) {
+  let response;
+  try {
+    response = await fetch(path, {
+      cache: 'no-store',
+      credentials: 'same-origin',
+      ...options,
+    });
+  } catch (error) {
+    if (error?.name === 'AbortError') throw error;
+    throw new Error('The local server is not answering. Is beast still running?');
+  }
+  return readJsonResponse(response, fallback);
+}
+
+async function cancelStagedBackup(token) {
+  if (!token) return;
+  try {
+    await fetch('/api/import/cancel', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ token }),
+      cache: 'no-store',
+      credentials: 'same-origin',
+    });
+  } catch {
+    // Staged imports are also cleaned up by the server on timeout.
+  }
+}
+
+async function looksLikeGzip(file) {
+  try {
+    const bytes = new Uint8Array(await file.slice(0, 2).arrayBuffer());
+    return bytes.length === 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
+  } catch {
+    return false;
+  }
 }
 
 function formatSnapshotTime(value) {
@@ -37,6 +151,10 @@ function snapshotCountsLine(counts = {}) {
   if (counts.projects) parts.push(countLabel(counts.projects, 'project'));
   if (counts.reminders) parts.push(countLabel(counts.reminders, 'reminder'));
   if (counts.images) parts.push(`${counts.images} ${counts.images === 1 ? 'image' : 'images'}`);
+  if (counts.files) parts.push(countLabel(counts.files, 'stored file'));
+  if (counts.playlists) parts.push(countLabel(counts.playlists, 'local Beast playlist'));
+  const localFolders = localMusicFolderCount(counts.localMusicFolders);
+  if (localFolders) parts.push(countLabel(localFolders, 'music folder'));
   return parts.join(' · ');
 }
 
@@ -60,6 +178,7 @@ function snapshotPreviewHtml(preview) {
     ['deviceProfiles', 'Audio profiles'],
     ['launcherEntries', 'Games & apps'],
     ['reminders', 'Reminders'],
+    ['musicPlaylists', 'Local Beast playlists'],
   ];
   for (const [key, label] of categories) {
     const parts = previewChangeParts(changes[key]);
@@ -82,6 +201,18 @@ function snapshotPreviewHtml(preview) {
     if (changes.images.added) parts.push(`${changes.images.added} image${changes.images.added === 1 ? '' : 's'} added from the snapshot`);
     if (changes.images.removed) parts.push(`${changes.images.removed} current image${changes.images.removed === 1 ? '' : 's'} not in the snapshot`);
     lines.push(`<li><strong>Images:</strong> ${esc(parts.join(', '))}</li>`);
+  }
+  if (changes.files?.added || changes.files?.removed) {
+    const parts = [];
+    if (changes.files.added) parts.push(`${changes.files.added} captured file${changes.files.added === 1 ? '' : 's'} added from the snapshot`);
+    if (changes.files.removed) parts.push(`${changes.files.removed} current captured file${changes.files.removed === 1 ? '' : 's'} not in the snapshot`);
+    lines.push(`<li><strong>Captured files:</strong> ${esc(parts.join(', '))}</li>`);
+  }
+  if (changes.playlistCovers?.added || changes.playlistCovers?.removed) {
+    const parts = [];
+    if (changes.playlistCovers.added) parts.push(`${changes.playlistCovers.added} playlist cover${changes.playlistCovers.added === 1 ? '' : 's'} added from the snapshot`);
+    if (changes.playlistCovers.removed) parts.push(`${changes.playlistCovers.removed} current playlist cover${changes.playlistCovers.removed === 1 ? '' : 's'} not in the snapshot`);
+    lines.push(`<li><strong>Playlist covers:</strong> ${esc(parts.join(', '))}</li>`);
   }
   if (changes.launcherMedia?.added || changes.launcherMedia?.removed) {
     const parts = [];
@@ -130,7 +261,7 @@ export async function openDataModal(trigger = null) {
 
       <section class="data-block">
         <h3>Where your library lives</h3>
-        <p>Items, collections, and opening shelf slots live in <code>data/library.json</code>. Images live in <code>data/uploads/</code>.</p>
+        <p>Items, collections, and opening shelf slots live in <code>data/library.json</code>. Images live in <code>data/uploads/</code>, captured files in <code>data/files/</code>, and local Beast playlists in <code>data/music-playlists.json</code> with covers in <code>data/playlist-covers/</code>.</p>
         <p class="data-path" title="${esc(libraryPath)}">${esc(libraryPath)}</p>
         <p class="fine">Copy the whole <code>data</code> folder to back up everything, or use Export for a single file.</p>
       </section>
@@ -139,14 +270,14 @@ export async function openDataModal(trigger = null) {
         <div class="data-action-row">
           <div>
             <h3>Export a backup</h3>
-            <p>One JSON file with all items, collections, opening shelf slots, and images. Keep it anywhere safe.</p>
+            <p>Download a streaming <code>.beastbackup</code> archive with all items, collections, opening shelf slots, images, captured files, local Beast playlists and covers, the local music folder index with custom covers, reminders, games/apps, projects, workflows, and settings. Large libraries over 200 MB export and import without loading the whole backup into memory. Local audio files stay in their folders and are not copied.</p>
           </div>
-          <a class="btn btn-accent" id="export-backup" href="/api/export" download>${icon('download', 16)} Export backup</a>
+          <a class="btn btn-accent" id="export-backup" href="${EXPORT_ARCHIVE_URL}" download>${icon('download', 16)} Export backup</a>
         </div>
         <div class="data-action-row">
           <div>
             <h3>Automatic snapshots</h3>
-            <p>beast saves one complete snapshot at startup each day and keeps the last 7, plus up to 5 manual snapshots. Snapshots include items, images, shelves, projects, workflows, games/apps, reminders, and settings. They stay separate from import safety copies.</p>
+            <p>beast saves one complete snapshot at startup each day and keeps the last 7, plus up to 5 manual snapshots. Snapshots include items, images, captured files, local Beast playlists and covers, the local music folder index with custom covers, shelves, projects, workflows, games/apps, reminders, and settings. They stay separate from import safety copies. Local audio files stay in their own folders and are not copied.</p>
           </div>
           <button type="button" class="btn btn-outline" id="snapshot-create-btn">Backup now</button>
         </div>
@@ -168,10 +299,11 @@ export async function openDataModal(trigger = null) {
         <div class="data-action-row">
           <div>
             <h3>Import a backup</h3>
-            <p>Restore from an earlier export. You will see a summary before anything changes.</p>
+            <p>Restore from a <code>.beastbackup</code> streaming archive or an older <code>.json</code> export. You will see a summary before anything changes.</p>
+            <p class="field-status" id="import-status" role="status" hidden></p>
           </div>
           <button type="button" class="btn btn-outline" id="import-backup-btn">Import backup…</button>
-          <input type="file" id="import-file" class="sr-only" accept=".json,application/json" tabindex="-1" />
+          <input type="file" id="import-file" class="sr-only" accept=".beastbackup,.gz,.tgz,.json,application/gzip,application/json,application/octet-stream" tabindex="-1" />
         </div>
         ${
           starterCount
@@ -187,7 +319,7 @@ export async function openDataModal(trigger = null) {
       </section>
 
       <p class="form-error" id="data-error" role="alert" hidden></p>
-      <p class="fine data-footnote">Importing saves a safety copy of your current library in <code>data/backups/</code> first. Backups are plain JSON and stay readable in any text editor.</p>
+      <p class="fine data-footnote">Importing saves a safety copy of your current library in <code>data/backups/</code> first. New backups use streaming <code>.beastbackup</code> archives; older JSON backups stay readable and can still be imported.</p>
     </div>
   </section>`;
 
@@ -198,6 +330,10 @@ export async function openDataModal(trigger = null) {
     onReady: (layer, signal) => {
       const errorElement = layer.querySelector('#data-error');
       const fileInput = layer.querySelector('#import-file');
+      const importButton = layer.querySelector('#import-backup-btn');
+      const importStatus = layer.querySelector('#import-status');
+      let importBusy = false;
+      let stagedToken = '';
       const showError = (message) => {
         errorElement.textContent = message;
         errorElement.hidden = false;
@@ -206,6 +342,27 @@ export async function openDataModal(trigger = null) {
         errorElement.hidden = true;
         errorElement.textContent = '';
       };
+      const setImportStatus = (message = '') => {
+        if (!importStatus) return;
+        importStatus.textContent = message;
+        importStatus.hidden = !message;
+        importStatus.classList.toggle('is-loading', Boolean(message) && importBusy);
+      };
+      const setImportBusy = (busy, message = '') => {
+        importBusy = Boolean(busy);
+        if (importButton) {
+          importButton.disabled = importBusy;
+          importButton.textContent = importBusy ? 'Reading backup…' : 'Import backup…';
+        }
+        if (fileInput) fileInput.disabled = importBusy;
+        setImportStatus(message);
+      };
+      const dropStagedToken = () => {
+        const token = stagedToken;
+        stagedToken = '';
+        if (token) cancelStagedBackup(token);
+      };
+      signal.addEventListener('abort', dropStagedToken, { once: true });
 
       const snapshotList = layer.querySelector('#snapshot-list');
       const snapshotSummary = layer.querySelector('#snapshot-summary');
@@ -317,60 +474,166 @@ export async function openDataModal(trigger = null) {
           fileInput.value = '';
           if (!file) return;
           clearError();
+          if (signal.aborted) return;
 
-          let text = '';
-          try {
-            text = await file.text();
-          } catch {
-            showError('That file could not be read. Try exporting a fresh backup.');
-            return;
-          }
+          dropStagedToken();
 
-          let backup = null;
-          try {
-            backup = JSON.parse(text);
-          } catch {
-            showError('That file is not valid JSON, so it is not a beast backup.');
-            return;
-          }
+          const importLegacyJson = async () => {
+            if (file.size > LEGACY_JSON_LIMIT) {
+              showError('Older JSON backups are limited to 200 MB. Export a new .beastbackup archive instead.');
+              return;
+            }
+            setImportBusy(true, 'Reading backup…');
+            try {
+              let text = '';
+              try {
+                text = await file.text();
+              } catch {
+                if (!signal.aborted) showError('That file could not be read. Try exporting a fresh backup.');
+                return;
+              }
+              if (signal.aborted) return;
 
-          if (
-            !backup ||
-            !BACKUP_APPS.has(backup.app) ||
-            backup.version !== 1 ||
-            !backup.library ||
-            !Array.isArray(backup.library.items) ||
-            !Array.isArray(backup.library.collections)
-          ) {
-            showError('That file is not a beast backup.');
-            return;
-          }
+              let backup = null;
+              try {
+                backup = JSON.parse(text);
+              } catch {
+                showError('That file is not valid JSON, so it is not a beast backup.');
+                return;
+              }
 
-          const backupItems = backup.library.items.length;
-          const backupCollections = backup.library.collections.length;
-          const backupImages =
-            backup.images && typeof backup.images === 'object' ? Object.keys(backup.images).length : 0;
-          const currentItems = state.library.items.length;
-          const currentCollections = state.library.collections.length;
+              if (
+                !backup ||
+                !BACKUP_APPS.has(backup.app) ||
+                backup.version !== 1 ||
+                !backup.library ||
+                !Array.isArray(backup.library.items) ||
+                !Array.isArray(backup.library.collections)
+              ) {
+                showError('That file is not a beast backup.');
+                return;
+              }
 
-          openConfirm({
-            eyebrow: 'Import backup',
-            title: 'Replace this library?',
-            bodyHtml: `<p>The backup holds <strong>${esc(countLabel(backupItems, 'item'))}</strong>, <strong>${esc(countLabel(backupCollections, 'collection'))}</strong>, and ${backupImages} ${backupImages === 1 ? 'image' : 'images'}.</p>
-              <p>Importing replaces your current library (${esc(countLabel(currentItems, 'item'))}, ${esc(countLabel(currentCollections, 'collection'))}). A safety copy of your current library is saved in <code>data/backups/</code> first.</p>`,
-            confirmLabel: 'Replace library',
-            danger: true,
-            onConfirm: async () => {
-              const result = await api('/api/import', {
-                method: 'POST',
-                body: text,
-                headers: { 'Content-Type': 'application/json' },
+              const summary = {
+                items: backup.library.items.length,
+                collections: backup.library.collections.length,
+                images: backup.images && typeof backup.images === 'object' ? Object.keys(backup.images).length : 0,
+                files:
+                  backup.files && typeof backup.files === 'object' && !Array.isArray(backup.files)
+                    ? Object.keys(backup.files).length
+                    : 0,
+                playlists: Array.isArray(backup.musicPlaylists?.playlists)
+                  ? backup.musicPlaylists.playlists.length
+                  : 0,
+                playlistCovers:
+                  backup.musicPlaylists?.covers && typeof backup.musicPlaylists.covers === 'object'
+                    ? Object.keys(backup.musicPlaylists.covers).length
+                    : 0,
+                localMusicFolders: localMusicFolderCount(
+                  backup.localMusic?.roots ?? backup.localMusic?.folderCount ?? backup.localMusicFolders
+                ),
+                sourceName: file.name,
+                sourceSize: file.size,
+              };
+
+              openConfirm({
+                eyebrow: 'Import backup',
+                title: 'Replace this library?',
+                bodyHtml: importPreviewHtml(summary),
+                confirmLabel: 'Replace library',
+                danger: true,
+                onConfirm: async () => {
+                  const result = await api('/api/import', {
+                    method: 'POST',
+                    body: text,
+                    headers: { 'Content-Type': 'application/json' },
+                  });
+                  closeBaseModal({ restoreFocus: false });
+                  const refreshed = await refreshAfterWrite();
+                  if (refreshed) showToast(`Backup imported: ${countLabel(result.items, 'item')} restored.`);
+                },
               });
-              closeBaseModal({ restoreFocus: false });
-              const refreshed = await refreshAfterWrite();
-              if (refreshed) showToast(`Backup imported: ${countLabel(result.items, 'item')} restored.`);
-            },
-          });
+            } finally {
+              if (!signal.aborted) setImportBusy(false);
+            }
+          };
+
+          const importArchive = async () => {
+            setImportBusy(true, 'Reading backup archive…');
+            try {
+              const inspected = await fetchJsonStrict(
+                '/api/import/inspect',
+                {
+                  method: 'POST',
+                  headers: {
+                    'Content-Type': 'application/gzip',
+                    Accept: 'application/json',
+                    'X-File-Name': encodeURIComponent(file.name || 'beast-backup.beastbackup'),
+                  },
+                  body: file,
+                  signal,
+                },
+                'That backup archive could not be read.'
+              );
+              if (signal.aborted) {
+                if (inspected?.token) cancelStagedBackup(inspected.token);
+                return;
+              }
+              const token = typeof inspected?.token === 'string' ? inspected.token : '';
+              if (!token) throw new Error('That file is not a valid beast backup archive.');
+              stagedToken = token;
+              const data = inspected.summary && typeof inspected.summary === 'object' ? inspected.summary : {};
+              const summary = {
+                items: data.items ?? data.itemCount,
+                collections: data.collections ?? data.collectionCount,
+                images: data.images ?? data.media?.images,
+                files: data.files ?? data.capturedFiles,
+                playlists: data.playlists ?? data.musicPlaylists,
+                playlistCovers: data.playlistCovers ?? data.covers?.playlists,
+                localMusicFolders:
+                  data.localMusicFolders ?? data.localMusic?.roots ?? data.localMusicFoldersCount,
+                sourceName: inspected.name || file.name,
+                sourceSize: Number(inspected.size) || file.size,
+              };
+              setImportBusy(false);
+              openConfirm({
+                eyebrow: 'Import backup',
+                title: 'Replace this library?',
+                bodyHtml: importPreviewHtml(summary),
+                confirmLabel: 'Replace library',
+                danger: true,
+                onConfirm: async () => {
+                  const result = await fetchJsonStrict(
+                    '/api/import/commit',
+                    {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                      body: JSON.stringify({ token }),
+                    },
+                    'The backup could not be imported.'
+                  );
+                  if (stagedToken === token) stagedToken = '';
+                  closeBaseModal({ restoreFocus: false });
+                  const refreshed = await refreshAfterWrite();
+                  if (refreshed) {
+                    showToast(`Backup imported: ${countLabel(result.items ?? summary.items ?? 0, 'item')} restored.`);
+                  }
+                },
+                onCancel: dropStagedToken,
+              });
+            } catch (error) {
+              if (error?.name === 'AbortError' || signal.aborted) return;
+              showError(error?.message || 'That backup archive could not be read.');
+            } finally {
+              if (!signal.aborted) setImportBusy(false);
+            }
+          };
+
+          let archive = ARCHIVE_EXTENSIONS.test(file.name || '');
+          if (!archive && !/\.json$/i.test(file.name || '')) archive = await looksLikeGzip(file);
+          if (signal.aborted) return;
+          if (archive) await importArchive();
+          else await importLegacyJson();
         },
         { signal }
       );

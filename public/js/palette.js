@@ -31,10 +31,11 @@ function buildEntries() {
   const settings = normalizeAppSettings(state.library.settings);
   const openSettings = (section) => () => openSettingsModal(null, { section });
 
-  addEntry(list, { type: 'Action', title: 'New capture', subtitle: 'Open the full capture window', keywords: 'add create link thought image save', icon: 'plus', action: () => openCapture('link', null) });
+  addEntry(list, { type: 'Action', title: 'New capture', subtitle: 'Open the full capture window', keywords: 'add create link thought image file save', icon: 'plus', action: () => openCapture('link', null) });
   addEntry(list, { type: 'Action', title: 'Quick capture from clipboard', subtitle: 'Open the small clipboard capture popover', keywords: 'clipboard paste quick popover text link image', icon: 'inbox', action: () => openQuickCapture() });
   addEntry(list, { type: 'Action', title: 'New thought', subtitle: 'Start a text note capture', keywords: 'capture note idea', icon: 'thought', action: () => openCapture('thought', null) });
   addEntry(list, { type: 'Action', title: 'New image capture', subtitle: 'Add an image capture', keywords: 'upload photo picture', icon: 'image', action: () => openCapture('image', null) });
+  addEntry(list, { type: 'Action', title: 'New file capture', subtitle: 'Attach a local file to the library', keywords: 'upload document pdf zip file attachment', icon: 'file', action: () => openCapture('file', null) });
   addEntry(list, {
     type: 'Action',
     title: 'Start a reminder',
@@ -77,14 +78,14 @@ function buildEntries() {
 
   const collections = new Map(state.library.collections.map((collection) => [collection.id, collection.name]));
   for (const item of state.library.items || []) {
-    const itemType = item.type === 'link' ? 'Link' : item.type === 'thought' ? 'Thought' : 'Image';
+    const itemType = item.type === 'link' ? 'Link' : item.type === 'thought' ? 'Thought' : item.type === 'file' ? 'File' : 'Image';
     const collection = item.collectionId ? collections.get(item.collectionId) : '';
     addEntry(list, {
       type: 'Capture',
-      title: item.title || item.url || (item.type === 'thought' ? String(item.note || '').slice(0, 60) : 'Untitled capture') || 'Untitled capture',
+      title: item.title || item.url || item.file?.name || (item.type === 'thought' ? String(item.note || '').slice(0, 60) : 'Untitled capture') || 'Untitled capture',
       subtitle: [itemType, collection || 'Unsorted', (item.tags || []).slice(0, 3).join(', ')].filter(Boolean).join(' · '),
-      keywords: `${item.url || ''} ${item.note || ''} ${(item.tags || []).join(' ')}`,
-      icon: item.type === 'link' ? 'link' : item.type === 'thought' ? 'thought' : 'image',
+      keywords: `${item.url || ''} ${item.note || ''} ${item.file?.name || ''} ${(item.tags || []).join(' ')}`,
+      icon: item.type === 'link' ? 'link' : item.type === 'thought' ? 'thought' : item.type === 'file' ? 'file' : 'image',
       action: () => openInspector(item.id, null),
     });
   }
@@ -150,7 +151,7 @@ function buildEntries() {
     });
   }
   if (settings.email !== false) {
-    addEntry(list, { type: 'Action', title: 'Open Email plan', subtitle: 'See the planned mail features', keywords: 'mail email', icon: 'mail', action: () => navigateHash('#/email') });
+    addEntry(list, { type: 'Action', title: 'Open Email', subtitle: 'Read and send mail from connected accounts', keywords: 'mail email inbox', icon: 'mail', action: () => navigateHash('#/email') });
   }
   if (settings.modules?.spotify !== false) {
     addEntry(list, { type: 'Action', title: 'Open Listening', subtitle: 'Spotify in Beast: search, library, and in-app playback', keywords: 'music player spotify soloist playback listening songs albums playlists', icon: 'music', action: () => navigateHash('#/spotify') });

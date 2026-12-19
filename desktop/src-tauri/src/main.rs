@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod email;
 mod extras;
 mod games;
 mod launcher;
@@ -600,7 +601,37 @@ fn escape_xml(value: &str) -> String {
         .replace('\'', "&apos;")
 }
 
-fn reminder_toast_xml(id: &str, title: &str, kind: &str) -> String {
+fn normalize_snooze_minutes(value: i64) -> u32 {
+    if (1..=1440).contains(&value) {
+        value as u32
+    } else {
+        10
+    }
+}
+
+fn parse_snooze_minutes(value: &Value) -> u32 {
+    value
+        .get("snoozeMinutes")
+        .and_then(Value::as_i64)
+        .map(normalize_snooze_minutes)
+        .unwrap_or(10)
+}
+
+fn snooze_action_label(minutes: u32) -> String {
+    let minutes = normalize_snooze_minutes(minutes as i64);
+    if minutes < 60 {
+        return format!("Snooze {minutes} min");
+    }
+    let hours = minutes / 60;
+    let rest = minutes % 60;
+    if rest == 0 {
+        format!("Snooze {hours} hr")
+    } else {
+        format!("Snooze {hours} hr {rest} min")
+    }
+}
+
+fn reminder_toast_xml(id: &str, title: &str, kind: &str, snooze_minutes: u32) -> String {
     let safe_id = sanitize_js_id(id);
     let safe_title = escape_xml(title.chars().take(120).collect::<String>().as_str());
     let heading = if kind == "timer" { "Timer finished" } else { "Reminder" };
@@ -609,16 +640,43 @@ fn reminder_toast_xml(id: &str, title: &str, kind: &str) -> String {
     } else {
         "Your reminder is due."
     };
+    let snooze_label = escape_xml(&snooze_action_label(snooze_minutes));
     format!(
-        r#"<toast activationType="foreground" launch="open:{safe_id}"><visual><binding template="ToastGeneric"><text>beast · {heading}</text><text>{safe_title}</text><text>{detail}</text></binding></visual><actions><action content="Snooze 10 min" arguments="snooze:{safe_id}" activationType="foreground"/><action content="Done" arguments="done:{safe_id}" activationType="foreground"/><action content="Open" arguments="open:{safe_id}" activationType="foreground"/></actions></toast>"#
+        r#"<toast activationType="foreground" launch="open:{safe_id}"><visual><binding template="ToastGeneric"><text>beast · {heading}</text><text>{safe_title}</text><text>{detail}</text></binding></visual><actions><action content="{snooze_label}" arguments="snooze:{safe_id}" activationType="foreground"/><action content="Done" arguments="done:{safe_id}" activationType="foreground"/><action content="Open" arguments="open:{safe_id}" activationType="foreground"/></actions></toast>"#
     )
 }
 
-fn handle_toast_activation(app: &tauri::AppHandle, reminder_id: &str, arguments: &str) {
-    let raw = if arguments.trim().is_empty() {
+fn missed_summary_text(count: usize) -> String {
+    if count == 1 {
+        "1 reminder came due while Beast was closed.".to_string()
+    } else {
+        format!("{count} reminders came due while Beast was closed.")
+    }
+}
+
+fn missed_summary_toast_xml(count: usize) -> String {
+    let body = escape_xml(&missed_summary_text(count));
+    format!(
+        r#"<toast activationType="foreground" launch="open-missed"><visual><binding template="ToastGeneric"><text>beast · Missed reminders</text><text>{body}</text></binding></visual><actions><action content="Open Reminders" arguments="open-missed" activationType="foreground"/></actions></toast>"#
+    )
+}
+
+fn handle_toast_activation(
+    app: &tauri::AppHandle,
+    reminder_id: &str,
+    arguments: &str,
+    snooze_minutes: u32,
+) {
+    let raw = arguments.trim();
+    if raw == "open-missed" || (raw.is_empty() && reminder_id.trim().is_empty()) {
+        show_main_window(app, Some("reminders"), None);
+        notify_ui_changed(app);
+        return;
+    }
+    let raw = if raw.is_empty() {
         format!("open:{reminder_id}")
     } else {
-        arguments.trim().to_string()
+        raw.to_string()
     };
     let (action, argument_id) = raw.split_once(':').unwrap_or(("open", reminder_id));
     let id = sanitize_js_id(if argument_id.trim().is_empty() {
@@ -633,7 +691,8 @@ fn handle_toast_activation(app: &tauri::AppHandle, reminder_id: &str, arguments:
         "snooze" | "done" => {
             if let Some(port) = current_server_port(app) {
                 let payload = if action == "snooze" {
-                    r#"{"action":"snooze","minutes":10}"#.to_string()
+                    let minutes = normalize_snooze_minutes(snooze_minutes as i64);
+                    serde_json::json!({ "action": "snooze", "minutes": minutes }).to_string()
                 } else {
                     r#"{"action":"done"}"#.to_string()
                 };
@@ -655,7 +714,13 @@ fn handle_toast_activation(app: &tauri::AppHandle, reminder_id: &str, arguments:
 }
 
 #[cfg(windows)]
-fn show_reminder_toast(app: &tauri::AppHandle, id: &str, title: &str, kind: &str) -> Result<(), String> {
+fn show_reminder_toast(
+    app: &tauri::AppHandle,
+    id: &str,
+    title: &str,
+    kind: &str,
+    snooze_minutes: u32,
+) -> Result<(), String> {
     use windows::core::{HSTRING, IInspectable, Interface};
     use windows::Data::Xml::Dom::XmlDocument;
     use windows::Foundation::TypedEventHandler;
@@ -664,12 +729,18 @@ fn show_reminder_toast(app: &tauri::AppHandle, id: &str, title: &str, kind: &str
     };
 
     let xml = XmlDocument::new().map_err(|error| format!("toast XML: {error}"))?;
-    xml.LoadXml(&HSTRING::from(reminder_toast_xml(id, title, kind)))
-        .map_err(|error| format!("toast XML load: {error}"))?;
+    xml.LoadXml(&HSTRING::from(reminder_toast_xml(
+        id,
+        title,
+        kind,
+        snooze_minutes,
+    )))
+    .map_err(|error| format!("toast XML load: {error}"))?;
     let notification = ToastNotification::CreateToastNotification(&xml)
         .map_err(|error| format!("toast create: {error}"))?;
     let app_handle = app.clone();
     let reminder_id = id.to_string();
+    let snooze_minutes = normalize_snooze_minutes(snooze_minutes as i64);
     notification
         .Activated(&TypedEventHandler::<ToastNotification, IInspectable>::new(
             move |_sender, args| {
@@ -679,7 +750,7 @@ fn show_reminder_toast(app: &tauri::AppHandle, id: &str, title: &str, kind: &str
                     .and_then(|event| event.Arguments().ok())
                     .map(|value| value.to_string_lossy())
                     .unwrap_or_default();
-                handle_toast_activation(&app_handle, &reminder_id, &arguments);
+                handle_toast_activation(&app_handle, &reminder_id, &arguments, snooze_minutes);
                 Ok(())
             },
         ))
@@ -701,7 +772,63 @@ fn show_reminder_toast(app: &tauri::AppHandle, id: &str, title: &str, kind: &str
 }
 
 #[cfg(not(windows))]
-fn show_reminder_toast(_app: &tauri::AppHandle, _id: &str, _title: &str, _kind: &str) -> Result<(), String> {
+fn show_reminder_toast(
+    _app: &tauri::AppHandle,
+    _id: &str,
+    _title: &str,
+    _kind: &str,
+    _snooze_minutes: u32,
+) -> Result<(), String> {
+    Err("Windows notifications are only available on Windows.".to_string())
+}
+
+#[cfg(windows)]
+fn show_missed_summary_toast(app: &tauri::AppHandle, count: usize) -> Result<(), String> {
+    use windows::core::{HSTRING, IInspectable, Interface};
+    use windows::Data::Xml::Dom::XmlDocument;
+    use windows::Foundation::TypedEventHandler;
+    use windows::UI::Notifications::{
+        ToastActivatedEventArgs, ToastNotification, ToastNotificationManager,
+    };
+
+    let xml = XmlDocument::new().map_err(|error| format!("toast XML: {error}"))?;
+    xml.LoadXml(&HSTRING::from(missed_summary_toast_xml(count)))
+        .map_err(|error| format!("toast XML load: {error}"))?;
+    let notification = ToastNotification::CreateToastNotification(&xml)
+        .map_err(|error| format!("toast create: {error}"))?;
+    let app_handle = app.clone();
+    notification
+        .Activated(&TypedEventHandler::<ToastNotification, IInspectable>::new(
+            move |_sender, args| {
+                let arguments = args
+                    .as_ref()
+                    .and_then(|value| value.cast::<ToastActivatedEventArgs>().ok())
+                    .and_then(|event| event.Arguments().ok())
+                    .map(|value| value.to_string_lossy())
+                    .unwrap_or_default();
+                handle_toast_activation(&app_handle, "", &arguments, 10);
+                Ok(())
+            },
+        ))
+        .map_err(|error| format!("toast listener: {error}"))?;
+    let notifier = ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(
+        "com.beast.desktop",
+    ))
+    .map_err(|error| format!("toast notifier: {error}"))?;
+    notifier
+        .Show(&notification)
+        .map_err(|error| format!("toast show: {error}"))?;
+    if let Ok(mut handles) = app.state::<ToastHandles>().0.lock() {
+        if handles.len() >= 24 {
+            handles.remove(0);
+        }
+        handles.push(notification);
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn show_missed_summary_toast(_app: &tauri::AppHandle, _count: usize) -> Result<(), String> {
     Err("Windows notifications are only available on Windows.".to_string())
 }
 
@@ -710,6 +837,9 @@ fn start_reminder_scheduler(app: tauri::AppHandle) {
     let log_dir = data_dir_for(&app).unwrap_or_default();
     thread::spawn(move || {
         let mut shown: HashSet<String> = HashSet::new();
+        let mut pending_ack: HashSet<String> = HashSet::new();
+        let mut missed_summary_shown = false;
+        let mut missed_pending_ack: HashSet<String> = HashSet::new();
         let mut failed_logged: HashSet<String> = HashSet::new();
         loop {
             if stop.load(Ordering::SeqCst) {
@@ -731,7 +861,93 @@ fn start_reminder_scheduler(app: tauri::AppHandle) {
             let Some(list) = value.get("reminders").and_then(Value::as_array) else {
                 continue;
             };
+            let snooze_minutes = parse_snooze_minutes(&value);
             let now = now_ms();
+
+            // Reminders that came due while Beast was closed are grouped into one
+            // summary toast instead of firing a burst of individual alerts.
+            let mut missed_items: Vec<(String, String, String)> = Vec::new();
+            let mut live_missed_keys: HashSet<String> = HashSet::new();
+            for reminder in list {
+                if reminder.get("status").and_then(Value::as_str) != Some("upcoming") {
+                    continue;
+                }
+                let Some(id) = reminder.get("id").and_then(Value::as_str) else {
+                    continue;
+                };
+                let Some(due) = reminder.get("dueAt").and_then(Value::as_str) else {
+                    continue;
+                };
+                let key = format!("{id}|{due}");
+                if reminder.get("notifiedForDueAt").and_then(Value::as_str) == Some(due) {
+                    missed_pending_ack.remove(&key);
+                    continue;
+                }
+                let missed_while_closed = reminder
+                    .get("missedAt")
+                    .and_then(Value::as_str)
+                    .map(|stamp| !stamp.trim().is_empty())
+                    .unwrap_or(false);
+                if missed_while_closed {
+                    live_missed_keys.insert(key.clone());
+                    missed_items.push((id.to_string(), due.to_string(), key));
+                }
+            }
+            if !missed_items.is_empty() {
+                if !missed_summary_shown {
+                    match show_missed_summary_toast(&app, missed_items.len()) {
+                        Ok(()) => {
+                            missed_summary_shown = true;
+                            notify_ui_changed(&app);
+                        }
+                        Err(error) => {
+                            if failed_logged.insert("missed-summary".to_string()) {
+                                log_line(
+                                    &log_dir,
+                                    &format!("Missed reminder summary notification failed: {error}"),
+                                );
+                            }
+                        }
+                    }
+                }
+                if missed_summary_shown {
+                    for (_, _, key) in &missed_items {
+                        missed_pending_ack.insert(key.clone());
+                    }
+                    let mut acked = false;
+                    for (id, due, key) in &missed_items {
+                        if !missed_pending_ack.contains(key) {
+                            continue;
+                        }
+                        let payload = serde_json::json!({ "dueAt": due }).to_string();
+                        match local_http(
+                            port,
+                            "POST",
+                            &format!("/api/reminders/{id}/notified"),
+                            Some(&payload),
+                        ) {
+                            Ok(_) => {
+                                missed_pending_ack.remove(key);
+                                acked = true;
+                            }
+                            Err(error) => {
+                                if failed_logged.insert(format!("ack|{key}")) {
+                                    log_line(
+                                        &log_dir,
+                                        &format!("Could not mark missed reminder notified: {error}"),
+                                    );
+                                }
+                            }
+                        }
+                    }
+                    if acked {
+                        notify_ui_changed(&app);
+                    }
+                }
+            }
+            missed_pending_ack.retain(|key| live_missed_keys.contains(key));
+
+            let mut live_keys: HashSet<String> = HashSet::new();
             for reminder in list {
                 if stop.load(Ordering::SeqCst) {
                     return;
@@ -745,17 +961,53 @@ fn start_reminder_scheduler(app: tauri::AppHandle) {
                 let Some(due) = reminder.get("dueAt").and_then(Value::as_str) else {
                     continue;
                 };
+                let key = format!("{id}|{due}");
                 if reminder.get("notifiedForDueAt").and_then(Value::as_str) == Some(due) {
+                    pending_ack.remove(&key);
+                    continue;
+                }
+                // Missed-while-closed reminders are handled by the grouped summary toast.
+                if reminder
+                    .get("missedAt")
+                    .and_then(Value::as_str)
+                    .map(|stamp| !stamp.trim().is_empty())
+                    .unwrap_or(false)
+                {
+                    continue;
+                }
+                live_keys.insert(key.clone());
+                let payload = serde_json::json!({ "dueAt": due }).to_string();
+                // A toast already appeared in this session but the server did not save the
+                // notified marker yet (for example during a server restart). Retry the marker
+                // without showing a second toast; this also prevents repeats after an app restart.
+                if shown.contains(&key) {
+                    if pending_ack.contains(&key) {
+                        match local_http(
+                            port,
+                            "POST",
+                            &format!("/api/reminders/{id}/notified"),
+                            Some(&payload),
+                        ) {
+                            Ok(_) => {
+                                pending_ack.remove(&key);
+                                notify_ui_changed(&app);
+                            }
+                            Err(error) => {
+                                if failed_logged.insert(format!("ack|{key}")) {
+                                    log_line(
+                                        &log_dir,
+                                        &format!("Could not mark reminder notified: {error}"),
+                                    );
+                                }
+                            }
+                        }
+                    }
                     continue;
                 }
                 let Some(due_ms) = parse_iso_ms(due) else {
                     continue;
                 };
                 if due_ms > now {
-                    continue;
-                }
-                let key = format!("{id}|{due}");
-                if shown.contains(&key) {
                     continue;
                 }
                 let title = reminder
@@ -766,23 +1018,30 @@ fn start_reminder_scheduler(app: tauri::AppHandle) {
                     .get("kind")
                     .and_then(Value::as_str)
                     .unwrap_or("reminder");
-                match show_reminder_toast(&app, id, title, kind) {
+                match show_reminder_toast(&app, id, title, kind, snooze_minutes) {
                     Ok(()) => {
-                        shown.insert(key);
                         if shown.len() > 1000 {
                             shown.clear();
                         }
-                        let payload = serde_json::json!({ "dueAt": due }).to_string();
-                        if let Err(error) = local_http(
+                        shown.insert(key.clone());
+                        match local_http(
                             port,
                             "POST",
                             &format!("/api/reminders/{id}/notified"),
                             Some(&payload),
                         ) {
-                            log_line(
-                                &log_dir,
-                                &format!("Could not mark reminder notified: {error}"),
-                            );
+                            Ok(_) => {
+                                pending_ack.remove(&key);
+                            }
+                            Err(error) => {
+                                pending_ack.insert(key.clone());
+                                if failed_logged.insert(format!("ack|{key}")) {
+                                    log_line(
+                                        &log_dir,
+                                        &format!("Could not mark reminder notified: {error}"),
+                                    );
+                                }
+                            }
                         }
                         notify_ui_changed(&app);
                     }
@@ -793,6 +1052,7 @@ fn start_reminder_scheduler(app: tauri::AppHandle) {
                     }
                 }
             }
+            pending_ack.retain(|key| live_keys.contains(key));
         }
     });
 }
@@ -1892,6 +2152,7 @@ fn main() {
         .manage(IconHandles(Mutex::new(Vec::new())))
         .manage(spotify::SpotifyState::new())
         .manage(spotify_sdk::SpotifySdkState::new())
+        .manage(email::EmailState::new())
         .manage(UpdaterProgressState(Mutex::new(UpdaterProgress::default())))
         .manage(LifecycleState {
             stop: Arc::new(AtomicBool::new(false)),
@@ -1947,6 +2208,26 @@ fn main() {
             audio_profile_shortcut_status,
             set_audio_profile_shortcut,
             set_global_shortcuts,
+            email::email_status,
+            email::email_config_set,
+            email::email_google_secret_set,
+            email::email_connect,
+            email::email_cancel_connect,
+            email::email_reconnect,
+            email::email_enable_send,
+            email::email_disconnect,
+            email::email_set_cache,
+            email::email_clear_cache,
+            email::email_list_folders,
+            email::email_list_messages,
+            email::email_get_message,
+            email::email_save_attachment,
+            email::email_fetch_image,
+            email::email_open_external,
+            email::email_drafts_list,
+            email::email_draft_save,
+            email::email_draft_delete,
+            email::email_send,
             startup::startup_status,
             startup::set_startup_enabled
         ])
@@ -2216,13 +2497,42 @@ mod tests {
 
     #[test]
     fn toast_xml_has_actions_and_escapes_title() {
-        let xml = reminder_toast_xml("rem_123", "Call <Sam> & Co", "reminder");
+        let xml = reminder_toast_xml("rem_123", "Call <Sam> & Co", "reminder", 10);
         assert!(xml.contains("Call &lt;Sam&gt; &amp; Co"));
         assert!(xml.contains("arguments=\"snooze:rem_123\""));
         assert!(xml.contains("arguments=\"done:rem_123\""));
         assert!(xml.contains("arguments=\"open:rem_123\""));
         assert!(xml.contains("Snooze 10 min"));
-        let timer = reminder_toast_xml("rem_9", "Tea", "timer");
+        let timer = reminder_toast_xml("rem_9", "Tea", "timer", 15);
         assert!(timer.contains("Timer finished"));
+        assert!(timer.contains("Snooze 15 min"));
+        let long = reminder_toast_xml("rem_5", "Lunch", "reminder", 90);
+        assert!(long.contains("Snooze 1 hr 30 min"));
+    }
+
+    #[test]
+    fn snooze_labels_and_setting_parse_safely() {
+        assert_eq!(snooze_action_label(5), "Snooze 5 min");
+        assert_eq!(snooze_action_label(60), "Snooze 1 hr");
+        assert_eq!(snooze_action_label(90), "Snooze 1 hr 30 min");
+        assert_eq!(snooze_action_label(1440), "Snooze 24 hr");
+        assert_eq!(snooze_action_label(0), "Snooze 10 min");
+        assert_eq!(parse_snooze_minutes(&serde_json::json!({})), 10);
+        assert_eq!(parse_snooze_minutes(&serde_json::json!({ "snoozeMinutes": 25 })), 25);
+        assert_eq!(parse_snooze_minutes(&serde_json::json!({ "snoozeMinutes": 0 })), 10);
+        assert_eq!(parse_snooze_minutes(&serde_json::json!({ "snoozeMinutes": 99999 })), 10);
+        assert_eq!(parse_snooze_minutes(&serde_json::json!({ "snoozeMinutes": "45" })), 10);
+    }
+
+    #[test]
+    fn missed_summary_toast_uses_clear_count_and_opens_reminders() {
+        let one = missed_summary_toast_xml(1);
+        assert!(one.contains("beast · Missed reminders"));
+        assert!(one.contains("1 reminder came due while Beast was closed."));
+        assert!(one.contains("content=\"Open Reminders\""));
+        assert!(one.contains("arguments=\"open-missed\""));
+        let many = missed_summary_toast_xml(3);
+        assert!(many.contains("3 reminders came due while Beast was closed."));
+        assert!(missed_summary_text(0).contains("0 reminders"));
     }
 }

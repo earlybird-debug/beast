@@ -2,6 +2,23 @@
 
 Short, plain-language notes for each release. Downloads and full details are on [GitHub Releases](https://github.com/earlybird-debug/beast/releases).
 
+## 0.3.6 — 2026-12-19
+
+- Added **Email** as a local/development feature in the Windows desktop app: connect Gmail and Outlook accounts with your own public OAuth client IDs, browse folders, search, read conversations, save attachments on demand, keep local drafts, and send only after reviewing and pressing **Send email**. Tokens and the optional Google Desktop client secret stay in Windows Credential Manager; remote images are blocked by default. Google and Microsoft provider review is still pending; see [docs/EMAIL.md](docs/EMAIL.md).
+- Added **File capture**: attach a local file from the new File tab or drop it into capture. Files are stored in the local data folder (up to 50 MB each), can be downloaded from their card or inspector, and changing an item away from File cleans up the stored file.
+- Added **Beast local playlists** in Listening: create, edit, delete, and cover local-only playlists, add single or multiple selected local tracks, reorder and remove tracks, double-click to play, and relink missing files. Local playlists never sync to Spotify; Spotify playlists stay in Spotify.
+- Added configurable **shortcuts** for Email, Reminders, Listening, and opening shelves. Shelf shortcuts can be assigned, changed, disabled, removed, or reset, with conflict checks; optional Windows-wide shortcuts are validated before saving.
+- Improved **Reminders**: edit titles, descriptions, dates, times, recurrence, and timer lengths (with the old schedule replaced); finished reminders support multi-select delete, clear finished, and Undo. Due alerts avoid duplicate notifications after sleep or restart. Choose a custom snooze length from 1 to 1440 minutes (default 10), and reminders that came due while Beast was closed are marked with a banner, a badge, and one grouped Windows notification at next launch.
+- Added streaming **`.beastbackup` backups and snapshots** for large libraries over 200 MB without loading the whole backup into memory. Backups now include the local music folder index (folders, track metadata, and custom covers, not audio files); older `.json` backups remain importable.
+- Improved **Beast local playlists**: drag and drop tracks to reorder them, relink tracks that are absent from the library, and use clearer keyboard and screen-reader labels.
+- Improved **Email setup guidance** when Google blocks sign-in with **Access blocked** / **403 access_denied**, including the exact Test users step.
+- Improved security and reliability: link previews now connect only to validated public addresses, OAuth client IDs are checked for the correct provider format, provider responses are size-limited, long remembered Email connections are stored safely in Windows Credential Manager, and local covers, playlists, reminders, and backup restores are written more safely.
+- Fixed **Email** reliability: reconnecting with a different mailbox is rejected, overlapping sign-in attempts are blocked, malformed message headers no longer cause crashes, and large attachment downloads work reliably.
+- Reduced unnecessary disk writes when deleting items without linked reminders or saving reminder links.
+- Reorganized large server, Email, and Listening modules into smaller files and shared the test-server harness (internal maintainability; no behavior change).
+
+[Download beast 0.3.6](https://github.com/earlybird-debug/beast/releases/tag/v0.3.6)
+
 ## 0.3.5 — 2026-12-18
 
 - Added **Launch beast when Windows starts** in Settings → Data & privacy.

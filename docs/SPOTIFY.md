@@ -32,11 +32,11 @@ Beast does not show your email, profile details, or listening history.
 - Like and unlike songs, add songs to playlists, remove songs from playlists, edit playlist names and descriptions, change playlist covers with zoom and framing, and remove a playlist from your library.
 - Right-click songs and playlists for actions, double-click a song to play it, and use the mini-player outside Listening.
 - Keep a separate **Beast queue** list in the app. Spotify's Web API lets Beast add to the real Spotify queue but not remove or reorder items in it.
-- Index and play local music files from folders you choose through **Local files**. Local files are separate from Spotify and are not uploaded or synced.
+- Index and play local music files from folders you choose through **Local files**. Local files are separate from Spotify and are not uploaded or synced. Create local-only **Beast playlists**, drag and drop tracks to reorder them, and relink tracks whose files moved or are absent from the library.
 
 ## Privacy and storage
 
-- Your library, uploads, backups, reminders, and settings stay local. Beast has no accounts, analytics, or telemetry.
+- Your library, uploads, backups, reminders, and settings stay local. Beast has no accounts, analytics, or telemetry. Backups and snapshots include the local music folder index (folders, track metadata, and custom covers) and Beast local playlists/covers, but not local audio files.
 - The **Client ID** is non-secret configuration saved in `library.json`.
 - Spotify sign-in uses OAuth 2.0 with PKCE in your system browser. The refresh token is stored only in **Windows Credential Manager** under `beast:spotify-auth`. It is never shown to the page, written to `library.json`, backups, or logs.
 - Short-lived access tokens stay in the desktop process and are passed to Spotify's Web Playback SDK at runtime.
@@ -53,6 +53,7 @@ Beast does not show your email, profile details, or listening history.
 - Playlist cover uploads must be JPEG images no larger than 256 KB. Beast converts and crops your chosen image before upload.
 - Spotify's API has no permanent-delete endpoint. **Delete playlist** in Beast removes the playlist from your Spotify library and tells you it can be restored from Spotify.
 - Spotify can change or restrict its API, playback SDK, or access tiers at any time. Soloist builds expire after 90 days.
+- Local audio files stay in your folders and are not copied into backups. After restoring on another PC or a fresh data folder, add your music folders again or relink missing tracks (track IDs are based on file paths) so Beast local playlist references resolve.
 
 ## Not approved by Spotify
 

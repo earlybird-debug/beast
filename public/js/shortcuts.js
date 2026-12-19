@@ -2,18 +2,47 @@
    Shared by the browser UI and the local server. No DOM access at module load. */
 
 export const SHORTCUT_ACTIONS = [
-  { id: 'capture', label: 'Open Capture', description: 'Start a new link, thought, or image.', defaultKey: 'c', scope: 'anywhere' },
+  { id: 'capture', label: 'Open Capture', description: 'Start a new link, thought, image, or file.', defaultKey: 'c', scope: 'anywhere' },
   { id: 'home', label: 'Go to Home', description: 'Return to the opening shelves.', defaultKey: 'h', scope: 'anywhere' },
   { id: 'search', label: 'Search the Library', description: 'Jump to Library search.', defaultKey: '/', scope: 'anywhere' },
   { id: 'games', label: 'Open Games & Apps', description: 'Open the launch hub.', defaultKey: 'g', scope: 'anywhere' },
+  { id: 'email', label: 'Open Email', description: 'Open your connected mailboxes.', defaultKey: 'e', scope: 'anywhere' },
+  { id: 'reminders', label: 'Open Reminders', description: 'Open reminders and timers.', defaultKey: 'm', scope: 'anywhere' },
+  { id: 'listening', label: 'Open Listening', description: 'Open local music and Spotify in Listening.', defaultKey: 'l', scope: 'anywhere' },
   { id: 'inboxNext', label: 'Inbox: next card', description: 'Focus the next card in Inbox.', defaultKey: 'j', scope: 'inbox' },
   { id: 'inboxPrev', label: 'Inbox: previous card', description: 'Focus the previous card in Inbox.', defaultKey: 'k', scope: 'inbox' },
   { id: 'inboxSelect', label: 'Inbox: select card', description: 'Select or unselect the focused card.', defaultKey: 'x', scope: 'inbox' },
   { id: 'inboxReview', label: 'Inbox: mark reviewed', description: 'Mark the focused card reviewed.', defaultKey: 'r', scope: 'inbox' },
 ];
 
-export const SHORTCUT_ACTION_IDS = SHORTCUT_ACTIONS.map((action) => action.id);
-export const SHORTCUT_DEFAULTS = Object.fromEntries(SHORTCUT_ACTIONS.map((action) => [action.id, action.defaultKey]));
+export const SHELF_SHORTCUT_ACTIONS = Array.from({ length: 5 }, (_, slot) => ({
+  id: `shelf:${slot}`,
+  label: `Open shelf ${String(slot + 1).padStart(2, '0')}`,
+  description: 'Open this opening shelf inside Beast. Starts unset so you can choose your own key.',
+  defaultKey: '',
+  scope: 'anywhere',
+  optional: true,
+  shelfSlot: slot,
+}));
+
+export const ALL_SHORTCUT_ACTIONS = [...SHORTCUT_ACTIONS, ...SHELF_SHORTCUT_ACTIONS];
+export const SHORTCUT_ACTION_IDS = ALL_SHORTCUT_ACTIONS.map((action) => action.id);
+export const SHORTCUT_DEFAULTS = Object.fromEntries(ALL_SHORTCUT_ACTIONS.map((action) => [action.id, action.defaultKey]));
+
+/** Human-readable label for an action id or catalog entry, with optional live labels. */
+export function shortcutLabel(actionOrId, labels = null) {
+  const action = typeof actionOrId === 'string'
+    ? ALL_SHORTCUT_ACTIONS.find((entry) => entry.id === actionOrId)
+    : actionOrId;
+  if (!action) return String(actionOrId || '');
+  if (labels && typeof labels === 'object' && labels[action.id]) return String(labels[action.id]);
+  return action.label;
+}
+
+/** Return catalog actions with optional live labels applied (for Settings and tests). */
+export function allShortcutActions(labels = null) {
+  return ALL_SHORTCUT_ACTIONS.map((action) => ({ ...action, label: shortcutLabel(action, labels) }));
+}
 
 const MODIFIER_ORDER = ['ctrl', 'alt', 'shift', 'meta'];
 const KEY_PATTERN = /^[a-z0-9/.,;'\[\]=?-]$/;
@@ -92,7 +121,7 @@ const SYSTEM_AND_BROWSER = new Set([
 ]);
 
 /** Explain why a shortcut cannot be used for an action, or return null when it is free. */
-export function shortcutConflict(combo, actionId, shortcuts = SHORTCUT_DEFAULTS) {
+export function shortcutConflict(combo, actionId, shortcuts = SHORTCUT_DEFAULTS, disabledIds = null, labels = null) {
   const normalized = normalizeShortcutKey(combo);
   if (!normalized) {
     return { type: 'invalid', message: 'Use a letter, number, or punctuation key, with optional Ctrl, Alt, or Shift.' };
@@ -109,10 +138,15 @@ export function shortcutConflict(combo, actionId, shortcuts = SHORTCUT_DEFAULTS)
   if (normalized.startsWith('meta+')) {
     return { type: 'system', message: 'Uses the Windows key, which Windows reserves for system actions.' };
   }
-  for (const action of SHORTCUT_ACTIONS) {
+  const disabledSet = disabledIds instanceof Set ? disabledIds : new Set(Array.isArray(disabledIds) ? disabledIds : []);
+  for (const action of ALL_SHORTCUT_ACTIONS) {
     if (action.id === actionId) continue;
     if (normalizeShortcutKey(shortcuts?.[action.id]) === normalized) {
-      return { type: 'duplicate', message: `Already used by “${action.label}”. Choose a different shortcut.` };
+      const disabledNote = disabledSet.has(action.id) ? ' (disabled for now)' : '';
+      return {
+        type: 'duplicate',
+        message: `Already used by “${shortcutLabel(action, labels)}”${disabledNote}. Choose a different shortcut.`,
+      };
     }
   }
   return null;
@@ -129,44 +163,103 @@ function freeFallback(used) {
   return 'f2';
 }
 
-/** Repair missing or duplicate saved shortcuts without throwing. */
+function isExplicitEmpty(source, id) {
+  return Object.prototype.hasOwnProperty.call(source, id)
+    && typeof source[id] === 'string'
+    && source[id].trim() === '';
+}
+
+/** Repair missing or duplicate saved shortcuts without throwing. Explicit '' stays unset. */
 export function normalizeShortcuts(raw) {
   const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
   const result = {};
   const used = new Set();
-  for (const action of SHORTCUT_ACTIONS) {
-    let candidate = normalizeShortcutKey(source[action.id]);
-    if (!candidate || shortcutConflict(candidate, action.id, result)) candidate = action.defaultKey;
-    if (used.has(candidate) || shortcutConflict(candidate, action.id, result)) candidate = freeFallback(used);
+  for (const action of ALL_SHORTCUT_ACTIONS) {
+    let candidate = '';
+    const hasValue = Object.prototype.hasOwnProperty.call(source, action.id);
+    if (hasValue && isExplicitEmpty(source, action.id)) {
+      candidate = '';
+    } else {
+      const normalized = normalizeShortcutKey(source[action.id]);
+      if (normalized && !shortcutConflict(normalized, action.id, result)) {
+        candidate = normalized;
+      } else if (action.optional) {
+        candidate = '';
+      } else {
+        const fallback = action.defaultKey;
+        if (fallback && !used.has(fallback) && !shortcutConflict(fallback, action.id, result)) candidate = fallback;
+        else candidate = freeFallback(used);
+      }
+    }
+    if (candidate && (used.has(candidate) || shortcutConflict(candidate, action.id, result))) {
+      candidate = action.optional ? '' : freeFallback(used);
+    }
     result[action.id] = candidate;
-    used.add(candidate);
+    if (candidate) used.add(candidate);
   }
   return result;
 }
 
-/** Strict validation for saving from Settings. */
+/** Strict validation for saving from Settings. Empty values remove a shortcut. */
 export function validateShortcutMap(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return { ok: false, error: 'Shortcuts must be a list of actions and keys.' };
   }
   const result = {};
-  for (const action of SHORTCUT_ACTIONS) {
+  for (const action of ALL_SHORTCUT_ACTIONS) {
+    const hasValue = Object.prototype.hasOwnProperty.call(raw, action.id);
     const value = raw[action.id];
-    if (value === undefined) {
-      const conflict = shortcutConflict(action.defaultKey, action.id, result);
-      if (conflict) return { ok: false, error: `${action.label}: ${conflict.message}` };
-      result[action.id] = action.defaultKey;
+    if (!hasValue || value === undefined) {
+      const fallback = action.defaultKey || '';
+      if (fallback) {
+        const conflict = shortcutConflict(fallback, action.id, result);
+        if (conflict) return { ok: false, error: `${action.label}: ${conflict.message}` };
+      }
+      result[action.id] = fallback;
+      continue;
+    }
+    if (typeof value === 'string' && value.trim() === '') {
+      result[action.id] = '';
       continue;
     }
     const normalized = normalizeShortcutKey(value);
     if (!normalized) {
-      return { ok: false, error: `Choose a valid shortcut for “${action.label}”.` };
+      return { ok: false, error: `Choose a valid shortcut for “${action.label}”, or remove it.` };
     }
     const conflict = shortcutConflict(normalized, action.id, result);
     if (conflict) return { ok: false, error: `${action.label}: ${conflict.message}` };
     result[action.id] = normalized;
   }
   return { ok: true, shortcuts: result };
+}
+
+export function normalizeDisabledShortcuts(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set();
+  const result = [];
+  for (const value of raw) {
+    if (typeof value !== 'string' || !SHORTCUT_ACTION_IDS.includes(value) || seen.has(value)) continue;
+    seen.add(value);
+    result.push(value);
+  }
+  return result;
+}
+
+export function validateDisabledShortcuts(raw) {
+  if (raw === undefined || raw === null) return { ok: true, shortcutsDisabled: [] };
+  if (!Array.isArray(raw)) return { ok: false, error: 'Disabled shortcuts must be a list of actions.' };
+  const seen = new Set();
+  const result = [];
+  for (const value of raw) {
+    if (typeof value !== 'string' || !SHORTCUT_ACTION_IDS.includes(value)) {
+      return { ok: false, error: 'Choose a valid action to disable.' };
+    }
+    if (!seen.has(value)) {
+      seen.add(value);
+      result.push(value);
+    }
+  }
+  return { ok: true, shortcutsDisabled: result };
 }
 
 export function eventToShortcut(event) {
@@ -190,6 +283,123 @@ export function shortcutMatches(event, combo) {
   const normalized = normalizeShortcutKey(combo);
   if (!normalized) return false;
   return eventToShortcut(event) === normalized;
+}
+
+/* ------------------------------------------------------------------ */
+/* Optional Windows global shortcuts                                   */
+/* ------------------------------------------------------------------ */
+
+const GLOBAL_KEY_ALIASES = {
+  up: 'arrowup',
+  down: 'arrowdown',
+  left: 'arrowleft',
+  right: 'arrowright',
+  esc: 'escape',
+};
+
+const GLOBAL_KEY_LABELS = {
+  escape: 'Esc',
+  space: 'Space',
+  tab: 'Tab',
+  enter: 'Enter',
+  backspace: 'Backspace',
+  delete: 'Delete',
+  insert: 'Insert',
+  home: 'Home',
+  end: 'End',
+  pageup: 'PageUp',
+  pagedown: 'PageDown',
+  arrowup: 'Up',
+  arrowdown: 'Down',
+  arrowleft: 'Left',
+  arrowright: 'Right',
+};
+
+function parseGlobalShortcut(value) {
+  if (typeof value !== 'string') return { ok: false, reason: 'invalid' };
+  const trimmed = value.trim().toLowerCase();
+  if (!trimmed || trimmed.length > 60) return { ok: false, reason: 'invalid' };
+  const parts = trimmed.split('+').map((part) => part.trim()).filter(Boolean);
+  if (parts.length < 2) return { ok: false, reason: 'modifier' };
+  const rawKey = parts.pop();
+  const key = GLOBAL_KEY_ALIASES[rawKey] || rawKey;
+  const isLetter = /^[a-z0-9]$/.test(key);
+  const specialKey = Object.prototype.hasOwnProperty.call(GLOBAL_KEY_LABELS, key)
+    || /^f(?:[1-9]|1[0-2])$/.test(key);
+  if (!isLetter && !specialKey) return { ok: false, reason: 'invalid' };
+  const mods = new Set();
+  for (const part of parts) {
+    const mod = part === 'control' ? 'ctrl' : part === 'super' || part === 'meta' || part === 'win' ? 'win' : part;
+    if (!['ctrl', 'alt', 'shift', 'win'].includes(mod)) return { ok: false, reason: 'invalid' };
+    mods.add(mod);
+  }
+  if (mods.has('win')) return { ok: false, reason: 'win' };
+  if (!mods.has('ctrl') && !mods.has('alt') && !mods.has('shift')) return { ok: false, reason: 'modifier' };
+  const keyLabel = isLetter ? key.toUpperCase() : GLOBAL_KEY_LABELS[key] || key.toUpperCase();
+  const labels = { ctrl: 'Ctrl', alt: 'Alt', shift: 'Shift' };
+  const canonical = [...['ctrl', 'alt', 'shift'].filter((mod) => mods.has(mod)).map((mod) => labels[mod]), keyLabel].join('+');
+  const normalized = [...['ctrl', 'alt', 'shift'].filter((mod) => mods.has(mod)), key].join('+');
+  return { ok: true, canonical, normalized, key };
+}
+
+/** Explain why a shortcut cannot be used as a Windows global shortcut, or return null. */
+export function globalShortcutConflict(combo, key, otherGlobal = {}, inApp = {}) {
+  const parsed = parseGlobalShortcut(combo);
+  if (!parsed.ok) {
+    if (parsed.reason === 'win') {
+      return { type: 'system', message: 'Uses the Windows key, which Windows reserves for system actions. Choose Ctrl, Alt, or Shift instead.' };
+    }
+    if (parsed.reason === 'modifier') {
+      return { type: 'invalid', message: 'Use at least one modifier (Ctrl, Alt, or Shift) plus a key, for example Ctrl+Alt+Space.' };
+    }
+    return { type: 'invalid', message: 'Use a global shortcut like Ctrl+Alt+Space: Ctrl, Alt, or Shift plus a letter, number, Space, Tab, arrow, or function key.' };
+  }
+  if (SYSTEM_AND_BROWSER.has(parsed.normalized) || SYSTEM_AND_BROWSER.has(parsed.normalized.replace(/escape$/, 'esc'))) {
+    return { type: 'system', message: 'Used by Windows or the browser/WebView. Choose a different global shortcut.' };
+  }
+  if (TEXT_EDITING.has(parsed.normalized)) {
+    return { type: 'text', message: 'Used for text editing in fields. A Windows-wide shortcut would block it in other apps too. Choose a different combination.' };
+  }
+  if (RESERVED_BEAST.has(parsed.normalized)) {
+    return { type: 'beast', message: 'Reserved by beast. Choose a different global shortcut.' };
+  }
+  const globalLabels = { commandPalette: 'Command palette', quickCapture: 'Quick capture' };
+  for (const [otherKey, otherCombo] of Object.entries(otherGlobal || {})) {
+    if (otherKey === key || !otherCombo) continue;
+    const other = parseGlobalShortcut(otherCombo);
+    if (other.ok && other.normalized === parsed.normalized) {
+      return { type: 'duplicate', message: `Already used by “${globalLabels[otherKey] || otherKey}”. Choose a different global shortcut.` };
+    }
+  }
+  for (const [actionId, actionCombo] of Object.entries(inApp || {})) {
+    if (!actionCombo) continue;
+    if (normalizeShortcutKey(actionCombo) === parsed.normalized) {
+      const action = ALL_SHORTCUT_ACTIONS.find((entry) => entry.id === actionId);
+      return {
+        type: 'conflict',
+        message: `Already used by the inside-Beast shortcut for “${shortcutLabel(action || actionId)}”. Choose a different combination for Windows.`,
+      };
+    }
+  }
+  return null;
+}
+
+/** Explain why an inside-Beast shortcut collides with an active Windows global shortcut, or return null. */
+export function inAppGlobalShortcutConflict(combo, actionId, globalShortcuts = {}) {
+  const normalized = normalizeShortcutKey(combo);
+  if (!normalized) return null;
+  const globalLabels = { commandPalette: 'Command palette', quickCapture: 'Quick capture' };
+  for (const [key, value] of Object.entries(globalShortcuts || {})) {
+    if (!value) continue;
+    const parsed = parseGlobalShortcut(value);
+    if (parsed.ok && parsed.normalized === normalized) {
+      return {
+        type: 'global',
+        message: `Already used by the Windows global shortcut for “${globalLabels[key] || key}”. Choose another key or change that global shortcut in Settings.`,
+      };
+    }
+  }
+  return null;
 }
 
 export const FIXED_SHORTCUT_REFERENCE = [

@@ -3,7 +3,7 @@
 import { esc } from './utils.js';
 import { hydrateImages, normalizeCropValue } from './covers.js';
 import { LABEL_FONT_DEFAULT, labelFontStack, normalizeLabelFont } from './fonts.js';
-import { SHORTCUT_DEFAULTS, normalizeShortcuts, formatShortcut } from './shortcuts.js';
+import { SHORTCUT_DEFAULTS, normalizeShortcuts, normalizeDisabledShortcuts, formatShortcut } from './shortcuts.js';
 
 export const $ = (selector, root = document) => root.querySelector(selector);
 export const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
@@ -22,7 +22,7 @@ export const MODULE_LABELS = {
   workflows: 'Workflows',
   devices: 'Devices & Peripherals',
   reminders: 'Reminders & timers',
-  email: 'Email plan',
+  email: 'Email',
   games: 'Games & Apps',
   spotify: 'Listening',
 };
@@ -67,9 +67,11 @@ export const SHELF_DEFAULTS = {
   colorPresets: COLOR_PRESETS,
   contextMenus: CONTEXT_MENU_DEFAULTS,
   shortcuts: SHORTCUT_DEFAULTS,
+  shortcutsDisabled: [],
   onboardingSeen: false,
   closeToTray: true,
   launchOnStartup: false,
+  reminderSnoozeMinutes: 10,
   globalShortcuts: GLOBAL_SHORTCUT_DEFAULTS,
   modules: MODULE_DEFAULTS,
   homePanels: HOME_PANEL_DEFAULTS,
@@ -278,9 +280,11 @@ export function normalizeAppSettings(raw) {
     colorPresets: presets.length ? presets : [...SHELF_DEFAULTS.colorPresets],
     contextMenus: normalizeContextMenus(source.contextMenus),
     shortcuts: normalizeShortcuts(source.shortcuts),
+    shortcutsDisabled: normalizeDisabledShortcuts(source.shortcutsDisabled),
     onboardingSeen: source.onboardingSeen === true,
     closeToTray: source.closeToTray !== false,
     launchOnStartup: source.launchOnStartup === true,
+    reminderSnoozeMinutes: clampNumber(source.reminderSnoozeMinutes, SHELF_DEFAULTS.reminderSnoozeMinutes, 1, 1440),
     globalShortcuts: normalizeGlobalShortcuts(source.globalShortcuts),
     modules: normalizeModules(source.modules),
     homePanels: normalizeHomePanels(source.homePanels),
@@ -627,9 +631,7 @@ export function applyAppPreferences() {
   document.documentElement.dataset.seasonalEffect = settings.seasonalEffect;
   document.documentElement.dataset.buttonStyle = settings.buttonStyle;
   syncSnowEffect(settings);
-  document.querySelectorAll('[data-shortcut-hint="capture"]').forEach((hint) => {
-    hint.textContent = formatShortcut(settings.shortcuts.capture);
-  });
+  updateShortcutHints(settings);
   document.querySelectorAll('[data-global-hint="commandPalette"]').forEach((hint) => {
     hint.textContent = settings.globalShortcuts.commandPalette;
   });
@@ -637,6 +639,32 @@ export function applyAppPreferences() {
     hint.textContent = settings.globalShortcuts.quickCapture;
   });
   applyModuleVisibility();
+}
+
+/** Paint shortcut hints in the current DOM. Safe to call after any view render. */
+export function updateShortcutHints(settings = normalizeAppSettings(state.library.settings)) {
+  const shortcuts = settings.shortcuts || {};
+  const disabled = new Set(settings.shortcutsDisabled || []);
+  document.querySelectorAll('[data-shortcut-hint]').forEach((hint) => {
+    const id = hint.dataset.shortcutHint;
+    if (!id || !Object.prototype.hasOwnProperty.call(shortcuts, id)) return;
+    const combo = shortcuts[id];
+    const off = disabled.has(id) || !combo;
+    hint.textContent = off ? '' : formatShortcut(combo);
+    hint.hidden = off;
+    hint.title = off ? 'Shortcut disabled or not set' : `Shortcut: ${formatShortcut(combo)}`;
+  });
+  document.querySelectorAll('[data-shelf-shortcut]').forEach((hint) => {
+    const slot = Number(hint.dataset.shelfShortcut);
+    if (!Number.isInteger(slot) || slot < 0 || slot > 4) return;
+    const id = `shelf:${slot}`;
+    const combo = shortcuts[id] || '';
+    const off = disabled.has(id) || !combo;
+    hint.textContent = off ? '' : formatShortcut(combo);
+    hint.hidden = off;
+    if (off) hint.removeAttribute('title');
+    else hint.title = `Press ${formatShortcut(combo)} inside Beast to open this shelf`;
+  });
 }
 
 export function prefersReducedMotion() {
@@ -855,6 +883,13 @@ export function closeConfirm({ restoreFocus = true } = {}) {
   active.controller.abort();
   active.layer.remove();
   setBodyModalState();
+  if (!active.confirmed) {
+    try {
+      active.onCancel?.();
+    } catch {
+      /* Cancelling a confirm must not fail because cleanup did. */
+    }
+  }
   if (restoreFocus) {
     const trigger = active.trigger;
     if (trigger && trigger.isConnected && typeof trigger.focus === 'function') {
@@ -871,6 +906,7 @@ export function openConfirm({
   cancelLabel = 'Cancel',
   danger = true,
   onConfirm,
+  onCancel = null,
 }) {
   if (state.confirm) closeConfirm({ restoreFocus: false });
 
@@ -896,6 +932,8 @@ export function openConfirm({
     controller,
     trigger: document.activeElement,
     busy: false,
+    confirmed: false,
+    onCancel,
   };
   state.confirm = active;
   setBodyModalState();
@@ -927,6 +965,7 @@ export function openConfirm({
       actionButton.textContent = 'Working…';
       try {
         await onConfirm();
+        active.confirmed = true;
         closeConfirm({ restoreFocus: false });
       } catch (error) {
         if (state.confirm === active) {

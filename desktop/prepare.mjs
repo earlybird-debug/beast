@@ -13,14 +13,26 @@ const runtimeDir = path.join(desktopDir, 'src-tauri', 'runtime');
 const runtimeAppDir = path.join(runtimeDir, 'beast');
 const nodePath = process.env.BEAST_NODE_PATH || process.execPath;
 
+async function collectJsFiles(rootDir, relativeDir) {
+  const entries = await readdir(path.join(rootDir, ...relativeDir.split('/')), { withFileTypes: true });
+  const files = [];
+  for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
+    const relative = `${relativeDir}/${entry.name}`;
+    if (entry.isDirectory()) files.push(...(await collectJsFiles(rootDir, relative)));
+    else if (entry.isFile() && entry.name.endsWith('.js')) files.push(relative);
+  }
+  return files;
+}
+
 async function sourceFingerprint(rootDir) {
-  const files = ['server.js', 'discovery.js', 'package.json', 'public/index.html'];
+  const files = ['server.js', 'discovery.js', 'backup-archive.js', 'package.json', 'public/index.html'];
   const publicDir = path.join(rootDir, 'public');
   for (const name of (await readdir(publicDir)).filter((entry) => entry.endsWith('.css')).sort()) {
     files.push(`public/${name}`);
   }
-  for (const name of (await readdir(path.join(publicDir, 'js'))).filter((entry) => entry.endsWith('.js')).sort()) {
-    files.push(`public/js/${name}`);
+  files.push(...(await collectJsFiles(rootDir, 'public/js')));
+  for (const name of (await readdir(path.join(rootDir, 'server'))).filter((entry) => entry.endsWith('.js')).sort()) {
+    files.push(`server/${name}`);
   }
   const hash = createHash('sha256');
   for (const relative of files) {
@@ -36,7 +48,9 @@ async function main() {
   await rm(runtimeDir, { recursive: true, force: true });
   await mkdir(runtimeAppDir, { recursive: true });
   await cp(path.join(appRoot, 'server.js'), path.join(runtimeAppDir, 'server.js'));
+  await cp(path.join(appRoot, 'server'), path.join(runtimeAppDir, 'server'), { recursive: true });
   await cp(path.join(appRoot, 'discovery.js'), path.join(runtimeAppDir, 'discovery.js'));
+  await cp(path.join(appRoot, 'backup-archive.js'), path.join(runtimeAppDir, 'backup-archive.js'));
   await cp(path.join(appRoot, 'package.json'), path.join(runtimeAppDir, 'package.json'));
   await cp(path.join(appRoot, 'device-scan.ps1'), path.join(runtimeAppDir, 'device-scan.ps1'));
   await cp(path.join(appRoot, 'USER_CHANGELOG.md'), path.join(runtimeAppDir, 'USER_CHANGELOG.md'));

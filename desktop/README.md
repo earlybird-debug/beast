@@ -13,7 +13,7 @@ The Windows desktop app wraps the same local `server.js` and `public/` UI in a T
 - **Games & Apps:** local Start Menu, Steam, and Epic discovery; launching allowed targets; optional per-game playtime tracking for apps launched through Beast.
 - **Updater:** signed GitHub Release updates, verified with the public key in `tauri.conf.json`. See [../docs/UPDATER.md](../docs/UPDATER.md).
 - **Listening (Spotify):** dedicated Rust commands handle Spotify OAuth PKCE, token storage, short-lived access tokens for the Web Playback SDK, allowlisted Web API actions, and the optional Soloist fallback. Live Listening uses a user-supplied Spotify Developer app Client ID and Spotify Premium. Spotify has not approved Beast; see [../docs/SPOTIFY.md](../docs/SPOTIFY.md).
-- **Secrets:** optional third-party keys use Windows Credential Manager. The webview-facing generic secret commands are limited to the Steam Web API key. Spotify uses dedicated commands and stores its refresh token under `beast:spotify-auth`.
+- **Secrets:** optional third-party keys use Windows Credential Manager. The webview-facing generic secret commands are limited to the Steam Web API key. Spotify uses dedicated commands and stores its refresh token under `beast:spotify-auth`. Email uses dedicated commands for tokens and the optional Google Desktop client secret (`beast:email:google-client-secret`); the secret is never returned to the page or written to data files, logs, or backups.
 - **Window navigation:** the window only navigates to the local Beast server origin. Other links open outside the app.
 
 ## Build from source

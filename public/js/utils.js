@@ -101,7 +101,39 @@ export function normTag(raw) {
 export function typeLabel(type) {
   if (type === 'thought') return 'Thought';
   if (type === 'image') return 'Image';
+  if (type === 'file') return 'File';
   return 'Link';
+}
+
+export function fileExtension(name) {
+  const match = /\.([A-Za-z0-9]{1,10})$/.exec(String(name ?? '').trim());
+  return match ? match[1].toUpperCase() : '';
+}
+
+/** Short type label for a stored file: extension first, then MIME subtype. */
+export function fileKindLabel(file) {
+  const ext = fileExtension(file?.name);
+  if (ext) return ext;
+  const mime = String(file?.mimeType ?? '').toLowerCase().split(';')[0].trim();
+  const subtype = mime.includes('/') ? mime.split('/')[1] : '';
+  if (!subtype || subtype === 'octet-stream') return 'FILE';
+  return subtype.replace(/[^a-z0-9]/g, '').slice(0, 6).toUpperCase() || 'FILE';
+}
+
+export function formatFileSize(bytes) {
+  const value = Number(bytes);
+  if (!Number.isFinite(value) || value < 0) return '';
+  if (value < 1024) return `${Math.round(value)} B`;
+  const units = ['KB', 'MB', 'GB', 'TB'];
+  let size = value;
+  let unit = 'B';
+  for (const next of units) {
+    if (size < 1024) break;
+    size /= 1024;
+    unit = next;
+  }
+  const rounded = size >= 10 ? Math.round(size) : Math.round(size * 10) / 10;
+  return `${rounded} ${unit}`;
 }
 
 export function statusLabel(status) {
@@ -189,6 +221,7 @@ const ICONS = {
   link: '<path d="M10 14a4 4 0 0 0 5.7 0l2.8-2.8a4 4 0 0 0-5.7-5.7L11.5 6.8"/><path d="M14 10a4 4 0 0 0-5.7 0l-2.8 2.8a4 4 0 0 0 5.7 5.7l1.3-1.3"/>',
   thought: '<path d="M5 6h14M5 11h10M5 16h7"/><path d="M18.5 14.5 20 16l-1.5 1.5"/>',
   image: '<rect x="3.5" y="5" width="17" height="14" rx="1"/><circle cx="9" cy="10" r="1.5"/><path d="m5 17 4.5-4.5 3.5 3.5 2.5-2.5L18 16"/>',
+  file: '<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4"/>',
   sparkle: '<path d="M12 3l1.6 5.4L19 10l-5.4 1.6L12 17l-1.6-5.4L5 10l5.4-1.6z"/>',
   refresh: '<path d="M20 11a8 8 0 1 0-2 6.3M20 5v6h-6"/>',
   download: '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>',
