@@ -1,13 +1,13 @@
-/* First-launch welcome and Help pages: page 1 keeps the Welcome design, pages 2–6 explain the rest of beast. */
+/* First-launch welcome and Help pages: page 1 keeps the Welcome design, pages 2–6 explain the rest of hera. */
 
 import { state, api, openBaseModal, markSettingsWrite, showToast, normalizeAppSettings } from './core.js';
 import { icon } from './utils.js';
 
 const WELCOME_INTRO =
-  "beast is a work-in-progress, fully customizable hub for everything in and around your PC workflow. It's built with Tauri, with a focus on speed and efficiency. In the mean time, it's a place to collect links, images, files, set reminders, go through emails, write down thoughts on a whim until you need them. Eventually, I intend to shape it for many more features like image surfing (like Pinterest) (but its honestly a lot of work), managing your agents, etc. if you have a pre 0.3.0 build you are likely a tester and thank u";
+  "hera is a work-in-progress, fully customizable hub for everything in and around your PC workflow. It's built with Tauri, with a focus on speed and efficiency. In the mean time, it's a place to collect links, images, files, set reminders, go through emails, write down thoughts on a whim until you need them. Eventually, I intend to shape it for many more features like image surfing (like Pinterest) (but its honestly a lot of work), managing your agents, etc. if you have a pre 0.3.0 build you are likely a tester and thank u";
 
 const WELCOME_NOTE_LEAD =
-  "theres still more coming beast is kind of taking shape as i brainstorm and feel like working so ill keep adding new features over time. sound effects aren't really my thing ";
+  "theres still more coming hera is kind of taking shape as i brainstorm and feel like working so ill keep adding new features over time. sound effects aren't really my thing ";
 const WELCOME_NOTE_END = " so ill figure those out later";
 
 const HELP_PAGES = [
@@ -15,7 +15,7 @@ const HELP_PAGES = [
     id: 'welcome',
     label: 'Welcome',
     eyebrow: 'WELCOME',
-    title: 'Welcome to beast.',
+    title: 'Welcome to hera.',
   },
   {
     id: 'capture',
@@ -25,7 +25,7 @@ const HELP_PAGES = [
     text: 'Capture keeps the moment from getting away. Save a link, an image, or a passing thought, then decide where it belongs when you have a minute.',
     points: [
       'Press <strong>Capture</strong> or <kbd>C</kbd> to add a link, image, or thought.',
-      'Paste a link or drop in an image — beast makes a local copy when you save it.',
+      'Paste a link or drop in an image — hera makes a local copy when you save it.',
       'Quick capture (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>C</kbd>) works from anywhere in the desktop app.',
       'New captures wait in your Inbox until you mark them reviewed.',
     ],
@@ -67,7 +67,7 @@ const HELP_PAGES = [
     text: 'Games & Apps is a local shortcut catalog. Add entries yourself or scan limited common install locations, then launch them from one place.',
     points: [
       'Find installed games searches common, limited places on this PC — it never scans your whole drive.',
-      'Cover art, favorites, Beast playtime, and remembering the last launch stay on this device.',
+      'Cover art, favorites, Hera playtime, and remembering the last launch stay on this device.',
       'Optional Steam stats use your own API key, stored only in Windows Credential Manager.',
       'Open a game workspace to gather its captures, apps, folders, and next steps in one project.',
     ],
@@ -77,10 +77,10 @@ const HELP_PAGES = [
     id: 'make-it-yours',
     label: 'Make it yours',
     eyebrow: '05 / MAKE IT YOURS',
-    title: 'Shape beast around your day.',
+    title: 'Shape hera around your day.',
     text: 'Settings holds the layout, type, shortcuts, and modules. The Pages menu keeps every section close without crowding the top bar.',
     points: [
-      'Open the <strong>Pages</strong> menu from the beast logo to see every section, counts, and the page you are on.',
+      'Open the <strong>Pages</strong> menu from the hera logo to see every section, counts, and the page you are on.',
       'In <strong>Settings → Modules &amp; Home panels</strong>, drag pages or use the arrows to reorder navigation. Hide optional modules without losing their data.',
       'Pick label fonts, accent colour, motion, tray behavior, and keyboard shortcuts in Settings.',
       'Back up or restore your library in <strong>Settings → Data &amp; backup</strong>; open this Help tour again any time from the top bar.',
@@ -99,7 +99,7 @@ function pageMarkup(index, firstRun) {
         <span class="welcome-art-glow"></span>
       </div>
       <div class="welcome-copy">
-        <h2 class="sheet-title welcome-title" id="onboarding-title">Welcome to beast.</h2>
+        <h2 class="sheet-title welcome-title" id="onboarding-title">Welcome to hera.</h2>
         <p class="welcome-intro">${WELCOME_INTRO}</p>
         <p class="welcome-note">${WELCOME_NOTE_LEAD}<strong>yet</strong>${WELCOME_NOTE_END}</p>
       </div>

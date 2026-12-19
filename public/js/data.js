@@ -13,9 +13,9 @@ import {
 import { esc, icon, countLabel } from './utils.js';
 import { refreshAfterWrite } from './views.js';
 
-const BACKUP_APPS = new Set(['beast', 'commonplace']);
+const BACKUP_APPS = new Set(['hera', 'beast', 'commonplace']);
 const EXPORT_ARCHIVE_URL = '/api/export?format=archive';
-const ARCHIVE_EXTENSIONS = /\.(?:beastbackup|gz|tgz)$/i;
+const ARCHIVE_EXTENSIONS = /\.(?:herabackup|beastbackup|gz|tgz)$/i;
 const LEGACY_JSON_LIMIT = 200 * 1024 * 1024;
 
 function formatSnapshotBytes(value) {
@@ -65,7 +65,7 @@ function importPreviewHtml({
     ? `<p class="fine">${esc(sourceName)}${sourceSize ? ` · ${esc(formatSnapshotBytes(sourceSize))}` : ''}</p>`
     : '';
   const covers = playlistCovers ? ` (${esc(countLabel(playlistCovers, 'cover'))})` : '';
-  return `${source}<p>The backup holds <strong>${esc(countLabel(countNumber(items), 'item'))}</strong>, <strong>${esc(countLabel(countNumber(collections), 'collection'))}</strong>, ${esc(countLabel(countNumber(images), 'image'))}, ${esc(countLabel(countNumber(files), 'captured file'))}, and ${esc(countLabel(countNumber(playlists), 'local Beast playlist'))}${covers}.</p>
+  return `${source}<p>The backup holds <strong>${esc(countLabel(countNumber(items), 'item'))}</strong>, <strong>${esc(countLabel(countNumber(collections), 'collection'))}</strong>, ${esc(countLabel(countNumber(images), 'image'))}, ${esc(countLabel(countNumber(files), 'captured file'))}, and ${esc(countLabel(countNumber(playlists), 'local Hera playlist'))}${covers}.</p>
     ${musicFolderNote(countNumber(localMusicFolders))}
     <p>Importing replaces your current library (${esc(countLabel(currentItems, 'item'))}, ${esc(countLabel(currentCollections, 'collection'))}). A safety copy of your current library is saved in <code>data/backups/</code> first.</p>`;
 }
@@ -107,7 +107,7 @@ async function fetchJsonStrict(path, options, fallback) {
     });
   } catch (error) {
     if (error?.name === 'AbortError') throw error;
-    throw new Error('The local server is not answering. Is beast still running?');
+    throw new Error('The local server is not answering. Is hera still running?');
   }
   return readJsonResponse(response, fallback);
 }
@@ -152,7 +152,7 @@ function snapshotCountsLine(counts = {}) {
   if (counts.reminders) parts.push(countLabel(counts.reminders, 'reminder'));
   if (counts.images) parts.push(`${counts.images} ${counts.images === 1 ? 'image' : 'images'}`);
   if (counts.files) parts.push(countLabel(counts.files, 'stored file'));
-  if (counts.playlists) parts.push(countLabel(counts.playlists, 'local Beast playlist'));
+  if (counts.playlists) parts.push(countLabel(counts.playlists, 'local Hera playlist'));
   const localFolders = localMusicFolderCount(counts.localMusicFolders);
   if (localFolders) parts.push(countLabel(localFolders, 'music folder'));
   return parts.join(' · ');
@@ -178,7 +178,7 @@ function snapshotPreviewHtml(preview) {
     ['deviceProfiles', 'Audio profiles'],
     ['launcherEntries', 'Games & apps'],
     ['reminders', 'Reminders'],
-    ['musicPlaylists', 'Local Beast playlists'],
+    ['musicPlaylists', 'Local Hera playlists'],
   ];
   for (const [key, label] of categories) {
     const parts = previewChangeParts(changes[key]);
@@ -261,7 +261,7 @@ export async function openDataModal(trigger = null) {
 
       <section class="data-block">
         <h3>Where your library lives</h3>
-        <p>Items, collections, and opening shelf slots live in <code>data/library.json</code>. Images live in <code>data/uploads/</code>, captured files in <code>data/files/</code>, and local Beast playlists in <code>data/music-playlists.json</code> with covers in <code>data/playlist-covers/</code>.</p>
+        <p>Items, collections, and opening shelf slots live in <code>data/library.json</code>. Images live in <code>data/uploads/</code>, captured files in <code>data/files/</code>, and local Hera playlists in <code>data/music-playlists.json</code> with covers in <code>data/playlist-covers/</code>.</p>
         <p class="data-path" title="${esc(libraryPath)}">${esc(libraryPath)}</p>
         <p class="fine">Copy the whole <code>data</code> folder to back up everything, or use Export for a single file.</p>
       </section>
@@ -270,14 +270,14 @@ export async function openDataModal(trigger = null) {
         <div class="data-action-row">
           <div>
             <h3>Export a backup</h3>
-            <p>Download a streaming <code>.beastbackup</code> archive with all items, collections, opening shelf slots, images, captured files, local Beast playlists and covers, the local music folder index with custom covers, reminders, games/apps, projects, workflows, and settings. Large libraries over 200 MB export and import without loading the whole backup into memory. Local audio files stay in their folders and are not copied.</p>
+            <p>Download a streaming <code>.herabackup</code> archive with all items, collections, opening shelf slots, images, captured files, local Hera playlists and covers, the local music folder index with custom covers, reminders, games/apps, projects, workflows, and settings. Large libraries over 200 MB export and import without loading the whole backup into memory. Local audio files stay in their folders and are not copied.</p>
           </div>
           <a class="btn btn-accent" id="export-backup" href="${EXPORT_ARCHIVE_URL}" download>${icon('download', 16)} Export backup</a>
         </div>
         <div class="data-action-row">
           <div>
             <h3>Automatic snapshots</h3>
-            <p>beast saves one complete snapshot at startup each day and keeps the last 7, plus up to 5 manual snapshots. Snapshots include items, images, captured files, local Beast playlists and covers, the local music folder index with custom covers, shelves, projects, workflows, games/apps, reminders, and settings. They stay separate from import safety copies. Local audio files stay in their own folders and are not copied.</p>
+            <p>hera saves one complete snapshot at startup each day and keeps the last 7, plus up to 5 manual snapshots. Snapshots include items, images, captured files, local Hera playlists and covers, the local music folder index with custom covers, shelves, projects, workflows, games/apps, reminders, and settings. They stay separate from import safety copies. Local audio files stay in their own folders and are not copied.</p>
           </div>
           <button type="button" class="btn btn-outline" id="snapshot-create-btn">Backup now</button>
         </div>
@@ -299,11 +299,11 @@ export async function openDataModal(trigger = null) {
         <div class="data-action-row">
           <div>
             <h3>Import a backup</h3>
-            <p>Restore from a <code>.beastbackup</code> streaming archive or an older <code>.json</code> export. You will see a summary before anything changes.</p>
+            <p>Restore from a <code>.herabackup</code> streaming archive, an older <code>.beastbackup</code> archive, or a <code>.json</code> export. You will see a summary before anything changes.</p>
             <p class="field-status" id="import-status" role="status" hidden></p>
           </div>
           <button type="button" class="btn btn-outline" id="import-backup-btn">Import backup…</button>
-          <input type="file" id="import-file" class="sr-only" accept=".beastbackup,.gz,.tgz,.json,application/gzip,application/json,application/octet-stream" tabindex="-1" />
+          <input type="file" id="import-file" class="sr-only" accept=".herabackup,.beastbackup,.gz,.tgz,.json,application/gzip,application/json,application/octet-stream" tabindex="-1" />
         </div>
         ${
           starterCount
@@ -319,7 +319,7 @@ export async function openDataModal(trigger = null) {
       </section>
 
       <p class="form-error" id="data-error" role="alert" hidden></p>
-      <p class="fine data-footnote">Importing saves a safety copy of your current library in <code>data/backups/</code> first. New backups use streaming <code>.beastbackup</code> archives; older JSON backups stay readable and can still be imported.</p>
+      <p class="fine data-footnote">Importing saves a safety copy of your current library in <code>data/backups/</code> first. New backups use streaming <code>.herabackup</code> archives; older <code>.beastbackup</code> archives and JSON backups stay readable and can still be imported.</p>
     </div>
   </section>`;
 
@@ -480,7 +480,7 @@ export async function openDataModal(trigger = null) {
 
           const importLegacyJson = async () => {
             if (file.size > LEGACY_JSON_LIMIT) {
-              showError('Older JSON backups are limited to 200 MB. Export a new .beastbackup archive instead.');
+              showError('Older JSON backups are limited to 200 MB. Export a new .herabackup archive instead.');
               return;
             }
             setImportBusy(true, 'Reading backup…');
@@ -498,7 +498,7 @@ export async function openDataModal(trigger = null) {
               try {
                 backup = JSON.parse(text);
               } catch {
-                showError('That file is not valid JSON, so it is not a beast backup.');
+                showError('That file is not valid JSON, so it is not a hera backup.');
                 return;
               }
 
@@ -510,7 +510,7 @@ export async function openDataModal(trigger = null) {
                 !Array.isArray(backup.library.items) ||
                 !Array.isArray(backup.library.collections)
               ) {
-                showError('That file is not a beast backup.');
+                showError('That file is not a hera backup.');
                 return;
               }
 
@@ -568,7 +568,7 @@ export async function openDataModal(trigger = null) {
                   headers: {
                     'Content-Type': 'application/gzip',
                     Accept: 'application/json',
-                    'X-File-Name': encodeURIComponent(file.name || 'beast-backup.beastbackup'),
+                    'X-File-Name': encodeURIComponent(file.name || 'hera-backup.herabackup'),
                   },
                   body: file,
                   signal,
@@ -580,7 +580,7 @@ export async function openDataModal(trigger = null) {
                 return;
               }
               const token = typeof inspected?.token === 'string' ? inspected.token : '';
-              if (!token) throw new Error('That file is not a valid beast backup archive.');
+              if (!token) throw new Error('That file is not a valid hera backup archive.');
               stagedToken = token;
               const data = inspected.summary && typeof inspected.summary === 'object' ? inspected.summary : {};
               const summary = {

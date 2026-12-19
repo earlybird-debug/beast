@@ -20,7 +20,7 @@ import { createListeningController, destroyListeningSession } from './listening.
 const SOLOIST_KEY_URL = 'https://developer.spotify.com/dashboard/soloist';
 const SOLOIST_DOWNLOADS_URL = 'https://developer.spotify.com/personal/documentation/soloist/reference/downloads-and-updates';
 const OPEN_SPOTIFY_URL = 'https://open.spotify.com/';
-const SPOTIFY_GUIDE_URL = 'https://github.com/earlybird-debug/beast/blob/main/docs/SPOTIFY.md';
+const SPOTIFY_GUIDE_URL = 'https://github.com/earlybird-debug/hera/blob/main/docs/SPOTIFY.md';
 const EXTERNAL_LINKS = {
   key: SOLOIST_KEY_URL,
   downloads: SOLOIST_DOWNLOADS_URL,
@@ -40,7 +40,7 @@ async function patchSpotifySettings(patch, { dispatch = true } = {}) {
   const data = await api('/api/settings', { method: 'PATCH', body: { spotify: patch } });
   state.library.settings = normalizeAppSettings(data.settings);
   markSettingsWrite();
-  if (dispatch) window.dispatchEvent(new CustomEvent('beast:spotify-settings-changed'));
+  if (dispatch) window.dispatchEvent(new CustomEvent('hera:spotify-settings-changed'));
   return state.library.settings.spotify;
 }
 
@@ -66,7 +66,7 @@ async function spotifyFetch(path, options = {}) {
   try {
     response = await fetch(path, { cache: 'no-store', ...options });
   } catch {
-    throw new Error('The local Beast server could not be reached.');
+    throw new Error('The local Hera server could not be reached.');
   }
   let data = {};
   try {
@@ -75,7 +75,7 @@ async function spotifyFetch(path, options = {}) {
     data = {};
   }
   if (response.status === 429) {
-    const error = new Error('Spotify asked Beast to slow down. Wait a little, then try again.');
+    const error = new Error('Spotify asked Hera to slow down. Wait a little, then try again.');
     error.code = 'rate_limited';
     throw error;
   }
@@ -206,7 +206,7 @@ function buildPlayerModel({ playback, queue, loggedIn, deviceName, isActiveOverr
     repeat: SPOTIFY_REPEAT_MODES.includes(options.repeat) ? options.repeat : 'off',
     actions,
     queue: normalizeQueue(queue || snapshot?.queue),
-    deviceName: String(deviceName || 'beast').slice(0, 40),
+    deviceName: String(deviceName || 'hera').slice(0, 40),
     demo,
     openUrl: demo || !item ? '' : spotifyOpenUrl(item.uri),
   };
@@ -217,7 +217,7 @@ function mockModel(payload) {
     playback: payload?.state,
     queue: payload?.state?.queue,
     loggedIn: payload?.loggedIn === true,
-    deviceName: payload?.deviceName || 'Beast Demo',
+    deviceName: payload?.deviceName || 'Hera Demo',
     isActiveOverride: payload?.state?.is_active === true,
   });
 }
@@ -227,7 +227,7 @@ function soloistModel(status, settings) {
     playback: status?.playback || null,
     queue: status?.queue || null,
     loggedIn: status?.loggedIn === true,
-    deviceName: status?.deviceName || settings?.deviceName || 'beast',
+    deviceName: status?.deviceName || settings?.deviceName || 'hera',
     isActiveOverride: typeof status?.isActive === 'boolean' ? status.isActive : undefined,
   });
 }
@@ -298,7 +298,7 @@ export function spotifyMarkup() {
         <div class="spotify-head-copy">
           <p class="eyebrow">Listening <span class="eyebrow-slash">/</span> Spotify provider</p>
           <h1 class="page-title spotify-title" id="spotify-title">Listening<span class="title-dot">.</span></h1>
-          <p class="page-sub">Your music, inside Beast. Connect your own Spotify account to search, browse, and play without a separate Spotify window.</p>
+          <p class="page-sub">Your music, inside Hera. Connect your own Spotify account to search, browse, and play without a separate Spotify window.</p>
         </div>
         <div class="spotify-head-aside">
           <span class="spotify-badge">Spotify provider</span>
@@ -310,8 +310,8 @@ export function spotifyMarkup() {
         <p class="spotify-loading">Loading Listening…</p>
       </div>
       <footer class="spotify-attribution">
-        <p>Spotify is the music provider. When connected, catalog metadata, cover art, and playback come from Spotify, and items link back to Spotify. Spotify and the Spotify logo are trademarks of Spotify AB. Beast is not affiliated with or endorsed by Spotify.</p>
-        <p class="fine">Unofficial · Spotify has not reviewed or approved Beast. The five-user limit applies per Spotify Developer app Client ID, not to Beast overall. <button type="button" class="link-btn" data-spotify-external="guide">Open the Spotify guide</button> for setup, privacy, and limits.</p>
+        <p>Spotify is the music provider. When connected, catalog metadata, cover art, and playback come from Spotify, and items link back to Spotify. Spotify and the Spotify logo are trademarks of Spotify AB. Hera is not affiliated with or endorsed by Spotify.</p>
+        <p class="fine">Unofficial · Spotify has not reviewed or approved Hera. The five-user limit applies per Spotify Developer app Client ID, not to Hera overall. <button type="button" class="link-btn" data-spotify-external="guide">Open the Spotify guide</button> for setup, privacy, and limits.</p>
       </footer>
     </div>
   </section>`;
@@ -419,7 +419,7 @@ function playerMarkup(controller, model) {
     : '';
   const inactiveBanner =
     !model.isActive && !model.demo
-      ? `<div class="spotify-inactive-banner">${icon('devices', 15)}<span>Soloist is connected but is not the active Spotify Connect device. Beast will not move playback on its own.</span><button type="button" class="btn btn-outline btn-small" data-spotify-command="activate" ${model.loggedIn ? '' : 'disabled'}>Use this device</button></div>`
+      ? `<div class="spotify-inactive-banner">${icon('devices', 15)}<span>Soloist is connected but is not the active Spotify Connect device. Hera will not move playback on its own.</span><button type="button" class="btn btn-outline btn-small" data-spotify-command="activate" ${model.loggedIn ? '' : 'disabled'}>Use this device</button></div>`
       : '';
 
   return `${demoBanner}${inactiveBanner}
@@ -476,7 +476,7 @@ function stageMarkup(controller) {
   const phase = controller.phase || 'loading';
   const settings = controller.settings || spotifySettings();
   const model = controller.model;
-  const deviceName = model?.deviceName || controller.status?.deviceName || settings.deviceName || 'beast';
+  const deviceName = model?.deviceName || controller.status?.deviceName || settings.deviceName || 'hera';
   const demoButton = actionButton({ action: 'demo', label: 'Open demo data', className: 'btn btn-accent btn-small', iconName: 'play', iconSize: 14 });
   const setupButton = settingsButton();
   const downloadsButton = actionButton({ label: 'Official Soloist downloads', external: 'downloads', iconName: 'external', iconSize: 14 });
@@ -492,16 +492,16 @@ function stageMarkup(controller) {
     return panelMarkup({
       eyebrow: 'Not configured',
       title: 'Listening is not connected.',
-      text: 'Beast is off for Listening. It never connects an account or starts a player without you. You can set up Spotify in Beast with your own account, or try synthetic demo data with no account and no audio.',
-      extra: `<ul class="spotify-points"><li><strong>Spotify in Beast:</strong> official Web Playback SDK inside Beast's window. Needs the Windows x64 desktop app, Spotify Premium, and your own free Spotify Developer app Client ID (not a password). No soloist.exe and no separate Spotify window.</li><li><strong>Demo data:</strong> made-up tracks and cover tones. No Spotify requests and no audio.</li><li><strong>Soloist fallback:</strong> optional headless soloist.exe with your own Soloist API key and separate setup. Not used for the in-app player.</li></ul>`,
-      actions: `${actionButton({ action: 'use-sdk', label: 'Use Spotify in Beast', className: 'btn btn-accent btn-small', iconName: 'play', iconSize: 14 })}${demoButton}${setupButton}`,
+      text: 'Hera is off for Listening. It never connects an account or starts a player without you. You can set up Spotify in Hera with your own account, or try synthetic demo data with no account and no audio.',
+      extra: `<ul class="spotify-points"><li><strong>Spotify in Hera:</strong> official Web Playback SDK inside Hera's window. Needs the Windows x64 desktop app, Spotify Premium, and your own free Spotify Developer app Client ID (not a password). No soloist.exe and no separate Spotify window.</li><li><strong>Demo data:</strong> made-up tracks and cover tones. No Spotify requests and no audio.</li><li><strong>Soloist fallback:</strong> optional headless soloist.exe with your own Soloist API key and separate setup. Not used for the in-app player.</li></ul>`,
+      actions: `${actionButton({ action: 'use-sdk', label: 'Use Spotify in Hera', className: 'btn btn-accent btn-small', iconName: 'play', iconSize: 14 })}${demoButton}${setupButton}`,
     });
   }
   if (phase === 'browser_unavailable') {
     return panelMarkup({
       eyebrow: 'Desktop only',
-      title: 'Open the Beast desktop app for Soloist.',
-      text: 'Soloist setup and local playback controls work only in the Beast desktop app on Windows x64. In a browser tab, the synthetic demo works without Spotify; the key is never collected here.',
+      title: 'Open the Hera desktop app for Soloist.',
+      text: 'Soloist setup and local playback controls work only in the Hera desktop app on Windows x64. In a browser tab, the synthetic demo works without Spotify; the key is never collected here.',
       actions: `${demoButton}${settingsButton()}`,
     });
   }
@@ -517,7 +517,7 @@ function stageMarkup(controller) {
     return panelMarkup({
       eyebrow: 'Soloist credentials',
       title: 'Add your own Soloist key.',
-      text: 'The Spotify account that creates the Soloist API key must have Premium. Beast stores the key in Windows Credential Manager for this Windows user, never in library.json, backups, or logs, and passes it to Soloist only when you click Start Soloist.',
+      text: 'The Spotify account that creates the Soloist API key must have Premium. Hera stores the key in Windows Credential Manager for this Windows user, never in library.json, backups, or logs, and passes it to Soloist only when you click Start Soloist.',
       extra: `<p class="spotify-path-note">${icon('shield', 14)} The key is separate from Spotify Connect pairing. You will choose this device in the Spotify app after Soloist starts.</p>`,
       actions: `<button type="button" class="btn btn-accent btn-small" data-action="open-settings" data-settings-section="spotify">${icon('settings', 14)} Open Listening setup</button>${demoButton}`,
     });
@@ -526,7 +526,7 @@ function stageMarkup(controller) {
     return panelMarkup({
       eyebrow: 'Soloist build',
       title: 'Choose the extracted soloist.exe.',
-      text: 'Download the official Windows x64 build from Spotify, extract it, and select soloist.exe in Settings → Integrations → Listening. Beast does not download, bundle, mirror, or redistribute Soloist binaries. Builds expire after 90 days.',
+      text: 'Download the official Windows x64 build from Spotify, extract it, and select soloist.exe in Settings → Integrations → Listening. Hera does not download, bundle, mirror, or redistribute Soloist binaries. Builds expire after 90 days.',
       actions: `${setupButton}${downloadsButton}${demoButton}`,
     });
   }
@@ -534,7 +534,7 @@ function stageMarkup(controller) {
     return panelMarkup({
       eyebrow: 'Ready when you are',
       title: 'Start Soloist explicitly.',
-      text: `Beast will run the selected soloist.exe with device name "${deviceName}" and your key, then connect only from the Rust backend over 127.0.0.1 on an OS-chosen port. It will not start the player or play music on its own. Pair by selecting "${deviceName}" in a Spotify app on this PC or same local network, then play from Spotify or Beast.`,
+      text: `Hera will run the selected soloist.exe with device name "${deviceName}" and your key, then connect only from the Rust backend over 127.0.0.1 on an OS-chosen port. It will not start the player or play music on its own. Pair by selecting "${deviceName}" in a Spotify app on this PC or same local network, then play from Spotify or Hera.`,
       extra: `<dl class="spotify-facts"><div><dt>Device name</dt><dd>${esc(deviceName)}</dd></div><div><dt>Key</dt><dd>Saved in Windows Credential Manager${controller.status?.keyPresent ? '' : ' (not saved)'}</dd></div><div><dt>Executable</dt><dd class="spotify-path">${esc(settings.soloistPath || 'Not selected')}</dd></div></dl>
         ${noticeMarkup(controller)}${errorMarkup(controller)}`,
       actions: `${startButton}${setupButton}${demoButton}`,
@@ -553,8 +553,8 @@ function stageMarkup(controller) {
     return panelMarkup({
       eyebrow: 'Waiting for pairing',
       title: `Choose "${deviceName}" in Spotify.`,
-      text: 'Soloist is running and listening on loopback, but it has no Spotify Connect session yet. Open the Spotify app on this PC or same local network and select the device. Beast will not start playback for you.',
-      extra: `<ol class="spotify-pairing-steps"><li>Open the Spotify app on this PC or another device on the same local network.</li><li>Open the device picker and choose <strong>${esc(deviceName)}</strong>.</li><li>Play a track from Spotify. Soloist stores the session in Beast's local <code>spotify-soloist</code> folder so later starts can restore it.</li></ol>
+      text: 'Soloist is running and listening on loopback, but it has no Spotify Connect session yet. Open the Spotify app on this PC or same local network and select the device. Hera will not start playback for you.',
+      extra: `<ol class="spotify-pairing-steps"><li>Open the Spotify app on this PC or another device on the same local network.</li><li>Open the device picker and choose <strong>${esc(deviceName)}</strong>.</li><li>Play a track from Spotify. Soloist stores the session in Hera's local <code>spotify-soloist</code> folder so later starts can restore it.</li></ol>
         ${noticeMarkup(controller)}${errorMarkup(controller)}`,
       actions: `${openSpotifyButton}${stopButton}${setupButton}`,
     });
@@ -572,7 +572,7 @@ function stageMarkup(controller) {
     return panelMarkup({
       eyebrow: 'Update needed',
       title: 'This Soloist build has expired.',
-      text: 'Spotify Soloist builds expire 90 days after their build date; Soloist exited with code 10. Download a newer official Windows x64 build, extract soloist.exe, and choose it again in Settings. Beast does not auto-download or redistribute Soloist.',
+      text: 'Spotify Soloist builds expire 90 days after their build date; Soloist exited with code 10. Download a newer official Windows x64 build, extract soloist.exe, and choose it again in Settings. Hera does not auto-download or redistribute Soloist.',
       extra: `${errorMarkup(controller)}`,
       actions: `${downloadsButton}${setupButton}${restartButton}${demoButton}`,
     });
@@ -598,8 +598,8 @@ function stageMarkup(controller) {
   if (phase === 'rate_limited') {
     return panelMarkup({
       eyebrow: 'Slow down',
-      title: 'Spotify asked Beast to wait.',
-      text: 'Beast did not retry automatically. Wait a little before trying again.',
+      title: 'Spotify asked Hera to wait.',
+      text: 'Hera did not retry automatically. Wait a little before trying again.',
       extra: `${errorMarkup(controller)}`,
       actions: `${restartButton}${demoButton}${settingsButton()}`,
     });
@@ -607,7 +607,7 @@ function stageMarkup(controller) {
   if (phase === 'status_error') {
     return panelMarkup({
       eyebrow: 'Status unavailable',
-      title: 'Beast could not read Soloist status.',
+      title: 'Hera could not read Soloist status.',
       text: controller.fetchError || 'The Rust backend did not answer. Make sure you are running the desktop app and try again.',
       extra: `${errorMarkup(controller)}`,
       actions: `${actionButton({ action: 'retry', label: 'Try again', className: 'btn btn-accent btn-small', iconName: 'refresh', iconSize: 14 })}${setupButton}${demoButton}`,
@@ -625,8 +625,8 @@ function stageMarkup(controller) {
   if (phase === 'ready') {
     const inactive = model && !model.isActive;
     const text = inactive
-      ? `Soloist is paired and connected as "${deviceName}", but another Spotify device is active. Use "Use this device" when you want playback to move here; Beast will not switch devices automatically.`
-      : `Soloist is paired and ready as "${deviceName}", with no active item yet. Open a Spotify app, select "${deviceName}", and start playing there. Beast will not auto-play or launch Spotify.`;
+      ? `Soloist is paired and connected as "${deviceName}", but another Spotify device is active. Use "Use this device" when you want playback to move here; Hera will not switch devices automatically.`
+      : `Soloist is paired and ready as "${deviceName}", with no active item yet. Open a Spotify app, select "${deviceName}", and start playing there. Hera will not auto-play or launch Spotify.`;
     return panelMarkup({
       eyebrow: 'Connected',
       title: inactive ? 'Connected, not the active device.' : 'Soloist is ready.',
@@ -652,7 +652,7 @@ function stageMarkup(controller) {
   return panelMarkup({
     eyebrow: 'Listening',
     title: 'Nothing to show yet.',
-    text: 'Choose Spotify in Beast, demo data, or finish Soloist setup to use this page.',
+    text: 'Choose Spotify in Hera, demo data, or finish Soloist setup to use this page.',
     actions: `${demoButton}${setupButton}`,
   });
 }
@@ -710,7 +710,7 @@ function render(controller) {
         : controller.mode === 'soloist'
           ? 'Soloist local player'
           : controller.mode === 'sdk'
-            ? 'Spotify in Beast'
+            ? 'Spotify in Hera'
             : 'Off';
   }
   if (controller.mode === 'sdk') {
@@ -914,7 +914,7 @@ async function setModeFromPage(controller, nextMode) {
     await refresh(controller, { force: true });
     if (nextMode === 'mock') showToast('Demo data opened. No Spotify account is connected.');
     else if (nextMode === 'off') showToast('Listening turned off.');
-    else if (nextMode === 'sdk') showToast('Spotify in Beast opened.');
+    else if (nextMode === 'sdk') showToast('Spotify in Hera opened.');
   } catch (error) {
     controller.actionError = error?.message || 'Could not change the Listening mode.';
     render(controller);
@@ -926,7 +926,7 @@ async function setModeFromPage(controller, nextMode) {
 async function startSoloist(controller) {
   if (controller.busy) return;
   if (!isDesktop()) {
-    controller.actionError = 'Soloist controls work only in the Beast desktop app.';
+    controller.actionError = 'Soloist controls work only in the Hera desktop app.';
     render(controller);
     return;
   }
@@ -1003,7 +1003,7 @@ async function sendCommand(controller, command, value) {
       });
       applyMockPayload(controller, data);
     } else if (controller.mode === 'soloist') {
-      if (!isDesktop()) throw new Error('Soloist controls work only in the Beast desktop app.');
+      if (!isDesktop()) throw new Error('Soloist controls work only in the Hera desktop app.');
       let arg = null;
       if (command === 'set_shuffle') arg = value === true || value === 'true';
       else if (command === 'set_repeat') arg = String(value);
@@ -1161,7 +1161,7 @@ function createController(root) {
     },
     { capture: true, signal }
   );
-  window.addEventListener('beast:spotify-settings-changed', () => handleSettingsChanged(controller), { signal });
+  window.addEventListener('hera:spotify-settings-changed', () => handleSettingsChanged(controller), { signal });
   window.addEventListener(
     'hashchange',
     () => {

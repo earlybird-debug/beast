@@ -81,7 +81,7 @@ export const SHELF_DEFAULTS = {
   seasonalEffect: 'falling',
   buttonStyle: 'current',
   steam: { steamId: '' },
-  spotify: { mode: 'off', clientId: '', sdkDeviceName: 'beast', deviceName: 'beast', soloistPath: '' },
+  spotify: { mode: 'off', clientId: '', sdkDeviceName: 'hera', deviceName: 'hera', soloistPath: '' },
   privacy: { allowLinkPreviews: true },
 };
 export const SHELF_LIMITS = {
@@ -244,17 +244,21 @@ export function normalizeSteamSettings(raw, fallback = { steamId: '' }) {
   return { steamId: /^\d{17}$/.test(rawId) ? rawId : '' };
 }
 
-export function normalizeSpotifySettings(raw, fallback = { mode: 'off', clientId: '', sdkDeviceName: 'beast', deviceName: 'beast', soloistPath: '' }) {
+export function normalizeSpotifySettings(raw, fallback = { mode: 'off', clientId: '', sdkDeviceName: 'hera', deviceName: 'hera', soloistPath: '' }) {
   const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
   const base = fallback && typeof fallback === 'object' && !Array.isArray(fallback) ? fallback : {};
   const requestedMode = source.mode ?? base.mode;
   const mode = ['off', 'sdk', 'mock', 'soloist'].includes(requestedMode) ? requestedMode : 'off';
-  const rawName = String(source.deviceName ?? base.deviceName ?? 'beast').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
-  const rawSdkName = String(source.sdkDeviceName ?? base.sdkDeviceName ?? 'beast').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+  const cleanName = (value) => {
+    const name = String(value ?? 'hera').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+    return name.toLowerCase() === 'beast' ? 'hera' : name;
+  };
+  const rawName = cleanName(source.deviceName ?? base.deviceName ?? 'hera');
+  const rawSdkName = cleanName(source.sdkDeviceName ?? base.sdkDeviceName ?? 'hera');
   const rawClientId = String(source.clientId ?? base.clientId ?? '').trim();
   const clientId = /^[a-fA-F0-9]{32}$/.test(rawClientId) ? rawClientId.toLowerCase() : '';
   const rawPath = String(source.soloistPath ?? base.soloistPath ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 1024);
-  return { mode, clientId, sdkDeviceName: rawSdkName || 'beast', deviceName: rawName || 'beast', soloistPath: rawPath };
+  return { mode, clientId, sdkDeviceName: rawSdkName || 'hera', deviceName: rawName || 'hera', soloistPath: rawPath };
 }
 
 export function normalizePrivacySettings(raw, fallback = { allowLinkPreviews: true }) {
@@ -344,7 +348,7 @@ export function isDesktop() {
 
 export async function invokeTauri(command, args = {}) {
   const invoke = window.__TAURI_INTERNALS__?.invoke || window.__TAURI__?.core?.invoke;
-  if (typeof invoke !== 'function') throw new Error('This action works in the beast desktop app.');
+  if (typeof invoke !== 'function') throw new Error('This action works in the hera desktop app.');
   return invoke(command, args);
 }
 
@@ -663,7 +667,7 @@ export function updateShortcutHints(settings = normalizeAppSettings(state.librar
     hint.textContent = off ? '' : formatShortcut(combo);
     hint.hidden = off;
     if (off) hint.removeAttribute('title');
-    else hint.title = `Press ${formatShortcut(combo)} inside Beast to open this shelf`;
+    else hint.title = `Press ${formatShortcut(combo)} inside Hera to open this shelf`;
   });
 }
 
@@ -686,7 +690,7 @@ export async function api(path, { method = 'GET', body, headers = {}, acceptFail
   try {
     response = await fetch(path, options);
   } catch {
-    throw new Error('The local server is not answering. Is beast still running?');
+    throw new Error('The local server is not answering. Is hera still running?');
   }
   const text = await response.text();
   let data = null;

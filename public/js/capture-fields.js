@@ -207,7 +207,7 @@ function fileFieldsMarkup(draft, collections) {
         <span class="file-pick-limit">Up to 50 MB</span>
       </div>
       <input type="file" id="cap-file-input" class="sr-only" tabindex="-1" />
-      <p class="field-help">Saved as a download. beast never opens, previews, or runs the file.</p>
+      <p class="field-help">Saved as a download. hera never opens, previews, or runs the file.</p>
     </div>
     <label class="field">
       <span class="field-label">Title <span class="opt">Optional</span></span>

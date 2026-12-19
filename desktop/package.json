@@ -1,8 +1,8 @@
 {
-  "name": "beast-desktop",
-  "version": "0.3.7",
+  "name": "hera-desktop",
+  "version": "0.3.8",
   "private": true,
-  "description": "Tauri desktop packaging for beast",
+  "description": "Tauri desktop packaging for hera",
   "scripts": {
     "prepare:runtime": "node prepare.mjs",
     "tauri": "tauri",

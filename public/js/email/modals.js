@@ -91,7 +91,7 @@ export function addAccountMarkup(modalState) {
       <div class="sheet-body">
         ${authWaitingMarkup({
           title: `Finish signing in with ${providerInfo(busy.provider).label} in your browser.`,
-          detail: 'Beast opened your system browser and is waiting for the provider to return to this PC. No password is entered in Beast.',
+          detail: 'Hera opened your system browser and is waiting for the provider to return to this PC. No password is entered in Hera.',
           cancelling: Boolean(busy.cancelling),
         })}
         ${modalState.error ? errorBoxMarkup(modalState.error) : ''}
@@ -105,10 +105,10 @@ export function addAccountMarkup(modalState) {
       ${modalState.notice ? noticeMarkup(modalState.notice, 'ok') : ''}
       <div class="email-connect-list">${providers}</div>
       <label class="email-checkbox"><input type="checkbox" data-email-add-remember /><span>Remember this connection on this PC</span></label>
-      <p class="field-help">Optional. Unchecked keeps this connection for this session only; it signs out when Beast quits. Checked stores a refresh token in Windows Credential Manager until you disconnect.</p>
+      <p class="field-help">Optional. Unchecked keeps this connection for this session only; it signs out when Hera quits. Checked stores a refresh token in Windows Credential Manager until you disconnect.</p>
       ${missingConfig ? `<div class="email-inline-note">${icon('help', 14)} <span>Add a public OAuth client ID for Gmail or Outlook before connecting.</span> <button type="button" class="link-btn" data-email-action="open-setup">Open connection setup</button></div>` : ''}
     </div>
-    <footer class="sheet-foot"><span class="foot-note">Beast never asks for your mailbox password.</span><button type="button" class="btn btn-outline" data-email-close>Cancel</button></footer>`;
+    <footer class="sheet-foot"><span class="foot-note">Hera never asks for your mailbox password.</span><button type="button" class="btn btn-outline" data-email-close>Cancel</button></footer>`;
 }
 
 export function openAddAccountModal(trigger) {
@@ -202,7 +202,7 @@ export function disconnectResultMarkup(result) {
   return `<header class="sheet-head"><div><p class="eyebrow">Email <span class="eyebrow-slash">/</span> Account disconnected</p><h2 class="sheet-title" id="email-account-title">Mailbox disconnected</h2></div>${closeSvgButton()}</header>
     <div class="sheet-body">
       ${noticeMarkup(result?.message || 'Local credentials and cached mail were removed. Remembered connection tokens were deleted from Windows Credential Manager.', 'ok')}
-      <p class="field-help">Local drafts saved on this PC stay in Beast until you delete them. Provider-side access can also be removed from the provider's permissions page.</p>
+      <p class="field-help">Local drafts saved on this PC stay in Hera until you delete them. Provider-side access can also be removed from the provider's permissions page.</p>
       ${permissionsUrl ? `<div class="email-account-actions"><button type="button" class="btn btn-outline btn-small" data-email-action="open-permissions" data-url="${esc(permissionsUrl)}">${icon('external', 14)} Open provider permissions</button></div>` : ''}
     </div>
     <footer class="sheet-foot"><span class="foot-note">Any connected drafts need this account connected again to send.</span><button type="button" class="btn btn-accent" data-email-close>Done</button></footer>`;
@@ -221,11 +221,11 @@ export function accountModalMarkup(modalState) {
   const header = `<header class="sheet-head"><div><p class="eyebrow">Email <span class="eyebrow-slash">/</span> Account settings</p><h2 class="sheet-title" id="email-account-title">${esc(account.email || accountDisplayName(account))}</h2></div>${closeSvgButton()}</header>`;
   if (modalState.mode === 'confirm-disconnect') {
     return `${header}<div class="sheet-body">
-      <p class="modal-lede">Disconnect <strong>${esc(account.email || accountDisplayName(account))}</strong> from Beast?</p>
+      <p class="modal-lede">Disconnect <strong>${esc(account.email || accountDisplayName(account))}</strong> from Hera?</p>
       <ul class="email-plain-list">
         <li>Tokens are deleted from Windows Credential Manager.</li>
         <li>Cached mail for this account is removed from this PC.</li>
-        <li>Beast tries to revoke access automatically. If that fails, a link opens the provider's permissions page.</li>
+        <li>Hera tries to revoke access automatically. If that fails, a link opens the provider's permissions page.</li>
         <li>Local drafts stay on this PC until you delete them.</li>
       </ul>
       ${modalState.error ? errorBoxMarkup(modalState.error) : ''}
@@ -238,7 +238,7 @@ export function accountModalMarkup(modalState) {
       <p class="modal-lede">${esc(label)} for <strong>${esc(account.email)}</strong>.</p>
       ${authWaitingMarkup({
         title: busy.cancelling ? 'Cancelling sign-in…' : `Finish signing in with ${info.label} in your browser.`,
-        detail: busy.action === 'enable-send' ? 'Approve sending access in the browser. beast asks only when you choose to enable sending.' : 'Approve access again to renew this remembered connection.',
+        detail: busy.action === 'enable-send' ? 'Approve sending access in the browser. hera asks only when you choose to enable sending.' : 'Approve access again to renew this remembered connection.',
         cancelling: Boolean(busy.cancelling),
       })}
       ${modalState.error ? errorBoxMarkup(modalState.error) : ''}
@@ -264,7 +264,7 @@ export function accountModalMarkup(modalState) {
           <li><span>Read mail</span><strong class="is-on">${icon('check', 13)} On</strong></li>
           <li><span>Send mail</span><strong class="${account.send ? 'is-on' : 'is-off'}">${account.send ? `${icon('check', 13)} On` : 'Off'}</strong></li>
         </ul>
-        <p class="field-help">Read access lets beast list folders and load messages you open. Send access is requested only when you enable it here. beast never requests mailbox delete, label management, or full-account access.</p>
+        <p class="field-help">Read access lets hera list folders and load messages you open. Send access is requested only when you enable it here. hera never requests mailbox delete, label management, or full-account access.</p>
         <div class="email-account-actions">
           ${account.send ? '' : `<button type="button" class="btn btn-accent btn-small" data-email-action="enable-send" ${busy ? 'disabled' : ''}>${icon('mail', 14)} Enable sending permission</button>`}
           ${account.needsReconnect ? `<button type="button" class="btn btn-accent btn-small" data-email-action="reconnect" ${busy ? 'disabled' : ''}>${icon('refresh', 14)} Reconnect account</button>` : ''}
@@ -273,7 +273,7 @@ export function accountModalMarkup(modalState) {
       <section class="email-account-section">
         <h3>Local mail cache</h3>
         <label class="email-checkbox"><input type="checkbox" data-email-cache-toggle ${account.cacheEnabled ? 'checked' : ''} ${busy || !account.remembered ? 'disabled' : ''} /><span>Cache mail on this PC</span></label>
-        <p class="field-help">${account.remembered ? 'Off by default. Cached headers and messages are encrypted with Windows DPAPI for your Windows user in <code>data/email-cache/</code>. Cache data is excluded from Beast backups and removed when you clear it or disconnect.' : 'Available for remembered connections only. Session-only connections keep nothing on disk after Beast quits; turn on “Remember this connection” and reconnect to use the cache.'}</p>
+        <p class="field-help">${account.remembered ? 'Off by default. Cached headers and messages are encrypted with Windows DPAPI for your Windows user in <code>data/email-cache/</code>. Cache data is excluded from Hera backups and removed when you clear it or disconnect.' : 'Available for remembered connections only. Session-only connections keep nothing on disk after Hera quits; turn on “Remember this connection” and reconnect to use the cache.'}</p>
         <p class="email-cache-size">${cacheSize ? `This account: ${esc(cacheSize)} · ` : ''}All cached mail: ${esc(totalCache)}</p>
         <div class="email-account-actions">
           <button type="button" class="btn btn-outline btn-small" data-email-action="clear-cache" ${busy || !(state.status?.cacheTotalBytes || cacheSize) ? 'disabled' : ''}>${icon('trash', 14)} Clear cache</button>
@@ -283,11 +283,11 @@ export function accountModalMarkup(modalState) {
         <h3>Remembered connection</h3>
         <p class="field-help">${account.remembered
           ? 'This connection is remembered: a refresh token is kept in Windows Credential Manager for your Windows user. Disconnect to remove it.'
-          : 'This connection is session-only: tokens stay in memory and sign out when Beast quits. Reconnect with “Remember this connection” enabled to keep it across restarts.'}</p>
+          : 'This connection is session-only: tokens stay in memory and sign out when Hera quits. Reconnect with “Remember this connection” enabled to keep it across restarts.'}</p>
       </section>
       <section class="email-account-section email-account-section--danger">
         <h3>Disconnect</h3>
-        <p class="field-help">Deletes local credentials, cached mail, and the connection record. beast tries to revoke provider access; if it cannot, it gives you the provider permissions page.</p>
+        <p class="field-help">Deletes local credentials, cached mail, and the connection record. hera tries to revoke provider access; if it cannot, it gives you the provider permissions page.</p>
         <div class="email-account-actions">
           <button type="button" class="btn btn-danger btn-small" data-email-action="disconnect" ${busy ? 'disabled' : ''}>${icon('trash', 14)} Disconnect account</button>
         </div>
@@ -419,7 +419,7 @@ export function openAccountModal(accountId, { startReconnect = false, startActio
               modalState.busy = null;
               modalState.result = {
                 revoked: Boolean(result?.revoked),
-                message: String(result?.message || (result?.revoked ? 'Account disconnected and provider access was revoked.' : 'Account disconnected. You may need to remove beast access on the provider permissions page.')),
+                message: String(result?.message || (result?.revoked ? 'Account disconnected and provider access was revoked.' : 'Account disconnected. You may need to remove hera access on the provider permissions page.')),
                 permissionsUrl: String(result?.permissionsUrl || ''),
               };
               modalState.mode = 'disconnect-result';

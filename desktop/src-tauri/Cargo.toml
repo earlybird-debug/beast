@@ -1,8 +1,8 @@
 [package]
-name = "beast-desktop"
-version = "0.3.7"
-description = "Desktop launcher for beast"
-authors = ["beast"]
+name = "hera-desktop"
+version = "0.3.8"
+description = "Desktop launcher for hera"
+authors = ["hera"]
 edition = "2021"
 rust-version = "1.77.2"
 

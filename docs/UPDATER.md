@@ -1,6 +1,6 @@
 # Secure in-app updater
 
-Beast uses Tauri's updater plugin with signed update packages. It checks for a newer stable release only when you click **Check for updates** in **Settings → Updates**. It shows the current version, the available version, and the release notes, then lets you choose **Download and install**.
+Hera uses Tauri's updater plugin with signed update packages. It checks for a newer stable release only when you click **Check for updates** in **Settings → Updates**. It shows the current version, the available version, and the release notes, then lets you choose **Download and install**.
 
 ## How verification works
 
@@ -9,7 +9,7 @@ Beast uses Tauri's updater plugin with signed update packages. It checks for a n
 - The release endpoint is:
 
   ```text
-  https://github.com/earlybird-debug/beast/releases/latest/download/latest.json
+  https://github.com/earlybird-debug/hera/releases/latest/download/latest.json
   ```
 
 - If the public key or endpoint is missing or still contains a placeholder, **Settings → Updates** shows **Update setup is still required** and disables the check button. It never claims updates are active.
@@ -19,14 +19,14 @@ Beast uses Tauri's updater plugin with signed update packages. It checks for a n
 
 1. **Check for updates** asks the release endpoint for the latest stable release and shows its notes.
 2. **Download and install** downloads the installer and verifies its signature.
-3. Beast stops its local server before the installer runs, so runtime files are not locked.
-4. After the update, Beast restarts and shows a completion message. If the installer cannot start, the local server restarts on the same port so the app stays usable.
+3. Hera stops its local server before the installer runs, so runtime files are not locked.
+4. After the update, Hera restarts and shows a completion message. If the installer cannot start, the local server restarts on the same port so the app stays usable.
 
 ## Troubleshooting
 
 - **No update is found:** the latest stable release is already installed, or the release feed could not be reached. Check your connection and try again.
 - **Update setup is still required:** the build does not contain a usable updater key or endpoint. Use a published stable build.
 - **SmartScreen warning:** the installer is not code-signed. Confirm that the download came from the GitHub Releases page, then use the Windows option to continue.
-- **The update did not complete:** reopen Beast. Settings → Updates shows the current version, and a new check can be started.
-- **Logs:** the desktop app writes startup and updater messages to `%LOCALAPPDATA%\com.beast.desktop\data\desktop.log`. Do not post logs that contain personal library paths or data.
+- **The update did not complete:** reopen Hera. Settings → Updates shows the current version, and a new check can be started.
+- **Logs:** the desktop app writes startup and updater messages to `%LOCALAPPDATA%\com.hera.desktop\data\desktop.log`. Do not post logs that contain personal library paths or data.
 - **Lost signing key:** existing installed copies only trust packages signed with the current key. A future release with a different key would need a manual reinstall once.

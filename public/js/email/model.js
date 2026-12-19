@@ -288,7 +288,7 @@ export function friendlyError(error, fallback = 'Something went wrong. Try again
     return { code: 'admin_consent', message: rawMessage || 'Your organisation needs an administrator to approve this connection. Try a personal account or ask your admin.' };
   }
   if (/(permission|forbidden|access_denied|insufficient|scope|authorization_request_denied)/.test(code)) {
-    return { code: 'permission_denied', message: rawMessage || 'Beast does not have the permission needed for that action. Reconnect or enable sending in Account settings.', reconnect: true };
+    return { code: 'permission_denied', message: rawMessage || 'Hera does not have the permission needed for that action. Reconnect or enable sending in Account settings.', reconnect: true };
   }
   if (/(network|offline|timeout|dns|connect_error|unreachable)/.test(code)) {
     return { code: 'network', message: rawMessage || 'Cannot reach your email provider. Check your internet connection and try again.' };

@@ -38,16 +38,16 @@ export function createSpotifyViews(ctx) {
     if (!isDesktop()) {
       return panelMarkup({
         eyebrow: 'Desktop only',
-        title: 'Open the Beast desktop app for Spotify in Beast.',
-        text: 'In-app playback uses Spotify\'s official Web Playback SDK inside Beast\'s Tauri WebView on Windows x64. This browser tab can use the synthetic demo instead; it never collects Spotify credentials.',
+        title: 'Open the Hera desktop app for Spotify in Hera.',
+        text: 'In-app playback uses Spotify\'s official Web Playback SDK inside Hera\'s Tauri WebView on Windows x64. This browser tab can use the synthetic demo instead; it never collects Spotify credentials.',
         actions: `${actionButton({ action: 'demo', label: 'Preview demo data', className: 'btn btn-accent btn-small', iconName: 'play', focusKey: 'demo' })}${setupOpenButton()}${localOpenButton()}`,
       });
     }
     if (state.statusLoading && !state.status) {
       return panelMarkup({
-        eyebrow: 'Spotify in Beast',
+        eyebrow: 'Spotify in Hera',
         title: 'Checking Spotify setup…',
-        text: 'Beast is checking the local secure store and Spotify connection state.',
+        text: 'Hera is checking the local secure store and Spotify connection state.',
         quiet: true,
         actions: setupOpenButton(),
       });
@@ -55,7 +55,7 @@ export function createSpotifyViews(ctx) {
     if (state.statusError && !state.status) {
       return panelMarkup({
         eyebrow: 'Status unavailable',
-        title: 'Beast could not read the Spotify connection.',
+        title: 'Hera could not read the Spotify connection.',
         text: state.statusError,
         actions: `${actionButton({ action: 'retry-status', label: 'Try again', className: 'btn btn-accent btn-small', iconName: 'refresh', focusKey: 'retry-status' })}${setupOpenButton()}`,
       });
@@ -64,8 +64,8 @@ export function createSpotifyViews(ctx) {
     if (status && status.supported === false) {
       return panelMarkup({
         eyebrow: 'Unsupported platform',
-        title: 'Spotify in Beast needs Windows x64.',
-        text: `This build reports ${status.platform || 'an unsupported platform'}. The in-app Web Playback SDK player is supported only in Beast's Windows x64 desktop app. Demo mode still works.`,
+        title: 'Spotify in Hera needs Windows x64.',
+        text: `This build reports ${status.platform || 'an unsupported platform'}. The in-app Web Playback SDK player is supported only in Hera's Windows x64 desktop app. Demo mode still works.`,
         actions: `${actionButton({ action: 'demo', label: 'Preview demo data', className: 'btn btn-accent btn-small', iconName: 'play', focusKey: 'demo' })}${setupOpenButton()}`,
       });
     }
@@ -77,13 +77,13 @@ export function createSpotifyViews(ctx) {
 
   function setupNeededHtml() {
     return `<article class="spotify-panel listening-setup-panel">
-      <p class="eyebrow">Spotify in Beast <span class="eyebrow-slash">/</span> Setup</p>
+      <p class="eyebrow">Spotify in Hera <span class="eyebrow-slash">/</span> Setup</p>
       <h2 class="spotify-panel-title">Connect your own Spotify app.</h2>
-      <p class="spotify-panel-text">Play Spotify inside Beast with the Web Playback SDK. You need the Windows x64 desktop app, Spotify Premium, and a free Spotify Developer Client ID.</p>
+      <p class="spotify-panel-text">Play Spotify inside Hera with the Web Playback SDK. You need the Windows x64 desktop app, Spotify Premium, and a free Spotify Developer Client ID.</p>
       <ol class="spotify-setup-steps listening-setup-steps">
         <li><strong>Create a Spotify Developer app.</strong> Open the <button type="button" class="link-btn" data-listening-external="${esc(DASHBOARD_URL)}">Spotify Developer Dashboard</button>.</li>
         <li><strong>Add this Redirect URI:</strong> <code class="listening-redirect">${esc(SPOTIFY_REDIRECT_URI)}</code> <span class="opt">Use 127.0.0.1, not localhost.</span> <button type="button" class="link-btn" data-listening-action="copy-redirect" data-focus-key="copy-redirect">Copy</button></li>
-        <li><strong>Paste the Client ID.</strong> It is a 32-character identifier, not a password and not a secret. Beast uses OAuth PKCE and never asks for a Client Secret.</li>
+        <li><strong>Paste the Client ID.</strong> It is a 32-character identifier, not a password and not a secret. Hera uses OAuth PKCE and never asks for a Client Secret.</li>
         <li><strong>Connect Spotify.</strong> Sign in through Spotify's official page in your browser.</li>
       </ol>
       <div class="listening-setup-form">
@@ -97,8 +97,8 @@ export function createSpotifyViews(ctx) {
       ${errorHtml(state.actionError)}
       <details class="listening-privacy-details">
         <summary>Privacy and permissions</summary>
-        <p>Beast requests streaming playback, playback state and control, user-read-email and user-read-private (required by Spotify's Web Playback SDK), library read and modify (Liked Songs), followed artists read, and playlist read, edit, and cover upload for playlists you own or can change. Beast does not show your email, profile details, or private listening history.</p>
-        <p>Beast stores your sign-in in Windows Credential Manager. Spotify has not reviewed or approved Beast. Live Spotify features are unofficial and provided as-is. The five-user limit applies per Spotify Developer app Client ID, not to Beast overall: each app can be used by its owner plus up to five other Spotify users, and each person can create their own app. Do not resell or redistribute access. <button type="button" class="link-btn" data-listening-external="${esc(SPOTIFY_GUIDE_URL)}">Open the Spotify guide</button>.</p>
+        <p>Hera requests streaming playback, playback state and control, user-read-email and user-read-private (required by Spotify's Web Playback SDK), library read and modify (Liked Songs), followed artists read, and playlist read, edit, and cover upload for playlists you own or can change. Hera does not show your email, profile details, or private listening history.</p>
+        <p>Hera stores your sign-in in Windows Credential Manager. Spotify has not reviewed or approved Hera. Live Spotify features are unofficial and provided as-is. The five-user limit applies per Spotify Developer app Client ID, not to Hera overall: each app can be used by its owner plus up to five other Spotify users, and each person can create their own app. Do not resell or redistribute access. <button type="button" class="link-btn" data-listening-external="${esc(SPOTIFY_GUIDE_URL)}">Open the Spotify guide</button>.</p>
       </details>
       <div class="spotify-panel-actions">${setupOpenButton()}${localOpenButton()}${actionButton({ action: 'demo', label: 'Preview demo data', className: 'btn btn-quiet btn-small', iconName: 'play', focusKey: 'demo' })}</div>
     </article>`;
@@ -109,7 +109,7 @@ export function createSpotifyViews(ctx) {
     return panelMarkup({
       eyebrow: 'Authenticating with Spotify',
       title: 'Finish signing in with Spotify.',
-      text: 'Beast opened Spotify\'s official sign-in page in your system browser. Enter your Spotify details only in that browser page. When you approve access, Beast updates here automatically.',
+      text: 'Hera opened Spotify\'s official sign-in page in your system browser. Enter your Spotify details only in that browser page. When you approve access, Hera updates here automatically.',
       extra: `<p class="listening-auth-state" role="status">${icon('clock', 14)} ${esc(status?.authMessage || 'Waiting for Spotify sign-in…')}</p>${errorHtml(state.actionError)}`,
       actions: `${actionButton({ action: 'retry-auth-status', label: 'Check status now', className: 'btn btn-outline btn-small', iconName: 'refresh', focusKey: 'retry-auth-status', disabled: state.busy })}${actionButton({ action: 'cancel-auth', label: 'Cancel sign-in', className: 'btn btn-quiet btn-small', iconName: 'close', focusKey: 'cancel-auth', disabled: state.busy })}${setupOpenButton()}`,
     });
@@ -130,10 +130,10 @@ export function createSpotifyViews(ctx) {
     return panelMarkup({
       eyebrow: 'Not connected',
       title: 'Connect your Spotify account.',
-      text: 'Your Client ID is saved. Sign in through Spotify in your browser. Beast never asks for your Spotify password.',
+      text: 'Your Client ID is saved. Sign in through Spotify in your browser. Hera never asks for your Spotify password.',
       extra: `${alert}${errorHtml(state.actionError)}<dl class="spotify-facts">
         <div><dt>Client ID</dt><dd>Saved (${esc(maskClientId(state.settings?.clientId || ''))})</dd></div>
-        <div><dt>Player</dt><dd>Inside Beast</dd></div>
+        <div><dt>Player</dt><dd>Inside Hera</dd></div>
         <div><dt>Account</dt><dd>Spotify Premium required</dd></div>
       </dl>`,
       actions: `${actionButton({ action: 'connect', label: status?.authPhase === 'revoked' ? 'Reconnect Spotify' : 'Connect Spotify', className: 'btn btn-accent btn-small', iconName: 'play', focusKey: 'connect', disabled: state.busy })}${setupOpenButton()}${localOpenButton()}${actionButton({ action: 'demo', label: 'Preview demo data', className: 'btn btn-quiet btn-small', iconName: 'play', focusKey: 'demo' })}`,
@@ -171,7 +171,7 @@ export function createSpotifyViews(ctx) {
             : 'Starting player';
     return `<div class="listening-bar">
       <span class="listening-status-pill${status === 'ready' ? ' is-ready' : status === 'error' ? ' is-error' : ''}"><span class="listening-dot" aria-hidden="true"></span>${esc(label)}</span>
-      <span class="fine listening-bar-meta">Spotify · in-app${session.deviceId ? ` · ${esc(state.settings?.sdkDeviceName || 'beast')}` : ''}</span>
+      <span class="fine listening-bar-meta">Spotify · in-app${session.deviceId ? ` · ${esc(state.settings?.sdkDeviceName || 'hera')}` : ''}</span>
       <span class="listening-bar-actions">${setupOpenButton('Setup')}${actionButton({ action: 'disconnect', label: 'Disconnect', className: 'btn btn-quiet btn-small', iconName: 'stop', focusKey: 'disconnect', disabled: state.busy })}</span>
     </div>`;
   }
@@ -182,7 +182,7 @@ export function createSpotifyViews(ctx) {
     if (status === 'not_ready') {
       return panelMarkup({
         eyebrow: 'Player not ready',
-        title: 'Beast player is not ready.',
+        title: 'Hera player is not ready.',
         text: session.playerError || 'Spotify disconnected the in-app player. Another device may be active, or the player needs to reconnect.',
         extra: `${errorHtml(state.actionError)}<p class="fine listening-auth-state">${icon('devices', 14)} Your library stays available below. Playback buttons unlock when Spotify reports the device ready.</p>`,
         actions: `${actionButton({ action: 'reconnect-player', label: 'Reconnect player', className: 'btn btn-accent btn-small', iconName: 'refresh', focusKey: 'reconnect-player', disabled: state.busy })}${setupOpenButton()}${actionButton({ action: 'disconnect', label: 'Disconnect', className: 'btn btn-quiet btn-small' })}`,
@@ -191,8 +191,8 @@ export function createSpotifyViews(ctx) {
     if (status !== 'ready') {
       return panelMarkup({
         eyebrow: 'Connected',
-        title: status === 'connecting' ? 'Starting the Beast player…' : 'Preparing Spotify in Beast…',
-        text: 'Beast is connecting Spotify\'s official Web Playback SDK inside this window. Playback controls unlock when Spotify reports the device ready. You can browse your library below meanwhile.',
+        title: status === 'connecting' ? 'Starting the Hera player…' : 'Preparing Spotify in Hera…',
+        text: 'Hera is connecting Spotify\'s official Web Playback SDK inside this window. Playback controls unlock when Spotify reports the device ready. You can browse your library below meanwhile.',
         quiet: true,
         extra: `${errorHtml(state.actionError)}<p class="fine listening-auth-state">${icon('clock', 14)} ${esc(state.status?.authMessage || 'Connecting to Spotify…')}</p>`,
         actions: `${setupOpenButton()}`,
@@ -206,7 +206,7 @@ export function createSpotifyViews(ctx) {
     const base = {
       eyebrow: 'Player unavailable',
       title: 'Spotify playback needs attention.',
-      text: session.playerError || 'Beast could not use Spotify\'s player in this WebView.',
+      text: session.playerError || 'Hera could not use Spotify\'s player in this WebView.',
       buttons: `${actionButton({ action: 'reconnect-player', label: 'Try again', className: 'btn btn-accent btn-small', iconName: 'refresh', focusKey: 'reconnect-player', disabled: state.busy })}${setupOpenButton()}${actionButton({ action: 'demo', label: 'Preview demo data', className: 'btn btn-quiet btn-small', iconName: 'play' })}`,
     };
     if (code === 'account_error') {
@@ -219,22 +219,22 @@ export function createSpotifyViews(ctx) {
     } else if (code === 'authentication_error') {
       base.eyebrow = 'Session expired';
       base.title = 'Connect Spotify again.';
-      base.text = session.playerError || 'Spotify did not accept the current sign-in. Reconnect your account to keep listening in Beast.';
+      base.text = session.playerError || 'Spotify did not accept the current sign-in. Reconnect your account to keep listening in Hera.';
       base.buttons = `${actionButton({ action: 'connect', label: 'Reconnect Spotify', className: 'btn btn-accent btn-small', iconName: 'play', focusKey: 'reconnect-spotify', disabled: state.busy })}${actionButton({ action: 'reconnect-player', label: 'Try player again', className: 'btn btn-outline btn-small', iconName: 'refresh', focusKey: 'reconnect-player', disabled: state.busy })}${setupOpenButton()}`;
     } else if (code === 'rate_limited') {
       base.eyebrow = 'Slow down';
-      base.title = 'Spotify asked Beast to wait.';
+      base.title = 'Spotify asked Hera to wait.';
       base.text = session.playerError || 'Spotify rate-limited requests. Wait a moment, then try connecting the player again.';
     } else if (code === 'network_error') {
       base.eyebrow = 'Connection';
-      base.title = 'Beast could not reach Spotify.';
+      base.title = 'Hera could not reach Spotify.';
       base.text = session.playerError || 'Check your internet connection, then try again.';
     } else if (code === 'initialization_error') {
       base.eyebrow = 'WebView playback';
       base.title = 'In-app playback is unavailable here.';
       base.text =
         session.playerError ||
-        'Beast could not start Spotify playback in this WebView. Protected media or DRM may be unavailable on this PC.';
+        'Hera could not start Spotify playback in this WebView. Protected media or DRM may be unavailable on this PC.';
     }
     return panelMarkup({
       ...base,
@@ -300,7 +300,7 @@ export function createSpotifyViews(ctx) {
             <input type="range" class="spotify-range" min="0" max="100" step="1" value="${volume}" data-listening-volume data-focus-key="volume" aria-label="Volume" />
             <span class="fine" data-listening-volume-label>${volume}%</span>
           </label>
-          <button type="button" class="listening-device" data-action="open-settings" data-settings-section="spotify" title="Spotify output and player settings">${icon('devices', 14)}<span>Beast WebView</span></button>
+          <button type="button" class="listening-device" data-action="open-settings" data-settings-section="spotify" title="Spotify output and player settings">${icon('devices', 14)}<span>Hera WebView</span></button>
         </div>
       </div>
       ${errorHtml(state.actionError)}
@@ -329,28 +329,28 @@ export function createSpotifyViews(ctx) {
         )
         .join('')}</ol>`;
     }
-    const beastItems = state.beastQueue;
-    const beastContent = beastItems.length
-      ? `<ol class="spotify-queue-list">${beastItems
+    const heraItems = state.heraQueue;
+    const heraContent = heraItems.length
+      ? `<ol class="spotify-queue-list">${heraItems
           .map((track, index) => {
             const queueId = track.queueId || track.uri || String(index);
             const attrs = `data-listening-id="${esc(queueId)}"`;
-            return `<li class="spotify-queue-item beast-queue-item" data-queue-id="${esc(queueId)}">
+            return `<li class="spotify-queue-item hera-queue-item" data-queue-id="${esc(queueId)}">
               ${artMarkup({ imageUrl: track.imageUrl || '', title: track.title, toneKey: track.uri || String(index) })}
               <span class="spotify-queue-copy">
                 <strong>${esc(track.title || 'Untitled track')}</strong>
                 <small>${esc(artistNames(track.artists) || 'Spotify')}</small>
               </span>
               <span class="listening-queue-actions">
-                ${iconButton({ action: 'beast-queue-play', iconName: 'play', label: `Play ${track.title || 'track'} from Beast queue`, className: 'listening-icon-btn listening-queue-btn', focusKey: `beast-play-${index}`, attrs })}
-                ${iconButton({ action: 'beast-queue-up', iconName: 'chevronUp', label: `Move ${track.title || 'track'} up`, disabled: index === 0, className: 'listening-icon-btn listening-queue-btn', focusKey: `beast-up-${index}`, attrs })}
-                ${iconButton({ action: 'beast-queue-down', iconName: 'chevronDown', label: `Move ${track.title || 'track'} down`, disabled: index === beastItems.length - 1, className: 'listening-icon-btn listening-queue-btn', focusKey: `beast-down-${index}`, attrs })}
-                ${iconButton({ action: 'beast-queue-remove', iconName: 'close', label: `Remove ${track.title || 'track'} from Beast queue`, className: 'listening-icon-btn listening-queue-btn', focusKey: `beast-remove-${index}`, attrs })}
+                ${iconButton({ action: 'hera-queue-play', iconName: 'play', label: `Play ${track.title || 'track'} from Hera queue`, className: 'listening-icon-btn listening-queue-btn', focusKey: `hera-play-${index}`, attrs })}
+                ${iconButton({ action: 'hera-queue-up', iconName: 'chevronUp', label: `Move ${track.title || 'track'} up`, disabled: index === 0, className: 'listening-icon-btn listening-queue-btn', focusKey: `hera-up-${index}`, attrs })}
+                ${iconButton({ action: 'hera-queue-down', iconName: 'chevronDown', label: `Move ${track.title || 'track'} down`, disabled: index === heraItems.length - 1, className: 'listening-icon-btn listening-queue-btn', focusKey: `hera-down-${index}`, attrs })}
+                ${iconButton({ action: 'hera-queue-remove', iconName: 'close', label: `Remove ${track.title || 'track'} from Hera queue`, className: 'listening-icon-btn listening-queue-btn', focusKey: `hera-remove-${index}`, attrs })}
               </span>
             </li>`;
           })
           .join('')}</ol>`
-      : '<p class="spotify-queue-empty">Add songs to build your own Beast queue.</p>';
+      : '<p class="spotify-queue-empty">Add songs to build your own Hera queue.</p>';
     return `<aside class="spotify-queue listening-queue-panel" aria-label="Queue">
       <div class="spotify-queue-head">
         <p class="eyebrow">Queue</p>
@@ -359,14 +359,14 @@ export function createSpotifyViews(ctx) {
           <button type="button" class="link-btn" data-listening-action="toggle-queue" data-focus-key="queue-collapse" title="Collapse queue" aria-label="Collapse queue">${icon('close', 14)}</button>
         </div>
       </div>
-      <section class="listening-queue-section" aria-label="Beast queue">
-        <div class="listening-queue-subhead"><h3>Beast queue</h3><span class="fine">Plays in Beast order</span>${beastItems.length ? '<button type="button" class="link-btn" data-listening-action="beast-queue-clear" data-focus-key="beast-queue-clear" title="Clear Beast queue">Clear</button>' : ''}</div>
-        ${beastContent}
+      <section class="listening-queue-section" aria-label="Hera queue">
+        <div class="listening-queue-subhead"><h3>Hera queue</h3><span class="fine">Plays in Hera order</span>${heraItems.length ? '<button type="button" class="link-btn" data-listening-action="hera-queue-clear" data-focus-key="hera-queue-clear" title="Clear Hera queue">Clear</button>' : ''}</div>
+        ${heraContent}
       </section>
       <section class="listening-queue-section" aria-label="Spotify queue">
         <div class="listening-queue-subhead"><h3>Spotify queue</h3><span class="fine">Read-only</span></div>
         ${spotifyContent}
-        <details class="spotify-queue-help"><summary>Spotify queue limits</summary><p>Spotify lets Beast add tracks to the queue. Its API does not allow removing or reordering queued items. Use the Beast queue above to put tracks in your own order.</p></details>
+        <details class="spotify-queue-help"><summary>Spotify queue limits</summary><p>Spotify lets Hera add tracks to the queue. Its API does not allow removing or reordering queued items. Use the Hera queue above to put tracks in your own order.</p></details>
       </section>
     </aside>`;
   }
@@ -564,7 +564,7 @@ export function createSpotifyViews(ctx) {
     const titleAttr = canPlay ? `Play ${title}` : 'Player must be ready to play';
     const queueDisabled = canPlay && track.uri ? '' : 'disabled';
     const queueTitle = canPlay ? `Add ${title} to Spotify queue` : 'Player must be ready to add to queue';
-    const beastTitle = canPlay ? `Add ${title} to Beast queue` : 'Player must be ready to add to Beast queue';
+    const heraTitle = canPlay ? `Add ${title} to Hera queue` : 'Player must be ready to add to Hera queue';
     return `<li class="listening-track" data-listen-context="track" data-listen-track="${trackContextPayload(track)}" data-listen-context-uri="${esc(contextUri || '')}" data-listen-playlist-id="${esc(playlistId || '')}" title="Double-click to play">
       <span class="listening-track-index" aria-hidden="true">${numbered ? index + 1 : icon('music', 14)}</span>
       ${artMarkup({ imageUrl: track.imageUrl || track.album?.imageUrl || '', title, toneKey: track.uri || String(index) })}
@@ -576,7 +576,7 @@ export function createSpotifyViews(ctx) {
       <span class="listening-track-actions">
         <button type="button" class="listening-icon-btn" ${playAttrs} data-focus-key="play-${esc(track.id)}-${index}" aria-label="${esc(titleAttr)}" title="${esc(titleAttr)}" ${playDisabled}>${icon('play', 15)}</button>
         <button type="button" class="listening-icon-btn" data-listening-action="queue-add" data-listening-uri="${esc(track.uri)}" data-focus-key="queue-${esc(track.id)}-${index}" aria-label="${esc(queueTitle)}" title="${esc(queueTitle)}" ${queueDisabled}>${icon('plus', 15)}</button>
-        <button type="button" class="listening-icon-btn" data-listening-action="beast-queue-add" data-listening-track="${trackPayload(track)}" data-focus-key="beast-queue-${esc(track.id)}-${index}" aria-label="${esc(beastTitle)}" title="${esc(beastTitle)}" ${queueDisabled}>${icon('list', 15)}</button>
+        <button type="button" class="listening-icon-btn" data-listening-action="hera-queue-add" data-listening-track="${trackPayload(track)}" data-focus-key="hera-queue-${esc(track.id)}-${index}" aria-label="${esc(heraTitle)}" title="${esc(heraTitle)}" ${queueDisabled}>${icon('list', 15)}</button>
         ${externalIconButton(track.url, `Open ${title} in Spotify`, `open-${esc(track.id)}-${index}`)}
       </span>
     </li>`;
@@ -629,7 +629,7 @@ export function createSpotifyViews(ctx) {
     }
     if (detail.error) {
       const restricted = detail.error.code === 'playlist_restricted';
-      const title = restricted ? 'Spotify does not share this playlist\'s tracks.' : `Beast could not open this ${detail.type}.`;
+      const title = restricted ? 'Spotify does not share this playlist\'s tracks.' : `Hera could not open this ${detail.type}.`;
       const showRetry = !restricted && detail.error.code !== 'not_found';
       return `<div class="listening-results listening-detail">${back}
         <article class="spotify-panel listening-detail-error">
@@ -660,7 +660,7 @@ export function createSpotifyViews(ctx) {
             <div class="spotify-meta-actions">${externalButton(artist.url, 'Open in Spotify', 'btn btn-outline btn-small', 'external', 'artist-open')}</div>
           </div>
         </article>
-        <p class="spotify-panel-text listening-artist-note">Top tracks and related artist lists are not available through Spotify's current Web API access for this app. Open this artist in Spotify to explore their music. Songs and albums you search for or save in your library can still be played in Beast.</p>
+        <p class="spotify-panel-text listening-artist-note">Top tracks and related artist lists are not available through Spotify's current Web API access for this app. Open this artist in Spotify to explore their music. Songs and albums you search for or save in your library can still be played in Hera.</p>
       </div>`;
     }
     const meta = detail.type === 'playlist' ? data.playlist : data.album;
@@ -699,7 +699,7 @@ export function createSpotifyViews(ctx) {
         </div>
       </article>
       ${detail.type === 'playlist' ? '<p class="fine listening-count">Playlist tracks come from Spotify and are available only for playlists you own or collaborate on.</p>' : ''}
-      ${tracks.length ? `<ol class="listening-track-list listening-detail-tracks">${tracks.map((track, index) => trackRowHtml(track, { index, contextUri: meta.uri, numbered: true, playlistId: detail.type === 'playlist' ? meta.id : '' })).join('')}</ol>` : `<div class="listening-empty"><h3>No playable tracks returned.</h3><p class="spotify-panel-text">Spotify returned no tracks Beast can show here. The ${detail.type} may be empty, or it may contain episodes or unavailable items.</p></div>`}
+      ${tracks.length ? `<ol class="listening-track-list listening-detail-tracks">${tracks.map((track, index) => trackRowHtml(track, { index, contextUri: meta.uri, numbered: true, playlistId: detail.type === 'playlist' ? meta.id : '' })).join('')}</ol>` : `<div class="listening-empty"><h3>No playable tracks returned.</h3><p class="spotify-panel-text">Spotify returned no tracks Hera can show here. The ${detail.type} may be empty, or it may contain episodes or unavailable items.</p></div>`}
       ${loadMore}
     </div>`;
   }

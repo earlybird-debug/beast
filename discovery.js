@@ -682,7 +682,7 @@ export function buildPlan({ topics: rawTopics = [], image = null, ocrText = '', 
     );
   } else if (domain === 'unknown' && source === 'none') {
     reasons.push(
-      'beast did not find an anime/game subject or visual-design topic it can search with confidence. No automatic source was used, so the grid is not filled with unrelated stock images.'
+      'hera did not find an anime/game subject or visual-design topic it can search with confidence. No automatic source was used, so the grid is not filled with unrelated stock images.'
     );
   }
 
@@ -983,7 +983,7 @@ export function interpretItem({ item, store = { items: [], collections: [], shel
       }
     }
   } else if (!topics.length) {
-    uncertainties.push('beast could not read a clear subject from the title, tags, collection, or image. Add a topic chip with the series, character, or design subject.');
+    uncertainties.push('hera could not read a clear subject from the title, tags, collection, or image. Add a topic chip with the series, character, or design subject.');
   }
   if (image && palette && !addedExplicitStyle) {
     uncertainties.push('The style chip comes from local colour and contrast analysis, not from identifying the artwork itself.');

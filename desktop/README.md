@@ -1,20 +1,20 @@
-# Beast desktop
+# Hera desktop
 
-The Windows desktop app wraps the same local `server.js` and `public/` UI in a Tauri 2 window. It starts the bundled Node runtime on a free `127.0.0.1` port, stores data in `%LOCALAPPDATA%\com.beast.desktop\data`, and opens the app in a native window titled **beast**.
+The Windows desktop app wraps the same local `server.js` and `public/` UI in a Tauri 2 window. It starts the bundled Node runtime on a free `127.0.0.1` port, stores data in `%LOCALAPPDATA%\com.hera.desktop\data`, and opens the app in a native window titled **hera**.
 
 ## What the desktop wrapper adds
 
-- **Native window:** dark Windows title bar, resizable window, taskbar icon, and a single-instance lock so launching Beast again restores the existing window.
-- **Tray behavior:** closing with **X** hides Beast in the tray by default. The tray menu has **Open Beast**, **Reminders**, and **Quit**. **Quit** stops the local server and background work. You can turn off close-to-tray in Settings.
-- **Launch on startup:** Settings can add or remove Beast from the current user's Windows startup apps. No administrator rights are needed.
-- **Bundled local server:** Node.js, `server.js`, `discovery.js`, `device-scan.ps1`, `USER_CHANGELOG.md`, and `public/` are staged into the app resources. The server receives `BEAST_DATA_DIR`, `PORT`, and `HOST` from the launcher.
-- **Reminders:** a local scheduler shows Windows toasts for due reminders while Beast is running, including in the tray. Snooze, Done, and Open actions are supported.
+- **Native window:** dark Windows title bar, resizable window, taskbar icon, and a single-instance lock so launching Hera again restores the existing window.
+- **Tray behavior:** closing with **X** hides Hera in the tray by default. The tray menu has **Open Hera**, **Reminders**, and **Quit**. **Quit** stops the local server and background work. You can turn off close-to-tray in Settings.
+- **Launch on startup:** Settings can add or remove Hera from the current user's Windows startup apps. No administrator rights are needed.
+- **Bundled local server:** Node.js, `server.js`, `discovery.js`, `device-scan.ps1`, `USER_CHANGELOG.md`, and `public/` are staged into the app resources. The server receives `HERA_DATA_DIR`, `PORT`, and `HOST` from the launcher.
+- **Reminders:** a local scheduler shows Windows toasts for due reminders while Hera is running, including in the tray. Snooze, Done, and Open actions are supported.
 - **Devices and audio:** local Windows audio controls, saved audio profiles, and a read-only peripheral scan. Hardware is written only after an explicit user action.
-- **Games & Apps:** local Start Menu, Steam, and Epic discovery; launching allowed targets; optional per-game playtime tracking for apps launched through Beast.
+- **Games & Apps:** local Start Menu, Steam, and Epic discovery; launching allowed targets; optional per-game playtime tracking for apps launched through Hera.
 - **Updater:** signed GitHub Release updates, verified with the public key in `tauri.conf.json`. See [../docs/UPDATER.md](../docs/UPDATER.md).
-- **Listening (Spotify):** dedicated Rust commands handle Spotify OAuth PKCE, token storage, short-lived access tokens for the Web Playback SDK, allowlisted Web API actions, and the optional Soloist fallback. Live Listening uses a user-supplied Spotify Developer app Client ID and Spotify Premium. Spotify has not approved Beast; see [../docs/SPOTIFY.md](../docs/SPOTIFY.md).
-- **Secrets:** optional third-party keys use Windows Credential Manager. The webview-facing generic secret commands are limited to the Steam Web API key. Spotify uses dedicated commands and stores its refresh token under `beast:spotify-auth`. Email uses dedicated commands for tokens and the optional Google Desktop client secret (`beast:email:google-client-secret`); the secret is never returned to the page or written to data files, logs, or backups.
-- **Window navigation:** the window only navigates to the local Beast server origin. Other links open outside the app.
+- **Listening (Spotify):** dedicated Rust commands handle Spotify OAuth PKCE, token storage, short-lived access tokens for the Web Playback SDK, allowlisted Web API actions, and the optional Soloist fallback. Live Listening uses a user-supplied Spotify Developer app Client ID and Spotify Premium. Spotify has not approved Hera; see [../docs/SPOTIFY.md](../docs/SPOTIFY.md).
+- **Secrets:** optional third-party keys use Windows Credential Manager. The webview-facing generic secret commands are limited to the Steam Web API key. Spotify uses dedicated commands and stores its refresh token under `hera:spotify-auth`. Email uses dedicated commands for tokens and the optional Google Desktop client secret (`hera:email:google-client-secret`); the secret is never returned to the page or written to data files, logs, or backups.
+- **Window navigation:** the window only navigates to the local Hera server origin. Other links open outside the app.
 
 ## Build from source
 
@@ -29,7 +29,7 @@ Requirements:
 cd desktop
 npm install
 npm run prepare:runtime
-npx tauri build --no-bundle   # builds beast-desktop.exe only
+npx tauri build --no-bundle   # builds hera-desktop.exe only
 npx tauri build               # also builds the NSIS installer
 ```
 
@@ -55,21 +55,21 @@ ar rcs "$W64DEVKIT/lib/gcc/x86_64-w64-mingw32/<gcc-version>/libgcc_eh.a"
 - `updater.toml`: `updater_status`, `updater_check`, `updater_install`, `updater_progress`, `updater_take_completion`, `updater_restart`
 - `extras.toml`: clipboard, project picker, folder/settings open, manufacturer app checks, Steam key storage, audio controls, audio profile shortcuts, global shortcuts
 - `startup.toml`: `startup_status`, `set_startup_enabled`
-- Spotify commands (`spotify_*`, `spotify_sdk_*`) are declared in `build.rs` and their generated permissions are under `permissions/autogenerated/`. Spotify OAuth uses `beast:spotify-auth` and optional Soloist uses `beast:spotify-soloist-key` in Windows Credential Manager. Spotify has not reviewed or approved Beast.
+- Spotify commands (`spotify_*`, `spotify_sdk_*`) are declared in `build.rs` and their generated permissions are under `permissions/autogenerated/`. Spotify OAuth uses `hera:spotify-auth` and optional Soloist uses `hera:spotify-soloist-key` in Windows Credential Manager. Spotify has not reviewed or approved Hera.
 
-The window only loads the local Beast server origin. The server binds to loopback only.
+The window only loads the local Hera server origin. The server binds to loopback only.
 
 ## What gets packaged
 
 `prepare.mjs` stages these files into `src-tauri/runtime/`:
 
-- `node.exe` — copy of the Node runtime running `prepare.mjs` (`BEAST_NODE_PATH` overrides it)
-- `beast/server.js`
-- `beast/discovery.js`
-- `beast/device-scan.ps1`
-- `beast/USER_CHANGELOG.md`
-- `beast/build-info.json`
-- `beast/package.json`
-- `beast/public/`
+- `node.exe` — copy of the Node runtime running `prepare.mjs` (`HERA_NODE_PATH` overrides it)
+- `hera/server.js`
+- `hera/discovery.js`
+- `hera/device-scan.ps1`
+- `hera/USER_CHANGELOG.md`
+- `hera/build-info.json`
+- `hera/package.json`
+- `hera/public/`
 
-Tauri bundles `src-tauri/runtime/**/*` as app resources. Logs go to `%LOCALAPPDATA%\com.beast.desktop\data\desktop.log`. The release page is <https://github.com/earlybird-debug/beast/releases>.
+Tauri bundles `src-tauri/runtime/**/*` as app resources. Logs go to `%LOCALAPPDATA%\com.hera.desktop\data\desktop.log`. The release page is <https://github.com/earlybird-debug/hera/releases>.

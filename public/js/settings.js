@@ -87,7 +87,7 @@ const SETTINGS_PAGES = [
   {
     id: 'modules',
     label: 'Modules & Home',
-    hint: 'What beast shows',
+    hint: 'What hera shows',
     icon: 'grid',
     sections: ['settings-modules'],
   },
@@ -333,24 +333,24 @@ export function openSettingsModal(trigger = null, { slot = null, section = null,
         <div class="settings-section-head">
           <div>
             <p class="eyebrow">Tray <span class="eyebrow-slash">/</span> Close behavior</p>
-            <h3 id="settings-tray-title">When you close the beast window</h3>
+            <h3 id="settings-tray-title">When you close the hera window</h3>
           </div>
         </div>
         <label class="switch-row" for="settings-close-to-tray">
           <span class="switch-copy">
-            <span class="switch-title">Hide beast in the Windows tray</span>
-            <span class="switch-desc">On by default. Closing the window hides beast in the Windows system tray and leaves it running, so reminders and timers stay active. Turn this off to make the close button fully exit beast and stop background work.</span>
+            <span class="switch-title">Hide hera in the Windows tray</span>
+            <span class="switch-desc">On by default. Closing the window hides hera in the Windows system tray and leaves it running, so reminders and timers stay active. Turn this off to make the close button fully exit hera and stop background work.</span>
           </span>
           <span class="switch-control">
             <input type="checkbox" id="settings-close-to-tray" role="switch" ${settings.closeToTray !== false ? 'checked' : ''} />
             <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
           </span>
         </label>
-        <p class="field-help">Closing the window with <strong>X</strong> hides Beast in the tray, so it keeps running. Choosing <strong>Quit</strong> in the tray menu fully exits Beast and stops its background work, including reminders and timers. Opening Beast again from the tray (<strong>Open Beast</strong>), Start Menu, or Windows Search brings the existing window back.</p>
-        <label class="switch-row" for="settings-launch-on-startup" data-settings-keywords="startup launch boot windows apps launch beast windows starts autostart">
+        <p class="field-help">Closing the window with <strong>X</strong> hides Hera in the tray, so it keeps running. Choosing <strong>Quit</strong> in the tray menu fully exits Hera and stops its background work, including reminders and timers. Opening Hera again from the tray (<strong>Open Hera</strong>), Start Menu, or Windows Search brings the existing window back.</p>
+        <label class="switch-row" for="settings-launch-on-startup" data-settings-keywords="startup launch boot windows apps launch hera windows starts autostart">
           <span class="switch-copy">
-            <span class="switch-title">Launch beast when Windows starts</span>
-            <span class="switch-desc">${isDesktop() ? 'Adds beast to your Windows startup apps for this account. No administrator rights are needed. Turn this off to remove it from startup.' : 'Available in the Windows desktop app.'}</span>
+            <span class="switch-title">Launch hera when Windows starts</span>
+            <span class="switch-desc">${isDesktop() ? 'Adds hera to your Windows startup apps for this account. No administrator rights are needed. Turn this off to remove it from startup.' : 'Available in the Windows desktop app.'}</span>
           </span>
           <span class="switch-control">
             <input type="checkbox" id="settings-launch-on-startup" role="switch" ${settings.launchOnStartup === true ? 'checked' : ''} ${isDesktop() ? '' : 'disabled'} />
@@ -1373,8 +1373,8 @@ export function openSettingsModal(trigger = null, { slot = null, section = null,
             applyAppPreferences();
             showToast(
               next
-                ? 'Closing the window will hide beast in the Windows tray while reminders stay active.'
-                : 'Closing the window will fully exit beast and stop its background work.'
+                ? 'Closing the window will hide hera in the Windows tray while reminders stay active.'
+                : 'Closing the window will fully exit hera and stop its background work.'
             );
           } catch (error) {
             trayInput.checked = !next;
@@ -1422,8 +1422,8 @@ export function openSettingsModal(trigger = null, { slot = null, section = null,
             if (signal.aborted || startupSeq !== toggleSeq) return;
             showToast(
               enabled
-                ? 'beast will launch when you sign in to Windows.'
-                : 'beast will no longer launch when you sign in to Windows.'
+                ? 'hera will launch when you sign in to Windows.'
+                : 'hera will no longer launch when you sign in to Windows.'
             );
           } catch (error) {
             if (signal.aborted || startupSeq !== toggleSeq) return;
@@ -1456,7 +1456,7 @@ export function openSettingsModal(trigger = null, { slot = null, section = null,
       bindModulesSettings(layer, signal, active);
       bindGlobalShortcutSettings(layer, signal, active);
       bindSteamSettings(layer, signal, active, {
-        onChanged: () => window.dispatchEvent(new CustomEvent('beast:steam-changed')),
+        onChanged: () => window.dispatchEvent(new CustomEvent('hera:steam-changed')),
       });
       bindSpotifySettings(layer, signal, active);
       bindPrivacySettings(layer, signal);

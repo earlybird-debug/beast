@@ -7,7 +7,7 @@ const SIZE = 256;
 
 export function appIconSettingsMarkup() {
   return `<section class="settings-section" id="settings-app-icon" aria-labelledby="settings-app-icon-title">
-    <div class="settings-section-head"><div><p class="eyebrow">07 <span class="eyebrow-slash">/</span> App icon</p><h3 id="settings-app-icon-title">Change the beast icon</h3></div><span class="fine">PNG or JPG</span></div>
+    <div class="settings-section-head"><div><p class="eyebrow">07 <span class="eyebrow-slash">/</span> App icon</p><h3 id="settings-app-icon-title">Change the hera icon</h3></div><span class="fine">PNG or JPG</span></div>
     <p class="settings-lede">Choose an image, then crop it to a square. The running window and taskbar update when you apply it. The executable and installer keep the built-in icon unless rebuilt with new icon assets; a pinned taskbar shortcut may need to be refreshed or re-pinned by Windows.</p>
     <div class="app-icon-editor">
       <div class="app-icon-preview-wrap"><canvas id="settings-icon-canvas" width="${SIZE}" height="${SIZE}" aria-label="Square app icon preview"></canvas><span class="fine">256 × 256 crop · small-size check</span><span class="app-icon-small" aria-hidden="true"><canvas id="settings-icon-small-48" width="48" height="48"></canvas><canvas id="settings-icon-small-32" width="32" height="32"></canvas><canvas id="settings-icon-small-16" width="16" height="16"></canvas></span></div>

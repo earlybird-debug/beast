@@ -121,7 +121,7 @@ pub(super) fn validate_public_http_url(raw: &str) -> Result<url::Url, EmailError
     {
         return Err(EmailError::new(
             "invalid_url",
-            "Beast only loads images from public web addresses.",
+            "Hera only loads images from public web addresses.",
         ));
     }
     Ok(url)
@@ -160,7 +160,7 @@ pub(super) fn is_public_ip(ip: IpAddr) -> bool {
 
 /// Validate the URL host and return the resolved public addresses for DNS pinning.
 pub(super) fn ensure_public_host(url: &url::Url) -> Result<Option<(String, Vec<SocketAddr>)>, EmailError> {
-    let blocked = || EmailError::new("blocked_url", "Beast only loads images from public web addresses.");
+    let blocked = || EmailError::new("blocked_url", "Hera only loads images from public web addresses.");
     match url.host() {
         Some(url::Host::Ipv4(ip)) => {
             if is_public_ip(IpAddr::V4(ip)) {
@@ -214,7 +214,7 @@ pub async fn email_fetch_image(
     for _ in 0..=3 {
         let pinned = ensure_public_host(&current)?;
         let mut builder = reqwest::Client::builder()
-            .user_agent(format!("Beast/{} (Windows; Tauri)", env!("CARGO_PKG_VERSION")))
+            .user_agent(format!("Hera/{} (Windows; Tauri)", env!("CARGO_PKG_VERSION")))
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(25))
             .redirect(Policy::none())
@@ -317,7 +317,7 @@ pub fn email_open_external(url: String) -> Result<Value, EmailError> {
         _ => {
             return Err(EmailError::new(
                 "invalid_url",
-                "Beast can only open web and email links.",
+                "Hera can only open web and email links.",
             ))
         }
     }

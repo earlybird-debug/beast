@@ -12,7 +12,7 @@ export const EXTERNAL_HOSTS = new Set([
   'github.com',
 ]);
 export const DASHBOARD_URL = 'https://developer.spotify.com/dashboard';
-export const SPOTIFY_GUIDE_URL = 'https://github.com/earlybird-debug/beast/blob/main/docs/SPOTIFY.md';
+export const SPOTIFY_GUIDE_URL = 'https://github.com/earlybird-debug/hera/blob/main/docs/SPOTIFY.md';
 export const LIBRARY_TABS = [
   ['playlists', 'Playlists'],
   ['tracks', 'Songs'],
@@ -121,7 +121,7 @@ export function errorHtml(error) {
 
 export function artMarkup({ imageUrl, title, toneKey, large = false }) {
   const src = coverProxyUrl(imageUrl);
-  const tone = hashIndex(toneKey || title || 'beast', 4);
+  const tone = hashIndex(toneKey || title || 'hera', 4);
   const classes = ['spotify-art', 'spotify-art--tone-' + tone];
   if (large) classes.push('spotify-art--large');
   if (src) {

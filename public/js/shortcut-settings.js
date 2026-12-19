@@ -57,13 +57,13 @@ function referenceMarkup(shortcuts, disabled, settings, labels) {
   const groups = [
     ...FIXED_SHORTCUT_REFERENCE,
     {
-      group: 'Inside Beast',
-      note: 'These work while Beast has focus. Opening shelf keys are optional and follow each shelf by slot when it is renamed.',
+      group: 'Inside Hera',
+      note: 'These work while Hera has focus. Opening shelf keys are optional and follow each shelf by slot when it is renamed.',
       rows: ALL_SHORTCUT_ACTIONS.map((action) => [keyText(action.id, shortcuts, disabled), shortcutLabel(action, labels)]),
     },
     {
       group: 'Windows global shortcuts (optional)',
-      note: 'These work from other apps, even while Beast is hidden in the tray. Change them in the Windows global shortcuts section below.',
+      note: 'These work from other apps, even while Hera is hidden in the tray. Change them in the Windows global shortcuts section below.',
       rows: [
         [globalShortcuts.commandPalette || 'Ctrl+Alt+Space', 'Command palette'],
         [globalShortcuts.quickCapture || 'Ctrl+Alt+C', 'Quick capture from clipboard'],
@@ -126,12 +126,12 @@ export function shortcutSettingsMarkup(settings) {
       </div>
       <span class="fine">Saved with this library</span>
     </div>
-    <p class="settings-lede">Pick keys for actions inside Beast. Shortcuts are ignored while you type in a field. beast checks for duplicates and for keys used by text editing, Windows, or the browser before it saves. Opening shelf shortcuts are optional and start unset.</p>
-    <p class="shortcut-scope-note">${icon('keyboard', 14)} <span><strong>Inside Beast</strong> shortcuts work only while Beast has focus. Optional <strong>Windows global shortcuts</strong> work from other apps and are configured separately below.</span></p>
+    <p class="settings-lede">Pick keys for actions inside Hera. Shortcuts are ignored while you type in a field. hera checks for duplicates and for keys used by text editing, Windows, or the browser before it saves. Opening shelf shortcuts are optional and start unset.</p>
+    <p class="shortcut-scope-note">${icon('keyboard', 14)} <span><strong>Inside Hera</strong> shortcuts work only while Hera has focus. Optional <strong>Windows global shortcuts</strong> work from other apps and are configured separately below.</span></p>
     <div class="shortcut-manager" id="shortcut-manager">
       <div class="shortcut-group-head">
-        <h4>Inside Beast</h4>
-        <span>Open pages and run common actions while Beast is focused</span>
+        <h4>Inside Hera</h4>
+        <span>Open pages and run common actions while Hera is focused</span>
       </div>
       ${SHORTCUT_ACTIONS.map((action) => rowMarkup(action, shortcuts, disabled, labels)).join('')}
       <div class="shortcut-group-head">
@@ -371,7 +371,7 @@ export function bindShortcutSettings(layer, signal, active) {
         ALL_SHORTCUT_ACTIONS.forEach((action) => renderRow(action.id));
         renderReference();
         showToast('Keyboard shortcuts saved.');
-        setStatus('Saved. Changes apply right away inside Beast.');
+        setStatus('Saved. Changes apply right away inside Hera.');
       } catch (error) {
         showError(error?.message || 'Could not save the shortcuts. Try again.');
       } finally {

@@ -1,4 +1,4 @@
-# Read-only list of connected peripherals for beast's Devices & Peripherals page.
+# Read-only list of connected peripherals for hera's Devices & Peripherals page.
 # It never changes settings, never includes serial numbers or full device paths,
 # and returns only name, maker, class, connection type, and vendor/product IDs.
 $ErrorActionPreference = 'SilentlyContinue'

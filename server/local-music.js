@@ -1,4 +1,4 @@
-/* Beast server module: localMusic. Split from server.js; behavior preserved. */
+/* Hera server module: localMusic. Split from server.js; behavior preserved. */
 import path from 'node:path';
 
 import { mkdir, open, readFile, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
@@ -250,7 +250,7 @@ export async function scanLocalMusicRoot(rootPath, kind) {
     if (!info.isFile()) throw new HttpError(400, 'Choose an audio file, not a folder.');
     const ext = path.extname(resolved).toLowerCase();
     if (!LOCAL_AUDIO_TYPES.has(ext)) {
-      throw new HttpError(400, 'Beast plays MP3, M4A/AAC, WAV, FLAC, OGG, and Opus files.');
+      throw new HttpError(400, 'Hera plays MP3, M4A/AAC, WAV, FLAC, OGG, and Opus files.');
     }
     return { root: { path: resolved, kind: 'file', addedAt: new Date().toISOString() }, files: [resolved] };
   }
@@ -273,7 +273,7 @@ export async function scanLocalMusicRoot(rootPath, kind) {
       if (entry.name.startsWith('.') || entry.isSymbolicLink()) continue;
       entriesSeen += 1;
       if (entriesSeen > LOCAL_MUSIC_MAX_ENTRIES || files.length >= LOCAL_MUSIC_MAX_TRACKS) {
-        throw new HttpError(400, `That folder is too large. Beast scans at most ${LOCAL_MUSIC_MAX_TRACKS} audio files per import.`);
+        throw new HttpError(400, `That folder is too large. Hera scans at most ${LOCAL_MUSIC_MAX_TRACKS} audio files per import.`);
       }
       const full = path.join(current.dir, entry.name);
       if (entry.isDirectory()) {

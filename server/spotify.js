@@ -1,4 +1,4 @@
-/* Beast server module: spotify. Split from server.js; behavior preserved. */
+/* Hera server module: spotify. Split from server.js; behavior preserved. */
 
 import { HttpError } from './core.js';
 
@@ -26,7 +26,7 @@ export function createSpotifyDemoState() {
     volume: 62,
     is_active: true,
     logged_in: true,
-    device_name: 'Beast Demo',
+    device_name: 'Hera Demo',
     options: { shuffle: false, repeat: 'off' },
   };
 }
@@ -121,9 +121,9 @@ export function spotifyDemoSnapshot(state, now = Date.now()) {
     status: state.status,
     item: spotifyDemoEntity(track),
     context: {
-      uri: 'spotify:playlist:beast-demo-queue',
+      uri: 'spotify:playlist:hera-demo-queue',
       entity_type: 'playlist',
-      decorations: { identity: { name: 'Beast demo queue' } },
+      decorations: { identity: { name: 'Hera demo queue' } },
     },
     position: { ...state.position },
     volume: state.volume,

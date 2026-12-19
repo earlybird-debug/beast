@@ -74,7 +74,7 @@ function isDesktop() {
 
 async function invokeTauri(command, args = {}) {
   const invoke = window.__TAURI_INTERNALS__?.invoke || window.__TAURI__?.core?.invoke;
-  if (typeof invoke !== 'function') throw new Error('This action works in the beast desktop app.');
+  if (typeof invoke !== 'function') throw new Error('This action works in the hera desktop app.');
   return invoke(command, args);
 }
 
@@ -91,7 +91,7 @@ export async function loadLauncher() {
         const old = previous.find((item) => item.id === entry.id);
         const playtime = document.querySelector(`[data-launcher-playtime="${CSS.escape(entry.id)}"]`);
         if (playtime) {
-          playtime.textContent = `Beast time: ${entry.playtimeMs ? formatPlaytime(entry.playtimeMs) : old ? formatPlaytime(old.playtimeMs) : 'Not tracked yet'}`;
+          playtime.textContent = `Hera time: ${entry.playtimeMs ? formatPlaytime(entry.playtimeMs) : old ? formatPlaytime(old.playtimeMs) : 'Not tracked yet'}`;
         }
         if (entry.lastPlayedAt) {
           let lastPlayed = document.querySelector(`[data-launcher-lastplayed="${CSS.escape(entry.id)}"]`);
@@ -176,7 +176,7 @@ function cardMarkup(entry) {
       </div>
       <p class="launcher-target" title="${esc(entry.target)}">${esc(targetLabel(entry))}</p>
       <div class="launcher-meta">
-        <span data-launcher-playtime="${esc(entry.id)}">Beast time: ${entry.playtimeMs ? formatPlaytime(entry.playtimeMs) : 'Not tracked yet'}</span>
+        <span data-launcher-playtime="${esc(entry.id)}">Hera time: ${entry.playtimeMs ? formatPlaytime(entry.playtimeMs) : 'Not tracked yet'}</span>
         ${entry.lastPlayedAt ? `<span data-launcher-lastplayed="${esc(entry.id)}">Last played ${esc(formatRelative(entry.lastPlayedAt))}</span>` : ''}
         ${steam ? `<span>Steam: ${esc(formatPlaytime(steam.playtimeForever * 60000))} total${steam.playtimeTwoWeeks ? ` · ${esc(formatPlaytime(steam.playtimeTwoWeeks * 60000))} recent` : ''}${steamLastPlayed ? ` · last ${esc(steamLastPlayed)}` : ''}${friendsPlaying ? ` · ${friendsPlaying} ${friendsPlaying === 1 ? 'friend' : 'friends'} playing` : ''}</span>` : entry.steamAppId && state.steamStats ? '<span>Steam: not in owned games or hidden</span>' : ''}
       </div>
@@ -194,7 +194,7 @@ function cardMarkup(entry) {
 function steamSummaryMarkup() {
   const stats = state.steamStats;
   if (!stats) {
-    return `<div class="steam-summary"><span>${icon('gamepad', 14)} Steam stats are optional. Add your own Web API key in Settings to see Steam playtime and friend activity alongside Beast-tracked time.</span><button type="button" class="link-btn" data-steam-open>Set up Steam</button></div>`;
+    return `<div class="steam-summary"><span>${icon('gamepad', 14)} Steam stats are optional. Add your own Web API key in Settings to see Steam playtime and friend activity alongside Hera-tracked time.</span><button type="button" class="link-btn" data-steam-open>Set up Steam</button></div>`;
   }
   const friends = stats.friends || {};
   const online = Array.isArray(friends.online) ? friends.online : [];
@@ -238,7 +238,7 @@ export function launcherMarkup() {
         <button type="button" class="btn btn-accent btn-small" data-launcher-add>${icon('plus', 15)} Add game or app</button>
       </div>
     </header>
-    <p class="launcher-lede">A shortcut catalog for games and programs. beast launches them where they are; it does not move, install, or change them. Use <strong>Find installed games</strong> to look in common, limited places on this PC.</p>
+    <p class="launcher-lede">A shortcut catalog for games and programs. hera launches them where they are; it does not move, install, or change them. Use <strong>Find installed games</strong> to look in common, limited places on this PC.</p>
     ${steamSummaryMarkup()}
     ${state.launcher.error ? `<p class="form-error" role="alert">${esc(state.launcher.error)} <button type="button" class="link-btn" data-launcher-retry>Try again</button></p>` : ''}
     ${total ? `<div class="launcher-filters" role="group" aria-label="Filter Games & Apps">
@@ -296,7 +296,7 @@ export async function launchEntry(id, trigger) {
     return;
   }
   if (!isDesktop()) {
-    showToast('Launching programs works in the beast desktop app. This browser tab keeps the catalog only.', { duration: 6500 });
+    showToast('Launching programs works in the hera desktop app. This browser tab keeps the catalog only.', { duration: 6500 });
     return;
   }
   try {
@@ -448,7 +448,7 @@ function suggestionRowMarkup(suggestion, index, existingTargets) {
 
 function openGameScan(trigger = null) {
   if (!isDesktop()) {
-    showToast('Finding installed games works in the beast desktop app. This browser tab can only add entries manually.', { duration: 6500 });
+    showToast('Finding installed games works in the hera desktop app. This browser tab can only add entries manually.', { duration: 6500 });
     return;
   }
   const html = `<section class="modal sheet-modal launcher-scan-modal" role="dialog" aria-modal="true" aria-labelledby="launcher-scan-title">
@@ -462,7 +462,7 @@ function openGameScan(trigger = null) {
     <div class="sheet-body launcher-scan-body">
       <div class="launcher-scan-note">
         ${icon('shield', 17)}
-        <p>beast checks only <strong>Start Menu shortcuts</strong> and recognized <strong>Steam</strong> and <strong>Epic Games</strong> library records on this PC. It does not scan your whole computer, upload file paths, or change, move, install, or launch anything while scanning. Nothing is added until you tick it and choose <strong>Add selected</strong>.</p>
+        <p>hera checks only <strong>Start Menu shortcuts</strong> and recognized <strong>Steam</strong> and <strong>Epic Games</strong> library records on this PC. It does not scan your whole computer, upload file paths, or change, move, install, or launch anything while scanning. Nothing is added until you tick it and choose <strong>Add selected</strong>.</p>
       </div>
       <div id="launcher-scan-state" class="launcher-scan-state" aria-live="polite"></div>
     </div>
@@ -721,9 +721,9 @@ export function openLauncherEditor(entry = null, trigger = null) {
         <span class="field-label">Shortcut, executable, or launcher link</span>
         <div class="launcher-target-row">
           <input id="launcher-target" type="text" maxlength="2048" autocomplete="off" spellcheck="false" placeholder="C:\\Games\\Example\\game.exe, a .lnk shortcut, or steam://…" value="${esc(draft.target)}" />
-          <button type="button" class="btn btn-outline btn-small" id="launcher-choose-file" ${desktop ? '' : 'disabled title="File picker works in the beast desktop app"'}>${icon('folder', 14)} Choose file…</button>
+          <button type="button" class="btn btn-outline btn-small" id="launcher-choose-file" ${desktop ? '' : 'disabled title="File picker works in the hera desktop app"'}>${icon('folder', 14)} Choose file…</button>
         </div>
-        <span class="field-help">${desktop ? 'Choose a .lnk shortcut or .exe, or paste a path. beast only launches it; it never moves or changes the program.' : 'In the desktop app you can pick a .lnk shortcut or .exe. In this browser tab, paste a path or launcher link.'}</span>
+        <span class="field-help">${desktop ? 'Choose a .lnk shortcut or .exe, or paste a path. hera only launches it; it never moves or changes the program.' : 'In the desktop app you can pick a .lnk shortcut or .exe. In this browser tab, paste a path or launcher link.'}</span>
       </div>
       <div class="launcher-link-row">
         <label class="field">
@@ -756,7 +756,7 @@ export function openLauncherEditor(entry = null, trigger = null) {
             <button type="button" class="btn btn-outline btn-small" id="launcher-cover-adjust" ${draft.cover ? '' : 'hidden'}>Adjust cover</button>
             <button type="button" class="btn btn-quiet btn-small" id="launcher-cover-remove" ${draft.cover ? '' : 'hidden'}>Remove</button>
           </div>
-          <span class="field-help">A copy is saved in beast’s app-data folder. Your original file is not changed.</span>
+          <span class="field-help">A copy is saved in hera’s app-data folder. Your original file is not changed.</span>
         </div>
         <div class="launcher-media-field">
           <span class="field-label">Small icon</span>

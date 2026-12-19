@@ -514,9 +514,9 @@ pub(super) fn lock_sessions(state: &EmailState) -> Result<std::sync::MutexGuard<
 
 pub(super) fn data_dir(app: &tauri::AppHandle) -> Result<PathBuf, EmailError> {
     let dir = crate::data_dir_for(app)
-        .ok_or_else(|| EmailError::new("data_dir", "Could not find Beast's data folder."))?;
+        .ok_or_else(|| EmailError::new("data_dir", "Could not find Hera's data folder."))?;
     fs::create_dir_all(&dir)
-        .map_err(|_| EmailError::new("data_dir", "Could not open Beast's data folder."))?;
+        .map_err(|_| EmailError::new("data_dir", "Could not open Hera's data folder."))?;
     Ok(dir)
 }
 

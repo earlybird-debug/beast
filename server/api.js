@@ -1,4 +1,4 @@
-/* Beast server module: api. Split from server.js; behavior preserved. */
+/* Hera server module: api. Split from server.js; behavior preserved. */
 import path from 'node:path';
 
 import { createReadStream, renameSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -372,7 +372,7 @@ export async function handleApi(req, res, url) {
         if (!info?.isFile()) throw new HttpError(400, 'That audio file does not exist.');
         const ext = path.extname(resolved).toLowerCase();
         if (!LOCAL_AUDIO_TYPES.has(ext)) {
-          throw new HttpError(400, 'Beast plays MP3, M4A/AAC, WAV, FLAC, OGG, and Opus files.');
+          throw new HttpError(400, 'Hera plays MP3, M4A/AAC, WAV, FLAC, OGG, and Opus files.');
         }
         const lower = resolved.toLowerCase();
         if (store.tracks.some((entry) => entry.id !== id && entry.path.toLowerCase() === lower)) {
@@ -682,7 +682,7 @@ export async function handleApi(req, res, url) {
       }
       const ext = path.extname(resolved).toLowerCase();
       if (!LOCAL_AUDIO_TYPES.has(ext)) {
-        sendError(res, 400, 'Beast plays MP3, M4A/AAC, WAV, FLAC, OGG, and Opus files.');
+        sendError(res, 400, 'Hera plays MP3, M4A/AAC, WAV, FLAC, OGG, and Opus files.');
         return;
       }
       const lower = resolved.toLowerCase();
@@ -2267,9 +2267,9 @@ export async function handleApi(req, res, url) {
 
     if (method === 'GET' && pathname === '/api/export') {
       const format = url.searchParams.get('format');
-      if (format === 'archive' || format === 'beastbackup') {
+      if (format === 'archive' || format === 'herabackup' || format === 'beastbackup') {
         const { manifest, entries } = await collectArchiveSource();
-        const filename = `beast-backup-${new Date().toISOString().slice(0, 10)}${BACKUP_ARCHIVE_EXTENSION}`;
+        const filename = `hera-backup-${new Date().toISOString().slice(0, 10)}${BACKUP_ARCHIVE_EXTENSION}`;
         res.writeHead(200, {
           'Content-Type': 'application/gzip',
           'Content-Disposition': `attachment; filename="${filename}"`,
@@ -2287,7 +2287,7 @@ export async function handleApi(req, res, url) {
         return;
       }
       const backup = await buildBackupPayload();
-      const filename = `beast-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      const filename = `hera-backup-${new Date().toISOString().slice(0, 10)}.json`;
       const body = JSON.stringify(backup);
       res.writeHead(200, {
         'Content-Type': 'application/json; charset=utf-8',
@@ -2354,7 +2354,7 @@ export async function handleApi(req, res, url) {
       try {
         const manifest = await readArchiveManifest(staged.path);
         const validated = validateArchiveManifest(manifest);
-        let name = 'beast-backup.beastbackup';
+        let name = 'hera-backup.herabackup';
         const rawHeader = req.headers['x-file-name'];
         if (typeof rawHeader === 'string' && rawHeader) {
           try {
@@ -2426,7 +2426,7 @@ export async function handleApi(req, res, url) {
     if (method === 'POST' && pathname === '/api/import') {
       const backup = await readJson(req, LIMITS.import);
       if (!isValidBackupObject(backup)) {
-        sendError(res, 400, 'This file is not a beast backup.');
+        sendError(res, 400, 'This file is not a hera backup.');
         return;
       }
 

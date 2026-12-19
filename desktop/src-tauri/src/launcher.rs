@@ -90,7 +90,7 @@ fn launch_windows(
 
     // Launch .exe/.com programs (and shortcuts that resolve to them) with
     // Explorer as the parent process. This keeps Windows Task Manager from
-    // grouping the game and its child processes under beast.
+    // grouping the game and its child processes under hera.
     if let Some(spec) = direct_launch_spec(path, &ext, &params, &directory) {
         if launch_with_explorer_parent(&spec).is_ok() {
             return Ok(());
@@ -261,7 +261,7 @@ fn launch_with_explorer_parent(spec: &DirectLaunch) -> Result<(), String> {
     };
 
     // CreateProcessW is gated behind the Win32_Security feature in the windows
-    // crate because of its SECURITY_ATTRIBUTES parameters. Beast does not use
+    // crate because of its SECURITY_ATTRIBUTES parameters. Hera does not use
     // those parameters, so call the same kernel32 entry point directly to avoid
     // enabling an extra dependency feature for one call.
     #[link(name = "kernel32")]
@@ -354,7 +354,7 @@ fn launch_with_explorer_parent(spec: &DirectLaunch) -> Result<(), String> {
         }
         let program_wide = wide(&program_text);
         let mut command_wide = wide(&command_line);
-        // A direct launch inherits Beast's current folder when no working
+        // A direct launch inherits Hera's current folder when no working
         // folder is set. Use the program's own folder, like Explorer does.
         let fallback_directory = spec
             .program

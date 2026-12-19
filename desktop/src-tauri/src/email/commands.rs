@@ -451,7 +451,7 @@ pub async fn email_disconnect(
     let (permissions_url, message) = if account.provider == "microsoft" {
         (
             MS_PERMISSIONS_URL,
-            "Disconnected locally. Tokens, cached mail, and the account record were removed from Beast. To remove Microsoft's app permission too, use the Microsoft account permissions page.".to_string(),
+            "Disconnected locally. Tokens, cached mail, and the account record were removed from Hera. To remove Microsoft's app permission too, use the Microsoft account permissions page.".to_string(),
         )
     } else if revoked {
         (
@@ -461,7 +461,7 @@ pub async fn email_disconnect(
     } else {
         (
             GOOGLE_PERMISSIONS_URL,
-            "Disconnected locally. Tokens, cached mail, and the account record were removed from Beast. Revoke access at Google Account permissions if Google still lists Beast.".to_string(),
+            "Disconnected locally. Tokens, cached mail, and the account record were removed from Hera. Revoke access at Google Account permissions if Google still lists Hera.".to_string(),
         )
     };
     Ok(DisconnectResponse {

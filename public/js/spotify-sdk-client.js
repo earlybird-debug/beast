@@ -1,4 +1,4 @@
-/* Client-side wrapper for Beast's Rust-owned Spotify OAuth and Web API commands.
+/* Client-side wrapper for Hera's Rust-owned Spotify OAuth and Web API commands.
    Only short-lived access tokens pass through the WebView, and only to the official SDK callback.
    Refresh tokens and Client Secrets never reach this file or the page. */
 

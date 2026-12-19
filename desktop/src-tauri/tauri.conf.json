@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "beast",
-  "version": "0.3.7",
-  "identifier": "com.beast.desktop",
+  "productName": "hera",
+  "version": "0.3.8",
+  "identifier": "com.hera.desktop",
   "build": {
     "frontendDist": "frontend"
   },
@@ -18,7 +18,7 @@
     "createUpdaterArtifacts": true,
     "category": "Productivity",
     "shortDescription": "A calm, local-first home for links, images, and passing thoughts.",
-    "longDescription": "beast keeps links, images, and passing thoughts on this device. The desktop app starts the local beast server and opens it in its own window.",
+    "longDescription": "hera keeps links, images, and passing thoughts on this device. The desktop app starts the local hera server and opens it in its own window.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -39,7 +39,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IERFQjgwNTU2QUE2Njg3NjEKUldSaGgyYXFWZ1c0M29uVURxYmNPVEdpRUk3aTRMUlk2VjhZN2F0UFVVOEprRkg0bWdHa1VDNjEK",
       "endpoints": [
-        "https://github.com/earlybird-debug/beast/releases/latest/download/latest.json"
+        "https://github.com/earlybird-debug/hera/releases/latest/download/latest.json"
       ],
       "windows": {
         "installMode": "passive"

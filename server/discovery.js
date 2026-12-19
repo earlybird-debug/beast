@@ -1,4 +1,4 @@
-/* Beast server module: discovery. Split from server.js; behavior preserved. */
+/* Hera server module: discovery. Split from server.js; behavior preserved. */
 
 import { readFileSync } from 'node:fs';
 
@@ -400,7 +400,7 @@ export async function searchPinterestPins(plan, page, env) {
   const query = plan.openverseQuery || '';
   const token = env.PINTEREST_ACCESS_TOKEN;
   if (!token) {
-    throw new Error('Pinterest is not connected. Add a token in Settings → Pinterest or set PINTEREST_ACCESS_TOKEN on the beast server, then try again.');
+    throw new Error('Pinterest is not connected. Add a token in Settings → Pinterest or set PINTEREST_ACCESS_TOKEN on the hera server, then try again.');
   }
   if (!query) {
     throw new Error('Add a series, character, or specific topic chip before searching Pinterest.');
@@ -482,7 +482,7 @@ export async function runDiscoverySearch({ plan, page, forcedSource = '' }) {
       results: [],
       cached: false,
       warning:
-        'Pinterest is not connected. Add a token in Settings → Pinterest or set PINTEREST_ACCESS_TOKEN on the beast server, then try again. beast does not scrape Pinterest.',
+        'Pinterest is not connected. Add a token in Settings → Pinterest or set PINTEREST_ACCESS_TOKEN on the hera server, then try again. hera does not scrape Pinterest.',
     };
   }
   if (source === 'pinterest' && !plan.openverseQuery) source = 'none';
@@ -555,7 +555,7 @@ export async function runDiscoverySearch({ plan, page, forcedSource = '' }) {
     }
     if (!results.length && !warnings.length) {
       warnings.push(
-        `Openverse returned no CC images that matched “${plan.openverseQuery}” beyond generic keywords. beast dropped unrelated results instead of filling the grid. Try broader or edited topics.`
+        `Openverse returned no CC images that matched “${plan.openverseQuery}” beyond generic keywords. hera dropped unrelated results instead of filling the grid. Try broader or edited topics.`
       );
     }
   } else if (source === 'pinterest') {
@@ -566,7 +566,7 @@ export async function runDiscoverySearch({ plan, page, forcedSource = '' }) {
       if (pin.mode === 'own') {
         providerLabel = 'Pinterest (your Pins)';
         if (pin.partnerError) {
-          warnings.push('Pinterest public Pin search is not enabled for this token, so beast searched your own Pins instead.');
+          warnings.push('Pinterest public Pin search is not enabled for this token, so hera searched your own Pins instead.');
         }
       } else if (pin.mode === 'partner') {
         providerLabel = 'Pinterest (partner search)';

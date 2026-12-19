@@ -259,19 +259,19 @@ pub(super) fn sign_in_denied_error(provider: &str) -> EmailError {
     if provider == "google" {
         EmailError::new(
             "google_access_denied",
-            "Google blocked sign-in (403 access_denied). If Google says Beast has not completed verification or is being tested, add the Google account you sign in with under Google Auth Platform → Audience → Test users in the same project as your Client ID, wait a moment, then try connecting again. Testing-mode refresh tokens also expire after 7 days.",
+            "Google blocked sign-in (403 access_denied). If Google says Hera has not completed verification or is being tested, add the Google account you sign in with under Google Auth Platform → Audience → Test users in the same project as your Client ID, wait a moment, then try connecting again. Testing-mode refresh tokens also expire after 7 days.",
         )
     } else {
         EmailError::new(
             "auth_denied",
-            "Sign-in was denied. Your organization may need an administrator to approve Beast, or consent was cancelled. Try again or connect a personal account.",
+            "Sign-in was denied. Your organization may need an administrator to approve Hera, or consent was cancelled. Try again or connect a personal account.",
         )
     }
 }
 
 pub(super) fn callback_page(title: &str, text: &str) -> String {
     format!(
-        "<h1>{title}</h1><p>{text}</p><p class=\"fine\">Beast never asks for your email password or keeps it in this page. You can close this tab.</p>"
+        "<h1>{title}</h1><p>{text}</p><p class=\"fine\">Hera never asks for your email password or keeps it in this page. You can close this tab.</p>"
     )
 }
 
@@ -284,7 +284,7 @@ pub(super) fn respond(stream: &mut TcpStream, status: u16, title: &str, body_htm
         _ => "OK",
     };
     let html = format!(
-        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{title}</title><style>body{{margin:0;background:#000505;color:#f2ecdf;font:16px/1.65 system-ui,sans-serif;display:grid;place-items:center;min-height:100vh}}main{{max-width:32rem;padding:2rem}}h1{{font-weight:400;font-size:2rem;line-height:1.15;margin:0 0 1rem}}.fine{{color:#8a9998;font-size:13px}}.mark{{display:inline-block;color:#aab7e3;font-size:1.4rem;margin-bottom:1.2rem}}</style></head><body><main><span class=\"mark\">b.</span>{body_html}</main></body></html>"
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{title}</title><style>body{{margin:0;background:#000505;color:#f2ecdf;font:16px/1.65 system-ui,sans-serif;display:grid;place-items:center;min-height:100vh}}main{{max-width:32rem;padding:2rem}}h1{{font-weight:400;font-size:2rem;line-height:1.15;margin:0 0 1rem}}.fine{{color:#8a9998;font-size:13px}}.mark{{display:inline-block;color:#aab7e3;font-size:1.4rem;margin-bottom:1.2rem}}</style></head><body><main><span class=\"mark\">h.</span>{body_html}</main></body></html>"
     );
     let header = format!(
         "HTTP/1.1 {status} {reason}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
@@ -336,33 +336,33 @@ pub(super) fn wait_for_callback(
                         &mut stream,
                         405,
                         "Method not allowed",
-                        "<h1>Method not allowed</h1><p>Return to Beast and try connecting again.</p>",
+                        "<h1>Method not allowed</h1><p>Return to Hera and try connecting again.</p>",
                     );
                     continue;
                 }
                 match evaluate_callback(target, expected_state) {
                     CallbackEvaluation::Code(code) => {
                         let page = callback_page(
-                            &format!("Beast is connected to {provider_label}"),
-                            "Your account is connected. Return to Beast to browse your mail.",
+                            &format!("Hera is connected to {provider_label}"),
+                            "Your account is connected. Return to Hera to browse your mail.",
                         );
-                        respond(&mut stream, 200, "Beast connected", &page);
+                        respond(&mut stream, 200, "Hera connected", &page);
                         return Ok(code);
                     }
                     CallbackEvaluation::Denied => {
                         let error = sign_in_denied_error(provider);
                         let page = callback_page(
                             "Sign-in was denied",
-                            "The provider did not approve access. Return to Beast to see what to check, then try again.",
+                            "The provider did not approve access. Return to Hera to see what to check, then try again.",
                         );
                         respond(&mut stream, 200, "Sign-in denied", &page);
                         return Err(error);
                     }
                     CallbackEvaluation::AuthError => {
                         let detail = if provider == "google" {
-                            "Google did not complete sign-in. Check that the Gmail API is enabled and that the Client ID is a Desktop app client, then return to Beast and try again."
+                            "Google did not complete sign-in. Check that the Gmail API is enabled and that the Client ID is a Desktop app client, then return to Hera and try again."
                         } else {
-                            "Microsoft did not complete sign-in. Check that the app registration allows public client flows and that the account is allowed to consent, then return to Beast and try again."
+                            "Microsoft did not complete sign-in. Check that the app registration allows public client flows and that the account is allowed to consent, then return to Hera and try again."
                         };
                         let page = callback_page("Sign-in was not completed", detail);
                         respond(&mut stream, 200, "Sign-in stopped", &page);
@@ -371,7 +371,7 @@ pub(super) fn wait_for_callback(
                     CallbackEvaluation::InvalidState => {
                         let page = callback_page(
                             "Invalid sign-in response",
-                            "This callback did not start in Beast. Return to Beast and try connecting again.",
+                            "This callback did not start in Hera. Return to Hera and try connecting again.",
                         );
                         respond(&mut stream, 400, "Invalid sign-in state", &page);
                     }
@@ -380,13 +380,13 @@ pub(super) fn wait_for_callback(
                             &mut stream,
                             404,
                             "Not found",
-                            "<h1>Not found</h1><p>This local page is only used for Beast's email sign-in.</p>",
+                            "<h1>Not found</h1><p>This local page is only used for Hera's email sign-in.</p>",
                         );
                     }
                     CallbackEvaluation::BadRequest => {
                         let page = callback_page(
                             "Missing sign-in code",
-                            "The provider did not return a sign-in code. Return to Beast and try again.",
+                            "The provider did not return a sign-in code. Return to Hera and try again.",
                         );
                         respond(&mut stream, 400, "Missing code", &page);
                         return Err(EmailError::new(
@@ -485,7 +485,7 @@ pub(super) fn token_error(status: reqwest::StatusCode, text: &str, provider: &st
     if code == 429 {
         return EmailError::new(
             "rate_limited",
-            format!("{label} asked Beast to slow down. Wait a moment, then try again."),
+            format!("{label} asked Hera to slow down. Wait a moment, then try again."),
         );
     }
     if status.is_server_error() {
@@ -497,7 +497,7 @@ pub(super) fn token_error(status: reqwest::StatusCode, text: &str, provider: &st
     if description.contains("admin") && (description.contains("consent") || description.contains("approval") || description.contains("aadsts65001")) {
         return EmailError::new(
             "admin_consent",
-            format!("Your organization needs an administrator to approve Beast for this {label} account. Ask your administrator, or connect a personal account."),
+            format!("Your organization needs an administrator to approve Hera for this {label} account. Ask your administrator, or connect a personal account."),
         );
     }
     if provider == "google"
@@ -518,7 +518,7 @@ pub(super) fn token_error(status: reqwest::StatusCode, text: &str, provider: &st
     {
         return EmailError::new(
             "google_access_denied",
-            "Google blocked this sign-in request (403 access_denied). If Google says Beast has not completed verification or is being tested, add the Google account you sign in with under Google Auth Platform → Audience → Test users in the same project as your Client ID, then try again. Also check that the Gmail API is enabled. Testing-mode refresh tokens expire after 7 days.",
+            "Google blocked this sign-in request (403 access_denied). If Google says Hera has not completed verification or is being tested, add the Google account you sign in with under Google Auth Platform → Audience → Test users in the same project as your Client ID, then try again. Also check that the Gmail API is enabled. Testing-mode refresh tokens expire after 7 days.",
         );
     }
     if reason == "invalid_grant" || reason == "access_denied" || reason == "consent_required" || reason == "interaction_required" {
@@ -597,7 +597,7 @@ pub(super) async fn post_form_token(
         response,
         2 * 1024 * 1024,
         "provider_response",
-        "The provider returned a response Beast could not read.",
+        "The provider returned a response Hera could not read.",
         &network,
     )
     .await?;
@@ -606,7 +606,7 @@ pub(super) async fn post_form_token(
         return Err(token_error(status, &text, provider, during_exchange));
     }
     serde_json::from_str(&text)
-        .map_err(|_| EmailError::new("provider_response", "The provider returned a response Beast could not read."))
+        .map_err(|_| EmailError::new("provider_response", "The provider returned a response Hera could not read."))
 }
 
 pub(super) fn token_exchange_form(
@@ -669,7 +669,7 @@ pub(super) async fn exchange_code(
 
 async fn read_profile_bytes(response: reqwest::Response, label: &str) -> Result<Vec<u8>, EmailError> {
     let network = format!("Could not reach {label}. Check your internet connection and try again.");
-    let too_large = format!("{label} returned an account profile Beast could not read.");
+    let too_large = format!("{label} returned an account profile Hera could not read.");
     read_limited_response(response, 2 * 1024 * 1024, "provider_response", &too_large, &network).await
 }
 
@@ -695,13 +695,13 @@ pub(super) async fn fetch_profile(
             if status.as_u16() == 403 || status.as_u16() == 401 {
                 return Err(EmailError::new(
                     "permission_denied",
-                    "Outlook did not let Beast read the account profile. Check that User.Read and Mail.Read are allowed for this account, then connect again.",
+                    "Outlook did not let Hera read the account profile. Check that User.Read and Mail.Read are allowed for this account, then connect again.",
                 ));
             }
             return Err(api_error_bytes(provider, status, &bytes, None));
         }
         let value: Value = serde_json::from_slice(&bytes)
-            .map_err(|_| EmailError::new("provider_response", "Outlook returned an account profile Beast could not read."))?;
+            .map_err(|_| EmailError::new("provider_response", "Outlook returned an account profile Hera could not read."))?;
         let email = value
             .get("mail")
             .and_then(Value::as_str)
@@ -750,7 +750,7 @@ pub(super) async fn fetch_profile(
     } else if status.as_u16() == 401 || status.as_u16() == 403 {
         return Err(EmailError::new(
             "permission_denied",
-            "Gmail did not let Beast read the account profile. Check the sign-in permissions, then connect again.",
+            "Gmail did not let Hera read the account profile. Check the sign-in permissions, then connect again.",
         ));
     }
 
@@ -768,13 +768,13 @@ pub(super) async fn fetch_profile(
         if status.as_u16() == 403 || status.as_u16() == 401 {
             return Err(EmailError::new(
                 "permission_denied",
-                "Gmail did not let Beast read the account profile. Check that Gmail read access was approved, then connect again.",
+                "Gmail did not let Hera read the account profile. Check that Gmail read access was approved, then connect again.",
             ));
         }
         return Err(api_error_bytes(provider, status, &bytes, None));
     }
     let value: Value = serde_json::from_slice(&bytes)
-        .map_err(|_| EmailError::new("provider_response", "Gmail returned an account profile Beast could not read."))?;
+        .map_err(|_| EmailError::new("provider_response", "Gmail returned an account profile Hera could not read."))?;
     let email = value
         .get("emailAddress")
         .and_then(Value::as_str)

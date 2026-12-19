@@ -1,4 +1,4 @@
-/* Streaming Beast backup archives: gzip-compressed ustar files.
+/* Streaming Hera backup archives: gzip-compressed ustar files.
    The manifest is a single JSON entry first; media bytes follow as separate
    entries so exports, imports, and snapshots never hold all media in memory. */
 
@@ -8,9 +8,11 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createGzip, createGunzip } from 'node:zlib';
 
-export const BACKUP_ARCHIVE_FORMAT = 'beast-backup-archive';
+export const BACKUP_ARCHIVE_FORMAT = 'hera-backup-archive';
 export const BACKUP_ARCHIVE_VERSION = 1;
-export const BACKUP_ARCHIVE_EXTENSION = '.beastbackup';
+export const BACKUP_ARCHIVE_EXTENSION = '.herabackup';
+export const LEGACY_BACKUP_ARCHIVE_FORMAT = 'beast-backup-archive';
+export const LEGACY_BACKUP_ARCHIVE_EXTENSION = '.beastbackup';
 export const ARCHIVE_MANIFEST_NAME = 'manifest.json';
 export const ARCHIVE_MANIFEST_MAX_BYTES = 128 * 1024 * 1024;
 const TAR_BLOCK = 512;
@@ -41,8 +43,8 @@ function tarHeader(name, size, mtimeSeconds = Math.floor(Date.now() / 1000)) {
   header.write('0', 156, 1, 'ascii');
   header.write('ustar\0', 257, 6, 'ascii');
   header.write('00', 263, 2, 'ascii');
-  header.write('beast', 265, 5, 'ascii');
-  header.write('beast', 297, 5, 'ascii');
+  header.write('hera', 265, 4, 'ascii');
+  header.write('hera', 297, 4, 'ascii');
   let checksum = 0;
   for (let index = 0; index < TAR_BLOCK; index += 1) checksum += header[index];
   header.write(`${checksum.toString(8).padStart(6, '0')}\0 `, 148, 8, 'ascii');
@@ -311,7 +313,7 @@ export async function readArchiveManifest(filePath) {
   try {
     const entry = await reader.nextEntry();
     if (!entry || entry.name !== ARCHIVE_MANIFEST_NAME) {
-      throw new ArchiveFormatError('That file is not a Beast backup archive.');
+      throw new ArchiveFormatError('That file is not a Hera backup archive.');
     }
     const buffer = await reader.readEntryBuffer(ARCHIVE_MANIFEST_MAX_BYTES);
     let manifest;

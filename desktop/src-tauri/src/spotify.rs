@@ -1,7 +1,7 @@
 /* Local Spotify Soloist adapter.
    - The Soloist API key is stored only in Windows Credential Manager and is passed to the
      user-selected official soloist.exe at process start. It is never returned to the webview or logged.
-   - Soloist's WebSocket has no authentication/TLS. Beast binds it to 127.0.0.1 on an OS-chosen port,
+   - Soloist's WebSocket has no authentication/TLS. Hera binds it to 127.0.0.1 on an OS-chosen port,
      connects only from Rust, and exposes a small allowlisted command surface through Tauri.
    - The player is started only by an explicit user action. */
 
@@ -72,7 +72,7 @@ impl Inner {
             exit_code: None,
             logged_in: false,
             is_active: false,
-            device_name: "beast".to_string(),
+            device_name: "hera".to_string(),
             playback: None,
             queue: None,
         }
@@ -109,7 +109,7 @@ fn soloist_dirs(app: &tauri::AppHandle) -> Result<SoloistDirs, String> {
         .path()
         .app_local_data_dir()
         .or_else(|_| app.path().app_data_dir())
-        .map_err(|error| format!("Could not find Beast's local data folder: {error}"))?;
+        .map_err(|error| format!("Could not find Hera's local data folder: {error}"))?;
     let root = base.join("data").join("spotify-soloist");
     Ok(SoloistDirs {
         data_dir: root.join("data"),
@@ -305,7 +305,7 @@ pub fn spotify_set_key(
     value: String,
 ) -> Result<SpotifyStatus, String> {
     if !platform_supported() {
-        return Err("Spotify Soloist is supported only in the Windows x64 Beast desktop build.".to_string());
+        return Err("Spotify Soloist is supported only in the Windows x64 Hera desktop build.".to_string());
     }
     let key = validate_key(&value)?;
     crate::extras::secure_set(SOLOIST_SECRET_NAME, &key)?;
@@ -324,7 +324,7 @@ pub fn spotify_disconnect(
     if let Ok(dirs) = soloist_dirs(&app) {
         if dirs.root.exists() {
             if let Err(error) = fs::remove_dir_all(&dirs.root) {
-                dir_error = format!("Could not remove Beast's local Soloist session folder: {error}");
+                dir_error = format!("Could not remove Hera's local Soloist session folder: {error}");
             }
         }
     }
@@ -379,7 +379,7 @@ pub fn spotify_start(
             &app,
             &inner,
             Some("unsupported"),
-            Some("Spotify Soloist is supported only in the Windows x64 Beast desktop build."),
+            Some("Spotify Soloist is supported only in the Windows x64 Hera desktop build."),
         ));
     }
 
@@ -1289,7 +1289,7 @@ mod tests {
     #[test]
     fn runtime_files_are_read_and_bad_ports_are_ignored() {
         let stamp = SystemTime::now().duration_since(UNIX_EPOCH).expect("clock").as_nanos();
-        let dir = std::env::temp_dir().join(format!("beast-spotify-ws-test-{}-{stamp}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("hera-spotify-ws-test-{}-{stamp}", std::process::id()));
         fs::create_dir_all(&dir).expect("create temp dir");
         fs::write(dir.join("ws.addr"), "127.0.0.1\n").expect("write addr");
         fs::write(dir.join("ws.port"), "54321\n").expect("write port");
@@ -1312,7 +1312,7 @@ mod tests {
         assert!(validate_key("line\nbreak").is_err());
 
         let stamp = SystemTime::now().duration_since(UNIX_EPOCH).expect("clock").as_nanos();
-        let dir = std::env::temp_dir().join(format!("beast-spotify-exe-test-{}-{stamp}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("hera-spotify-exe-test-{}-{stamp}", std::process::id()));
         fs::create_dir_all(&dir).expect("create temp dir");
         let soloist = dir.join("soloist.exe");
         let other = dir.join("other.exe");

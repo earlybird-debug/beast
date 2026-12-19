@@ -5,7 +5,8 @@ import { esc, icon, localImageSrc, safeUrl } from './utils.js';
 import { refreshAfterWrite } from './views.js';
 import { analyzeSource, featureSummary, isNearDuplicate, loadImage, extractFeatures, visualSimilarity } from './discovery-vision.js';
 
-const FEEDBACK_STORE_KEY = 'beast.discovery.feedback.v1';
+const FEEDBACK_STORE_KEY = 'hera.discovery.feedback.v1';
+const LEGACY_FEEDBACK_STORE_KEY = 'beast.discovery.feedback.v1';
 const QUICK_STOP = new Set([
   'the', 'and', 'for', 'with', 'this', 'that', 'from', 'your', 'you', 'are', 'was', 'were', 'untitled',
   'image', 'link', 'thought', 'saved', 'about', 'have', 'has', 'not', 'but', 'its', 'out', 'all', 'can',
@@ -46,7 +47,8 @@ function feedbackKeyFor(collectionId) {
 
 function loadAllFeedback() {
   try {
-    const parsed = JSON.parse(localStorage.getItem(FEEDBACK_STORE_KEY) || '{}');
+    const stored = localStorage.getItem(FEEDBACK_STORE_KEY) ?? localStorage.getItem(LEGACY_FEEDBACK_STORE_KEY);
+    const parsed = JSON.parse(stored || '{}');
     return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
   } catch {
     return {};
@@ -264,7 +266,7 @@ function seedPanelMarkup(session) {
   const seed = session.seed;
   if (!seed) {
     return `<section class="discovery-seed-panel is-loading" aria-label="Reading seed">
-      <p class="eyebrow">How beast reads this seed</p>
+      <p class="eyebrow">How hera reads this seed</p>
       <p class="discovery-local-note">Reading the item’s title, tags, note, source, and local image analysis. Your image stays on this device.</p>
     </section>`;
   }
@@ -291,10 +293,10 @@ function seedPanelMarkup(session) {
     : plan.sourceLabel || seed.sourceLabel || 'No automatic source';
   const localText = session.localSummary || seed.localAnalysis?.text || '';
   const ocrNote = session.ocrText ? `OCR read: “${session.ocrText}”` : 'OCR not available in this browser; visible text inside the image was not read.';
-  return `<section class="discovery-seed-panel" aria-label="How beast reads this seed">
+  return `<section class="discovery-seed-panel" aria-label="How hera reads this seed">
     <div class="discovery-seed-head">
       <div>
-        <p class="eyebrow">How beast reads this seed</p>
+        <p class="eyebrow">How hera reads this seed</p>
         <p class="discovery-confidence discovery-confidence--${esc(seed.confidence || 'low')}">${esc(confidenceLabel(seed.confidence))}</p>
       </div>
       <div class="discovery-seed-tools">
@@ -404,7 +406,7 @@ function sourceFooterMarkup(session) {
   const otherSources = (plan.availableSources || []).filter((entry) => entry.id !== session.provider && entry.id !== (session.forcedSource || ''));
   return `<div class="discovery-source-note">
     <p><b>Sources &amp; limits.</b> Anime/game art comes from Safebooru’s public safe-rated tag search; visual design comes from Openverse CC search${session.unsplash ? ' and Unsplash' : ''}. Every external card shows its source and link. Thumbnails are cached briefly (1 hour) and saved only when you save them.</p>
-    <p><b>Pinterest.</b> ${pinterestReady ? 'Token saved. beast uses the official Pinterest API: public Pin search works only when Pinterest grants partner beta access; otherwise beast searches your own Pins. The source line in the seed panel shows which mode was used. Manage the token in Settings → Pinterest.' : 'Not connected. Add a Pinterest access token in Settings → Pinterest (or set PINTEREST_ACCESS_TOKEN on the server) to search Pins with the official API. beast does not scrape Pinterest or use private endpoints.'}</p>
+    <p><b>Pinterest.</b> ${pinterestReady ? 'Token saved. hera uses the official Pinterest API: public Pin search works only when Pinterest grants partner beta access; otherwise hera searches your own Pins. The source line in the seed panel shows which mode was used. Manage the token in Settings → Pinterest.' : 'Not connected. Add a Pinterest access token in Settings → Pinterest (or set PINTEREST_ACCESS_TOKEN on the server) to search Pins with the official API. hera does not scrape Pinterest or use private endpoints.'}</p>
     <div class="discovery-source-actions">
       ${otherSources.map((entry) => `<button type="button" class="btn btn-quiet btn-small" data-discovery-source="${esc(entry.id)}">Try ${esc(entry.label)} instead</button>`).join('')}
       <button type="button" class="btn btn-outline btn-small" data-discovery-pinterest-setup>${pinterestReady ? 'Pinterest settings' : 'Set up Pinterest'}</button>
@@ -457,7 +459,7 @@ function feedMarkup(session) {
     externalArea = `<section class="discovery-empty" data-discovery-empty>
       <h3>No relevant external results</h3>
       <p>${esc(session.warning || reasons[0] || 'No suitable free source returned results that cleared the relevance bar for these topics.')}</p>
-      <p>beast did not fill the grid with unrelated stock images. Edit the topic chips above, add a more specific series/character/design subject, or try another available source.</p>
+      <p>hera did not fill the grid with unrelated stock images. Edit the topic chips above, add a more specific series/character/design subject, or try another available source.</p>
       <div class="discovery-empty-actions">
         ${(plan.availableSources || []).map((entry) => `<button type="button" class="btn btn-outline btn-small" data-discovery-source="${esc(entry.id)}">Search ${esc(entry.label)}</button>`).join('')}
         ${session.forcedSource ? '<button type="button" class="btn btn-quiet btn-small" data-discovery-source="">Use automatic source</button>' : ''}
@@ -1010,7 +1012,7 @@ export function openDiscovery(itemId, trigger = null) {
                 title: suggestion.title,
                 url: suggestion.url,
                 source: suggestion.source,
-                note: `${suggestion.description ? `${suggestion.description}\n\n` : ''}${attribution}\nSaved via beast Discovery.`,
+                note: `${suggestion.description ? `${suggestion.description}\n\n` : ''}${attribution}\nSaved via hera Discovery.`,
                 imageUrl: suggestion.imageUrl || suggestion.image,
                 thumbnailUrl: suggestion.thumbnailUrl || '',
                 tags: suggestion.tags || [],

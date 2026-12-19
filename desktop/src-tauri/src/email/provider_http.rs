@@ -27,7 +27,7 @@ pub(super) fn http_client(state: &EmailState) -> Result<reqwest::Client, EmailEr
     }
     init_tls();
     let client = reqwest::Client::builder()
-        .user_agent(format!("Beast/{} (Windows; Tauri)", env!("CARGO_PKG_VERSION")))
+        .user_agent(format!("Hera/{} (Windows; Tauri)", env!("CARGO_PKG_VERSION")))
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(25))
         .redirect(Policy::none())
@@ -63,7 +63,7 @@ pub(super) fn parse_json_bytes(bytes: &[u8]) -> Result<Value, EmailError> {
     serde_json::from_slice(bytes).map_err(|_| {
         EmailError::new(
             "provider_response",
-            "The email provider returned a response Beast could not read.",
+            "The email provider returned a response Hera could not read.",
         )
     })
 }
@@ -138,14 +138,14 @@ pub(super) fn api_error_bytes(
         if haystack.contains("userratelimit") || haystack.contains("rate limit") || haystack.contains("quota") || haystack.contains("throttl") {
             return EmailError::with_retry(
                 "rate_limited",
-                format!("{label} asked Beast to slow down. Wait a moment, then try again."),
+                format!("{label} asked Hera to slow down. Wait a moment, then try again."),
                 retry_after,
             );
         }
         if haystack.contains("aadsts65001") || (haystack.contains("admin") && (haystack.contains("consent") || haystack.contains("approval"))) {
             return EmailError::new(
                 "admin_consent",
-                format!("Your organization needs an administrator to approve Beast for this {label} account. Ask your administrator, or connect a personal account."),
+                format!("Your organization needs an administrator to approve Hera for this {label} account. Ask your administrator, or connect a personal account."),
             );
         }
         if haystack.contains("scope") || haystack.contains("insufficient") || haystack.contains("accessdenied") || haystack.contains("authorization_requestdenied") || haystack.contains("erroraccessdenied") {
@@ -168,7 +168,7 @@ pub(super) fn api_error_bytes(
     if code == 429 {
         return EmailError::with_retry(
             "rate_limited",
-            format!("{label} asked Beast to slow down. Wait a moment, then try again."),
+            format!("{label} asked Hera to slow down. Wait a moment, then try again."),
             retry_after,
         );
     }

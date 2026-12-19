@@ -1,6 +1,6 @@
 /* Email constants shared by the Email UI modules. */
 
-export const DOCS_URL = 'https://github.com/earlybird-debug/beast/blob/main/docs/EMAIL.md';
+export const DOCS_URL = 'https://github.com/earlybird-debug/hera/blob/main/docs/EMAIL.md';
 
 export const GOOGLE_CLIENTS_URL = 'https://console.cloud.google.com/auth/clients';
 

@@ -36,7 +36,7 @@ let loadingPromise = null;
 let mountController = null;
 
 function rerender() {
-  window.dispatchEvent(new CustomEvent('beast:re-render'));
+  window.dispatchEvent(new CustomEvent('hera:re-render'));
 }
 
 function goProjects(focusId = null) {
@@ -204,12 +204,12 @@ function projectDetailMarkup(project) {
                 (location) => `<li class="project-linked-row"><span class="project-linked-icon">${icon(location.type === 'folder' ? 'folder' : 'library', 14)}</span><span class="project-location-copy"><strong>${esc(location.name)}</strong><small title="${esc(location.path)}">${esc(location.path)}</small></span><button type="button" class="icon-btn" data-project-remove-location="${esc(location.id)}" aria-label="Remove ${esc(location.name)}">${icon('close', 14)}</button></li>`
               )
               .join('')}</ul>`
-          : `<p class="field-help">Link project folders or working files. beast stores the path only; it does not move or copy them.</p>`}
+          : `<p class="field-help">Link project folders or working files. hera stores the path only; it does not move or copy them.</p>`}
         <div class="project-link-actions">
           <button type="button" class="btn btn-outline btn-small" data-project-add-folder>${icon('folder', 14)} Add folder</button>
           <button type="button" class="btn btn-outline btn-small" data-project-add-file>${icon('plus', 14)} Add file</button>
         </div>
-        ${isDesktop() ? '' : '<p class="field-help">Picking new folders and files works in the beast desktop app.</p>'}
+        ${isDesktop() ? '' : '<p class="field-help">Picking new folders and files works in the hera desktop app.</p>'}
       </section>
 
       <section class="project-panel">
@@ -500,7 +500,7 @@ export function openGameWorkspace(entryId, trigger = null) {
 
 async function addProjectLocation(project, type) {
   if (!isDesktop()) {
-    showToast('Picking folders and files works in the beast desktop app.', { duration: 5500 });
+    showToast('Picking folders and files works in the hera desktop app.', { duration: 5500 });
     return;
   }
   try {

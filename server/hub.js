@@ -1,4 +1,4 @@
-/* Beast server module: hub. Split from server.js; behavior preserved. */
+/* Hera server module: hub. Split from server.js; behavior preserved. */
 import path from 'node:path';
 
 import { existsSync } from 'node:fs';
@@ -311,7 +311,7 @@ export async function fetchSteamJson(pathAndQuery) {
   try {
     const response = await fetch(`https://api.steampowered.com${pathAndQuery}`, {
       signal: controller.signal,
-      headers: { Accept: 'application/json', 'User-Agent': 'beast-local' },
+      headers: { Accept: 'application/json', 'User-Agent': 'hera-local' },
     });
     if (!response.ok) {
       const error = new Error(`steam_http_${response.status}`);
@@ -399,7 +399,7 @@ export async function fetchSteamStats({ apiKey, steamId }) {
   return { ok: true, steamId: id, ownedGames, friends, fetchedAt: new Date().toISOString() };
 }
 
-/* Beast-tracked playtime: estimate time while a process launched through beast runs. */
+/* Hera-tracked playtime: estimate time while a process launched through hera runs. */
 export const playSessions = new Map();
 export let playInterval = null;
 export let playPolling = false;

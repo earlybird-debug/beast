@@ -1,5 +1,5 @@
 /* Module-level Spotify Web Playback SDK session and mini-player.
-   Survives route changes inside Beast; the controller subscribes to session updates. */
+   Survives route changes inside Hera; the controller subscribes to session updates. */
 
 import { isDesktop, showToast } from '../core.js';
 import { esc, icon } from '../utils.js';
@@ -54,7 +54,7 @@ function disconnectPlayer() {
 }
 
 export function sessionKey(settings) {
-  return `${settings?.clientId || ''}|${settings?.sdkDeviceName || 'beast'}`;
+  return `${settings?.clientId || ''}|${settings?.sdkDeviceName || 'hera'}`;
 }
 
 /** Stops and clears the in-app player. Called when leaving SDK mode or disconnecting the account. */
@@ -283,7 +283,7 @@ function loadSdkScript() {
       if (window.Spotify && typeof window.Spotify.Player === 'function') finish(null);
       else finish(new Error('The Spotify player script loaded without its Player API.'));
     };
-    let script = document.querySelector('script[data-beast-spotify-sdk]');
+    let script = document.querySelector('script[data-hera-spotify-sdk]');
     if (script && (script.dataset.failed === 'true' || script.dataset.loaded === 'true')) {
       script.remove();
       script = null;
@@ -292,7 +292,7 @@ function loadSdkScript() {
       script = document.createElement('script');
       script.src = 'https://sdk.scdn.co/spotify-player.js';
       script.async = true;
-      script.dataset.beastSpotifySdk = 'true';
+      script.dataset.heraSpotifySdk = 'true';
       script.addEventListener('load', () => {
         script.dataset.loaded = 'true';
       });
@@ -328,7 +328,7 @@ function requestSdkToken(generation, callback) {
             'authentication_error',
             info.code === 'auth_revoked' || info.code === 'auth_required'
               ? info.message
-              : 'Spotify sign-in could not be refreshed. Reconnect your Spotify account in Beast.'
+              : 'Spotify sign-in could not be refreshed. Reconnect your Spotify account in Hera.'
           );
         }
       }
@@ -368,14 +368,14 @@ export function ensureListeningSession(settings, { force = false } = {}) {
       let player;
       try {
         player = new window.Spotify.Player({
-          name: settings.sdkDeviceName || 'beast',
+          name: settings.sdkDeviceName || 'hera',
           getOAuthToken: (callback) => {
             requestSdkToken(generation, callback);
           },
           volume: Math.max(0, Math.min(1, session.volume / 100)),
         });
       } catch {
-        setPlayerError(generation, 'initialization_error', 'Beast could not create the Spotify player in this window.');
+        setPlayerError(generation, 'initialization_error', 'Hera could not create the Spotify player in this window.');
         return;
       }
       const listen = (name, handler) => {
@@ -411,12 +411,12 @@ export function ensureListeningSession(settings, { force = false } = {}) {
         setPlayerError(
           generation,
           'initialization_error',
-          'Beast could not start Spotify playback in this WebView. Protected media or DRM may be unavailable on this PC.' + payloadDetail(payload)
+          'Hera could not start Spotify playback in this WebView. Protected media or DRM may be unavailable on this PC.' + payloadDetail(payload)
         );
       });
       listen('authentication_error', () => {
         if (generation !== session.initGeneration) return;
-        setPlayerError(generation, 'authentication_error', 'Spotify did not accept this sign-in session. Reconnect your Spotify account in Beast.');
+        setPlayerError(generation, 'authentication_error', 'Spotify did not accept this sign-in session. Reconnect your Spotify account in Hera.');
       });
       listen('account_error', () => {
         if (generation !== session.initGeneration) return;
@@ -445,7 +445,7 @@ export function ensureListeningSession(settings, { force = false } = {}) {
         .then(() => {})
         .catch(() => {
           if (generation === session.initGeneration && session.playerStatus !== 'ready') {
-            setPlayerError(generation, 'initialization_error', 'Beast could not connect its Spotify player. Try again.');
+            setPlayerError(generation, 'initialization_error', 'Hera could not connect its Spotify player. Try again.');
           }
         });
     })

@@ -1,5 +1,5 @@
-/* Listening (Spotify in Beast) — browse, search, detail, and setup styles.
-   Uses Beast tokens from styles.css; no Spotify brand colors or typography. */
+/* Listening (Spotify in Hera) — browse, search, detail, and setup styles.
+   Uses Hera tokens from styles.css; no Spotify brand colors or typography. */
 
 .listening-root {
   display: block;
@@ -1618,7 +1618,7 @@ html[data-reduce-motion='true'] .listening-context-item {
   transition: none;
 }
 
-/* Local Beast playlists, track selection, missing-file relink */
+/* Local Hera playlists, track selection, missing-file relink */
 .listening-local {
   gap: 12px;
 }

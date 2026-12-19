@@ -1,4 +1,4 @@
-/* Local music and Beast local-playlist rendering.
+/* Local music and Hera local-playlist rendering.
    Pure view builders receive live controller state and lookup helpers through ctx. */
 
 import { isDesktop } from '../core.js';
@@ -40,7 +40,7 @@ export function createLocalViews(ctx) {
           <button type="button" class="btn btn-accent btn-small" data-listening-action="local-cover-save" data-focus-key="local-cover-save-${esc(track.id)}" ${edit.sourceDataUrl ? '' : 'disabled'}>${icon('check', 14)}Save artwork</button>
           <button type="button" class="btn btn-quiet btn-small" data-listening-action="local-cover-cancel" data-focus-key="local-cover-cancel-${esc(track.id)}">Cancel</button>
         </div>
-        <span class="fine">Saved inside Beast. Original audio and tags stay unchanged.</span>
+        <span class="fine">Saved inside Hera. Original audio and tags stay unchanged.</span>
       </div>
     </li>`;
   }
@@ -62,7 +62,7 @@ export function createLocalViews(ctx) {
           <button type="submit" class="btn btn-accent btn-small" data-focus-key="${focusFor('submit')}" ${relink.busy ? 'disabled' : ''}>${relink.busy ? 'Relinking…' : 'Relink'}</button>
           <button type="button" class="btn btn-quiet btn-small" data-listening-action="lp-relink-cancel" data-local-id="${esc(trackId)}" data-playlist-id="${esc(playlistId)}" data-focus-key="${focusFor('cancel')}" ${relink.busy ? 'disabled' : ''}>Cancel</button>
         </div>
-        <p class="fine" id="${helpId}">${isAbsent ? 'Choose the audio file for this playlist entry. Beast adds it to Local files and leaves the file unchanged.' : 'Choose the same audio file at its new location. Playlists keep the same track entry. The audio file is not changed.'}</p>
+        <p class="fine" id="${helpId}">${isAbsent ? 'Choose the audio file for this playlist entry. Hera adds it to Local files and leaves the file unchanged.' : 'Choose the same audio file at its new location. Playlists keep the same track entry. The audio file is not changed.'}</p>
         ${relink.error ? `<p class="form-error spotify-inline-error" role="alert">${icon('alert', 14)} ${esc(relink.error)}</p>` : ''}
       </form>`;
   }
@@ -78,9 +78,9 @@ export function createLocalViews(ctx) {
   function localPlaylistEditorHtml(editor) {
     if (!editor) return '';
     const preview = editor.coverPreview || '';
-    return `<form class="listening-lp-editor" data-listening-form="local-playlist-edit" aria-label="${editor.id ? 'Edit Beast playlist' : 'New Beast playlist'}">
+    return `<form class="listening-lp-editor" data-listening-form="local-playlist-edit" aria-label="${editor.id ? 'Edit Hera playlist' : 'New Hera playlist'}">
       <div class="listening-lp-editor-head">
-        <div><p class="eyebrow">${editor.id ? 'Edit playlist' : 'New playlist'}</p><h4 class="listening-lp-editor-title">${editor.id ? 'Playlist details and cover' : 'Create a Beast playlist'}</h4></div>
+        <div><p class="eyebrow">${editor.id ? 'Edit playlist' : 'New playlist'}</p><h4 class="listening-lp-editor-title">${editor.id ? 'Playlist details and cover' : 'Create a Hera playlist'}</h4></div>
         <span class="listening-source-tag">Local only</span>
       </div>
       <div class="listening-lp-editor-grid">
@@ -88,7 +88,7 @@ export function createLocalViews(ctx) {
           <div class="listening-lp-cover-preview">${preview ? `<img src="${esc(preview)}" alt="Playlist cover preview" />` : `<span class="listening-lp-cover-empty" aria-hidden="true">${icon('image', 24)}</span>`}</div>
           <label class="btn btn-outline btn-small listening-cover-pick">${icon('upload', 14)}<span>${preview ? 'Change cover' : 'Choose cover'}</span><input type="file" accept="image/png,image/jpeg,image/webp" data-listening-input="local-playlist-cover" data-focus-key="lp-editor-cover" ${editor.saving ? 'disabled' : ''} /></label>
           ${preview ? `<button type="button" class="link-btn" data-listening-action="lp-cover-remove" data-focus-key="lp-cover-remove" ${editor.saving ? 'disabled' : ''}>Remove cover</button>` : ''}
-          <span class="fine">PNG, JPEG, or WebP. Saved inside Beast only; your audio files stay untouched.</span>
+          <span class="fine">PNG, JPEG, or WebP. Saved inside Hera only; your audio files stay untouched.</span>
         </div>
         <div class="listening-lp-editor-fields">
           <label class="field" for="listening-lp-name"><span class="field-label">Name</span><input id="listening-lp-name" type="text" maxlength="100" autocomplete="off" spellcheck="false" value="${esc(editor.name || '')}" data-listening-input="local-playlist-name" data-focus-key="lp-editor-name" ${editor.saving ? 'disabled' : ''} /></label>
@@ -147,7 +147,7 @@ export function createLocalViews(ctx) {
       <header class="listening-lp-detail-head">
         ${localPlaylistCoverMarkup(playlist, 'listening-lp-cover--large')}
         <div class="listening-lp-detail-copy">
-          <p class="eyebrow">Beast playlist <span class="eyebrow-slash">/</span> <span class="listening-source-tag">Local only</span></p>
+          <p class="eyebrow">Hera playlist <span class="eyebrow-slash">/</span> <span class="listening-source-tag">Local only</span></p>
           <h4 id="listening-lp-active-title">${esc(playlist.name)}</h4>
           ${playlist.description ? `<p class="listening-lp-detail-desc">${esc(playlist.description)}</p>` : ''}
           <p class="fine listening-lp-detail-meta">${count} ${count === 1 ? 'track' : 'tracks'} · ${availableCount} playable · Only local files from this PC. Spotify playlists stay in Spotify and never receive these tracks.</p>
@@ -169,13 +169,13 @@ export function createLocalViews(ctx) {
     const active = localPlaylistById(playlists.activeId);
     let listHtml = '';
     if (playlists.loading && !playlists.loaded) {
-      listHtml = `<p class="listening-muted loading-line">${icon('refresh', 14)} Loading Beast playlists…</p>`;
+      listHtml = `<p class="listening-muted loading-line">${icon('refresh', 14)} Loading Hera playlists…</p>`;
     } else if (playlists.error && !items.length) {
-      listHtml = `<div class="listening-inline-panel" role="alert">${icon('alert', 16)}<div><strong>Beast playlists did not load.</strong><p>${esc(playlists.error || '')}</p></div><div class="listening-inline-actions"><button type="button" class="btn btn-outline btn-small" data-listening-action="lp-refresh" data-focus-key="lp-retry">Try again</button></div></div>`;
+      listHtml = `<div class="listening-inline-panel" role="alert">${icon('alert', 16)}<div><strong>Hera playlists did not load.</strong><p>${esc(playlists.error || '')}</p></div><div class="listening-inline-actions"><button type="button" class="btn btn-outline btn-small" data-listening-action="lp-refresh" data-focus-key="lp-retry">Try again</button></div></div>`;
     } else if (!items.length) {
-      listHtml = `<div class="listening-lp-empty"><p>No Beast playlists yet. Choose <strong>New playlist</strong> above, then add tracks with the + button or by selecting tracks. <strong>Spotify playlists live in Spotify and are separate.</strong></p></div>`;
+      listHtml = `<div class="listening-lp-empty"><p>No Hera playlists yet. Choose <strong>New playlist</strong> above, then add tracks with the + button or by selecting tracks. <strong>Spotify playlists live in Spotify and are separate.</strong></p></div>`;
     } else {
-      listHtml = `<div class="listening-lp-list" role="list" aria-label="Beast local playlists">${items
+      listHtml = `<div class="listening-lp-list" role="list" aria-label="Hera local playlists">${items
         .map((playlist) => {
           const isActive = active?.id === playlist.id;
           const count = playlist.trackIds.length;
@@ -184,7 +184,7 @@ export function createLocalViews(ctx) {
             return !track || track.missing;
           }).length;
           return `<div class="listening-lp-card${isActive ? ' is-active' : ''}" role="listitem">
-            <button type="button" class="listening-lp-open" data-listening-action="lp-open" data-local-id="${esc(playlist.id)}" data-focus-key="lp-open-${esc(playlist.id)}" aria-pressed="${isActive ? 'true' : 'false'}" aria-label="Open Beast playlist ${esc(playlist.name)}">
+            <button type="button" class="listening-lp-open" data-listening-action="lp-open" data-local-id="${esc(playlist.id)}" data-focus-key="lp-open-${esc(playlist.id)}" aria-pressed="${isActive ? 'true' : 'false'}" aria-label="Open Hera playlist ${esc(playlist.name)}">
               ${localPlaylistCoverMarkup(playlist)}
               <span class="listening-lp-copy">
                 <strong>${esc(playlist.name)}</strong>
@@ -204,9 +204,9 @@ export function createLocalViews(ctx) {
     return `<section class="listening-local-playlists" aria-labelledby="listening-lp-heading">
       <div class="listening-lp-head">
         <div>
-          <p class="eyebrow">Beast playlists <span class="eyebrow-slash">/</span> Local only</p>
+          <p class="eyebrow">Hera playlists <span class="eyebrow-slash">/</span> Local only</p>
           <h3 id="listening-lp-heading">Your local playlists</h3>
-          <p class="fine listening-lp-limit">Beast local playlists hold only local files from this PC, in your own order. Spotify playlists stay in Spotify and are separate — local tracks are never uploaded or synced to Spotify.</p>
+          <p class="fine listening-lp-limit">Hera local playlists hold only local files from this PC, in your own order. Spotify playlists stay in Spotify and are separate — local tracks are never uploaded or synced to Spotify.</p>
         </div>
         <button type="button" class="btn btn-outline btn-small" data-listening-action="lp-new" data-focus-key="lp-new">${icon('plus', 13)}New playlist</button>
       </div>
@@ -228,7 +228,7 @@ export function createLocalViews(ctx) {
     const allVisibleSelected = list.length > 0 && list.every((track) => selectedSet.has(track.id));
     const target = localPlaylistById(playlists.targetId) || localPlaylistById(playlists.activeId) || playlists.items[0] || null;
     const targetId = target?.id || '';
-    return `<div class="listening-local-selectbar" role="group" aria-label="Select local tracks and add them to a Beast playlist">
+    return `<div class="listening-local-selectbar" role="group" aria-label="Select local tracks and add them to a Hera playlist">
       <label class="listening-check"><input type="checkbox" data-listening-check="local-select-all" data-focus-key="local-select-all" ${allVisibleSelected ? 'checked' : ''} ${list.length ? '' : 'disabled'} /><span>Select all shown</span></label>
       <span class="fine listening-selection-count" data-local-selection-count>${selectedCount} selected</span>
       ${selectedCount ? `<button type="button" class="link-btn" data-listening-action="lp-clear-selection" data-focus-key="lp-clear-selection">Clear selection</button>` : ''}
@@ -236,7 +236,7 @@ export function createLocalViews(ctx) {
         ${playlists.items.length
           ? `<label class="listening-local-addto-target" for="listening-lp-target"><span class="sr-only">Playlist for selected tracks</span><select id="listening-lp-target" data-listening-select="lp-target" data-focus-key="lp-target">${playlists.items.map((playlist) => `<option value="${esc(playlist.id)}" ${playlist.id === targetId ? 'selected' : ''}>${esc(playlist.name)}</option>`).join('')}</select></label>
             <button type="button" class="btn btn-accent btn-small" data-listening-action="lp-add-selected" data-focus-key="lp-add-selected" ${selectedCount && !playlists.busy ? '' : 'disabled'}>${icon('plus', 13)}Add selected${selectedCount ? ` (${selectedCount})` : ''}</button>`
-          : `<span class="fine">Create a Beast playlist below, then add selected local tracks.</span>`}
+          : `<span class="fine">Create a Hera playlist below, then add selected local tracks.</span>`}
       </span>
     </div>`;
   }
@@ -248,19 +248,19 @@ export function createLocalViews(ctx) {
     const subtitle = [track.artist || 'Unknown artist', track.album].filter(Boolean).join(' · ');
     const playLabel = missing ? `${track.title || 'Local track'} is missing` : `${playing ? 'Pause' : 'Play'} ${track.title || 'local track'}`;
     return `<li class="listening-track listening-local-track${isCurrent ? ' is-current' : ''}${missing ? ' is-missing' : ''}${selected ? ' is-selected' : ''}" tabindex="-1" data-focus-key="local-row-${esc(track.id)}" data-listen-local="${esc(track.id)}"${isCurrent ? ' aria-current="true"' : ''} title="${missing ? 'Missing file — relink it to play' : 'Double-click to play'}">
-        <label class="listening-local-check"><input type="checkbox" data-listening-check="local-track" data-local-id="${esc(track.id)}" data-focus-key="local-select-${esc(track.id)}" aria-label="Select ${esc(track.title || 'local track')} for a Beast playlist" ${selected ? 'checked' : ''} /></label>
+        <label class="listening-local-check"><input type="checkbox" data-listening-check="local-track" data-local-id="${esc(track.id)}" data-focus-key="local-select-${esc(track.id)}" aria-label="Select ${esc(track.title || 'local track')} for a Hera playlist" ${selected ? 'checked' : ''} /></label>
         <span class="listening-track-index" aria-hidden="true">${playing ? icon('volume', 14) : icon('music', 14)}</span>
         ${localCoverMarkup(track)}
         <span class="listening-track-copy">
           <strong>${esc(track.title || 'Untitled track')}</strong>
           <small>${esc(subtitle)} <span class="listening-source-tag">Local · ${esc(track.format || 'File')}</span>${missing ? ' <span class="listening-missing-tag">Missing file</span>' : ''}${isCurrent ? ` <span class="listening-now-tag">${playing ? 'Now playing' : 'Current'}</span>` : ''}</small>
-          ${missing ? `<span class="listening-local-missing-note">The file moved or is unavailable. Use Relink to point Beast at it again.</span>` : ''}
+          ${missing ? `<span class="listening-local-missing-note">The file moved or is unavailable. Use Relink to point Hera at it again.</span>` : ''}
           ${missing ? localRelinkFormHtml(track) : ''}
         </span>
         <span class="listening-track-actions">
           <button type="button" class="listening-icon-btn" data-listening-action="local-play" data-local-id="${esc(track.id)}" data-focus-key="local-play-${esc(track.id)}" aria-label="${esc(playLabel)}" title="${esc(playLabel)}" ${missing ? 'disabled' : ''}>${icon(playing ? 'pause' : 'play', 15)}</button>
           <button type="button" class="listening-icon-btn" data-listening-action="local-art-edit" data-local-id="${esc(track.id)}" data-focus-key="local-art-${esc(track.id)}" aria-label="Artwork for ${esc(track.title || 'local track')}" title="Artwork" ${missing ? 'disabled' : ''}>${icon('image', 15)}</button>
-          <button type="button" class="listening-icon-btn" data-listening-action="lp-add-one" data-local-id="${esc(track.id)}" data-focus-key="local-addto-${esc(track.id)}" aria-label="Add ${esc(track.title || 'local track')} to a Beast playlist" title="Add to Beast playlist" ${missing ? 'disabled' : ''}>${icon('plus', 15)}</button>
+          <button type="button" class="listening-icon-btn" data-listening-action="lp-add-one" data-local-id="${esc(track.id)}" data-focus-key="local-addto-${esc(track.id)}" aria-label="Add ${esc(track.title || 'local track')} to a Hera playlist" title="Add to Hera playlist" ${missing ? 'disabled' : ''}>${icon('plus', 15)}</button>
           ${missing ? `<button type="button" class="btn btn-outline btn-small" data-listening-action="lp-relink-open" data-local-id="${esc(track.id)}" data-playlist-id="" data-focus-key="lp-relink-open-${esc(track.id)}" aria-label="Relink ${esc(track.title || 'local track')} audio file">Relink</button>` : ''}
         </span>
       </li>${localArtEditorHtml(track)}`;
@@ -276,7 +276,7 @@ export function createLocalViews(ctx) {
     } else if (local.error && !local.tracks.length) {
       content = `<div class="listening-inline-panel" role="alert">${icon('alert', 16)}<div><strong>Local music did not load.</strong><p>${esc(local.error.message || '')}</p></div><div class="listening-inline-actions"><button type="button" class="btn btn-outline btn-small" data-listening-action="local-refresh" data-focus-key="local-retry">Try again</button></div></div>`;
     } else if (!local.tracks.length) {
-      content = `<div class="listening-empty"><p class="eyebrow">Local files</p><h3>Add music from your PC.</h3><p class="spotify-panel-text">Choose a folder or audio files. Beast scans only what you choose and leaves originals unchanged.</p><div class="listening-empty-actions"><button type="button" class="btn btn-outline btn-small" data-listening-action="local-add-folder" data-focus-key="local-empty-folder">${icon('folder', 14)}Add folder</button><button type="button" class="btn btn-quiet btn-small" data-listening-action="local-add-file" data-focus-key="local-empty-file">${icon('music', 14)}Add file</button></div></div>`;
+      content = `<div class="listening-empty"><p class="eyebrow">Local files</p><h3>Add music from your PC.</h3><p class="spotify-panel-text">Choose a folder or audio files. Hera scans only what you choose and leaves originals unchanged.</p><div class="listening-empty-actions"><button type="button" class="btn btn-outline btn-small" data-listening-action="local-add-folder" data-focus-key="local-empty-folder">${icon('folder', 14)}Add folder</button><button type="button" class="btn btn-quiet btn-small" data-listening-action="local-add-file" data-focus-key="local-empty-file">${icon('music', 14)}Add file</button></div></div>`;
     } else if (!list.length) {
       content = `<div class="listening-empty"><p class="listening-muted">No local tracks match “${esc(local.filter)}”.</p></div>`;
     } else {
@@ -307,8 +307,8 @@ export function createLocalViews(ctx) {
       </details>
       <details class="listening-local-help">
         <summary>Local files, artwork, playlists, and formats</summary>
-        <p>Supported formats: ${esc(formats)}. Beast plays files through this app's audio engine, reads basic MP3 tags, and saves artwork and cropping inside Beast. It never edits your original audio files or embedded tags.</p>
-        <p>Beast local playlists reference local files by a stable ID and only play files on this PC. They are separate from Spotify: local tracks are never added to Spotify playlists or synced to other devices, and Spotify playlists stay in Spotify.</p>
+        <p>Supported formats: ${esc(formats)}. Hera plays files through this app's audio engine, reads basic MP3 tags, and saves artwork and cropping inside Hera. It never edits your original audio files or embedded tags.</p>
+        <p>Hera local playlists reference local files by a stable ID and only play files on this PC. They are separate from Spotify: local tracks are never added to Spotify playlists or synced to other devices, and Spotify playlists stay in Spotify.</p>
       </details>
       ${roots}
       ${local.error && local.tracks.length ? `<p class="form-error spotify-inline-error" role="alert">${icon('alert', 14)} ${esc(local.error.message || '')}</p>` : ''}
@@ -370,7 +370,7 @@ export function createLocalViews(ctx) {
     return `<div class="listening-connected listening-local-only">
       <div class="listening-bar">
         <span class="listening-status-pill is-ready"><span class="listening-dot" aria-hidden="true"></span>Local files</span>
-        <span class="fine listening-bar-meta">Plays inside Beast · Local-only; Spotify playlists stay separate</span>
+        <span class="fine listening-bar-meta">Plays inside Hera · Local-only; Spotify playlists stay separate</span>
         <span class="listening-bar-actions">${actionButton({ action: 'local-back', label: 'Back to Spotify', className: 'btn btn-quiet btn-small', iconName: 'arrowLeft', focusKey: 'local-back' })}</span>
       </div>
       ${state.notice ? `<p class="spotify-notice listening-notice">${esc(state.notice)}</p>` : ''}

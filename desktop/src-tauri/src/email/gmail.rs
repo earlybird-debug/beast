@@ -113,7 +113,7 @@ pub(super) fn gmail_payload_has_attachment(part: &Value) -> bool {
 /// to get headers and attachment filenames without message bodies.
 const GMAIL_SUMMARY_FIELDS: &str = "id,threadId,labelIds,snippet,payload(filename,mimeType,body(attachmentId),headers,parts(filename,mimeType,body(attachmentId),parts(filename,mimeType,body(attachmentId),parts(filename,mimeType,body(attachmentId)))))";
 
-/// Gmail system labels that Beast shows, with friendly names and folder kinds.
+/// Gmail system labels that Hera shows, with friendly names and folder kinds.
 /// Other system labels (for example YELLOW_STAR, CHAT, and categories) are hidden.
 const GMAIL_SYSTEM_FOLDERS: &[(&str, &str, &str)] = &[
     ("INBOX", "Inbox", "inbox"),
@@ -465,7 +465,7 @@ pub(super) async fn gmail_attachment_bytes(
         .and_then(Value::as_str)
         .ok_or_else(|| EmailError::new("attachment_empty", "Gmail did not return that attachment."))?;
     let bytes = decode_base64_any(data)
-        .ok_or_else(|| EmailError::new("attachment_empty", "Gmail returned an attachment Beast could not read."))?;
+        .ok_or_else(|| EmailError::new("attachment_empty", "Gmail returned an attachment Hera could not read."))?;
     if bytes.len() > MAX_ATTACHMENT_BYTES {
         return Err(EmailError::new(
             "attachment_too_large",

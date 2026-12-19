@@ -1,9 +1,9 @@
 {
-  "name": "beast",
-  "version": "0.3.7",
+  "name": "hera",
+  "version": "0.3.8",
   "private": true,
   "type": "module",
-  "description": "beast — a calm, local-first home for links, images, and passing thoughts.",
+  "description": "hera — a calm, local-first home for links, images, and passing thoughts.",
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",

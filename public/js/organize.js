@@ -4,7 +4,7 @@ import { api, showToast, state } from './core.js';
 import { refreshAfterWrite, refreshOrderView } from './views.js';
 import { applyVisibleOrder, setStoredScopeOrder } from './order.js';
 
-const MIME = 'application/x-beast-item';
+const MIME = 'application/x-hera-item';
 let drag = null;
 let activeDrop = null;
 let orderSeq = 0;

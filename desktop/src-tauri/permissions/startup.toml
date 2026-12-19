@@ -1,4 +1,4 @@
 [[permission]]
 identifier = "allow-startup"
-description = "Allows Settings to read and change whether beast launches when Windows starts."
+description = "Allows Settings to read and change whether hera launches when Windows starts."
 commands.allow = ["startup_status", "set_startup_enabled"]

@@ -1,5 +1,5 @@
-/* Listening: Spotify in Beast using the official Web Playback SDK and Beast's Rust Web API proxy.
-   - Audio plays inside Beast's Tauri WebView2 through Spotify's SDK; no Spotify Desktop window or soloist.exe.
+/* Listening: Spotify in Hera using the official Web Playback SDK and Hera's Rust Web API proxy.
+   - Audio plays inside Hera's Tauri WebView2 through Spotify's SDK; no Spotify Desktop window or soloist.exe.
    - The Rust backend owns OAuth PKCE, token storage, refresh, and the allowlisted Web API requests.
    - The page only receives a short-lived access token at runtime for the SDK's getOAuthToken callback.
    - Demo data and Soloist remain separate modes in spotify.js; this module never presents demo data as live.
@@ -79,35 +79,49 @@ export function createListeningController(container, { settings, patchSettings, 
   let lastPlayerErrorCode = '';
   let pendingFocusKey = '';
   let localAudio = null;
-  let beastQueueSeq = 0;
+  let heraQueueSeq = 0;
   let listeningMenu = null;
   let listeningMenuCleanup = null;
   const libraryLoads = new Map();
 
-  function newBeastQueueId() {
-    beastQueueSeq += 1;
-    return `bq-${Date.now().toString(36)}-${beastQueueSeq}`;
+  function newHeraQueueId() {
+    heraQueueSeq += 1;
+    return `bq-${Date.now().toString(36)}-${heraQueueSeq}`;
   }
 
-  function loadBeastQueue() {
+  const LEGACY_LISTENING_KEYS = {
+    'hera.listening.heraQueue': 'beast.listening.beastQueue',
+    'hera.listening.pinnedPlaylists': 'beast.listening.pinnedPlaylists',
+    'hera.listening.queueOpen': 'beast.listening.queueOpen',
+  };
+
+  function readListeningStorage(key) {
     try {
-      const saved = JSON.parse(localStorage.getItem('beast.listening.beastQueue') || '[]');
+      return localStorage.getItem(key) ?? localStorage.getItem(LEGACY_LISTENING_KEYS[key] || key);
+    } catch {
+      return null;
+    }
+  }
+
+  function loadHeraQueue() {
+    try {
+      const saved = JSON.parse(readListeningStorage('hera.listening.heraQueue') || '[]');
       if (!Array.isArray(saved)) return [];
       return saved
         .filter((entry) => entry && typeof entry === 'object' && typeof entry.uri === 'string' && entry.uri.startsWith('spotify:track:'))
         .slice(0, 200)
         .map((entry) => ({
           ...entry,
-          queueId: typeof entry.queueId === 'string' && entry.queueId ? entry.queueId : newBeastQueueId(),
+          queueId: typeof entry.queueId === 'string' && entry.queueId ? entry.queueId : newHeraQueueId(),
         }));
     } catch {
       return [];
     }
   }
 
-  function saveBeastQueue() {
+  function saveHeraQueue() {
     try {
-      localStorage.setItem('beast.listening.beastQueue', JSON.stringify(state.beastQueue.slice(0, 200)));
+      localStorage.setItem('hera.listening.heraQueue', JSON.stringify(state.heraQueue.slice(0, 200)));
     } catch {
       /* storage is optional */
     }
@@ -115,7 +129,7 @@ export function createListeningController(container, { settings, patchSettings, 
 
   function loadPinnedPlaylists() {
     try {
-      const saved = JSON.parse(localStorage.getItem('beast.listening.pinnedPlaylists') || '[]');
+      const saved = JSON.parse(readListeningStorage('hera.listening.pinnedPlaylists') || '[]');
       if (!Array.isArray(saved)) return [];
       return [...new Set(saved.filter((id) => typeof id === 'string' && /^[A-Za-z0-9]{22}$/.test(id)))].slice(0, 100);
     } catch {
@@ -125,7 +139,7 @@ export function createListeningController(container, { settings, patchSettings, 
 
   function savePinnedPlaylists() {
     try {
-      localStorage.setItem('beast.listening.pinnedPlaylists', JSON.stringify(state.pinnedPlaylists.slice(0, 100)));
+      localStorage.setItem('hera.listening.pinnedPlaylists', JSON.stringify(state.pinnedPlaylists.slice(0, 100)));
     } catch {
       /* storage is optional */
     }
@@ -143,7 +157,7 @@ export function createListeningController(container, { settings, patchSettings, 
     search: { query: '', submitted: '', loading: false, error: null, data: null },
     detail: null,
     queue: { loading: false, error: null, items: [], currentlyPlaying: null, loadedAt: 0 },
-    beastQueue: loadBeastQueue(),
+    heraQueue: loadHeraQueue(),
     pinnedPlaylists: loadPinnedPlaylists(),
     localOnly: false,
     local: {
@@ -175,7 +189,7 @@ export function createListeningController(container, { settings, patchSettings, 
     localArtEdit: null,
     queueOpen: (() => {
       try {
-        return localStorage.getItem('beast.listening.queueOpen') !== '0';
+        return readListeningStorage('hera.listening.queueOpen') !== '0';
       } catch {
         return true;
       }
@@ -249,7 +263,7 @@ export function createListeningController(container, { settings, patchSettings, 
 
   function readyDeviceId() {
     if (!playerReady()) {
-      throw Object.assign(new Error('Beast player is not ready yet. Wait for it to reconnect, then try again.'), { code: 'player_not_ready' });
+      throw Object.assign(new Error('Hera player is not ready yet. Wait for it to reconnect, then try again.'), { code: 'player_not_ready' });
     }
     return session.deviceId;
   }
@@ -288,7 +302,7 @@ export function createListeningController(container, { settings, patchSettings, 
       { signal }
     );
     unsubscribeSession = addSessionListener(onSessionEvent);
-    window.addEventListener('beast:spotify-auth-changed', onAuthChanged, { signal });
+    window.addEventListener('hera:spotify-auth-changed', onAuthChanged, { signal });
     progressTimer = setInterval(() => {
       if (!document.hidden) updateProgress();
     }, 500);
@@ -342,7 +356,7 @@ export function createListeningController(container, { settings, patchSettings, 
     state.view = 'browse';
     state.section = 'home';
     state.queue = { loading: false, error: null, items: [], currentlyPlaying: null, loadedAt: 0 };
-    state.beastQueue = [];
+    state.heraQueue = [];
     state.lastTrackUri = '';
     state.likedOverrides = new Map();
     state.notice = '';
@@ -462,7 +476,7 @@ export function createListeningController(container, { settings, patchSettings, 
     } else if (!errorCode) {
       lastPlayerErrorCode = '';
     }
-    if (state.notice === 'Starting playback in Beast…' && session.playback?.track) {
+    if (state.notice === 'Starting playback in Hera…' && session.playback?.track) {
       state.notice = '';
     }
     const trackUri = session.playback?.track?.uri || '';
@@ -507,7 +521,7 @@ export function createListeningController(container, { settings, patchSettings, 
       const params = { deviceId, contextUri };
       if (offsetUri) params.offsetUri = offsetUri;
       await sdkApi('play', params);
-      state.notice = 'Starting playback in Beast…';
+      state.notice = 'Starting playback in Hera…';
     } catch (error) {
       setActionError(error, 'Spotify could not start playback.');
     } finally {
@@ -526,7 +540,7 @@ export function createListeningController(container, { settings, patchSettings, 
       const deviceId = readyDeviceId();
       await activateSdkElement();
       await sdkApi('play', { deviceId, uris: [uri] });
-      state.notice = 'Starting playback in Beast…';
+      state.notice = 'Starting playback in Hera…';
     } catch (error) {
       setActionError(error, 'Spotify could not play that track.');
     } finally {
@@ -881,7 +895,7 @@ export function createListeningController(container, { settings, patchSettings, 
       if (next?.authorized && state.settings?.clientId) {
         destroyListeningSession();
         ensureListeningSession(state.settings, { force: true });
-        state.notice = 'Starting the Beast player again…';
+        state.notice = 'Starting the Hera player again…';
       } else {
         await refreshStatus({ silent: true });
       }
@@ -898,10 +912,10 @@ export function createListeningController(container, { settings, patchSettings, 
   function confirmDisconnect() {
     if (state.busy) return;
     openConfirm({
-      eyebrow: 'Spotify in Beast',
+      eyebrow: 'Spotify in Hera',
       title: 'Disconnect Spotify?',
       bodyHtml:
-        '<p>This stops the in-Beast player, removes the saved Spotify authorization from Windows Credential Manager (<code>beast:spotify-auth</code>), and clears loaded library data from this page. Your Client ID and other Beast data stay saved. You can also remove Beast\'s access in your Spotify account settings.</p>',
+        '<p>This stops the in-Hera player, removes the saved Spotify authorization from Windows Credential Manager (<code>hera:spotify-auth</code>), and clears loaded library data from this page. Your Client ID and other Hera data stay saved. You can also remove Hera\'s access in your Spotify account settings.</p>',
       confirmLabel: 'Disconnect Spotify',
       danger: true,
       onConfirm: async () => {
@@ -968,62 +982,62 @@ export function createListeningController(container, { settings, patchSettings, 
   function toggleQueuePanel() {
     state.queueOpen = !state.queueOpen;
     try {
-      localStorage.setItem('beast.listening.queueOpen', state.queueOpen ? '1' : '0');
+      localStorage.setItem('hera.listening.queueOpen', state.queueOpen ? '1' : '0');
     } catch {
       /* preference is optional */
     }
     render();
   }
 
-  function beastQueueAdd(track) {
+  function heraQueueAdd(track) {
     if (!track?.uri) return;
-    state.beastQueue = [...state.beastQueue, { ...track, queueId: newBeastQueueId() }].slice(0, 200);
-    saveBeastQueue();
-    state.notice = 'Added to the Beast queue.';
+    state.heraQueue = [...state.heraQueue, { ...track, queueId: newHeraQueueId() }].slice(0, 200);
+    saveHeraQueue();
+    state.notice = 'Added to the Hera queue.';
     state.queueOpen = true;
     try {
-      localStorage.setItem('beast.listening.queueOpen', '1');
+      localStorage.setItem('hera.listening.queueOpen', '1');
     } catch {
       /* preference is optional */
     }
     render();
   }
 
-  function beastQueueIndex(queueId) {
-    return state.beastQueue.findIndex((entry) => entry.queueId === queueId);
+  function heraQueueIndex(queueId) {
+    return state.heraQueue.findIndex((entry) => entry.queueId === queueId);
   }
 
-  function beastQueueClear() {
-    if (!state.beastQueue.length) return;
-    state.beastQueue = [];
-    saveBeastQueue();
-    state.notice = 'Cleared the Beast queue.';
+  function heraQueueClear() {
+    if (!state.heraQueue.length) return;
+    state.heraQueue = [];
+    saveHeraQueue();
+    state.notice = 'Cleared the Hera queue.';
     render();
   }
 
-  function beastQueueRemove(queueId) {
-    const index = beastQueueIndex(queueId);
+  function heraQueueRemove(queueId) {
+    const index = heraQueueIndex(queueId);
     if (index < 0) return;
-    state.beastQueue = state.beastQueue.filter((_, entryIndex) => entryIndex !== index);
-    saveBeastQueue();
-    state.notice = 'Removed from the Beast queue.';
+    state.heraQueue = state.heraQueue.filter((_, entryIndex) => entryIndex !== index);
+    saveHeraQueue();
+    state.notice = 'Removed from the Hera queue.';
     render();
   }
 
-  function beastQueueMove(queueId, direction) {
-    const index = beastQueueIndex(queueId);
+  function heraQueueMove(queueId, direction) {
+    const index = heraQueueIndex(queueId);
     const target = index + direction;
-    if (index < 0 || target < 0 || target >= state.beastQueue.length) return;
-    const next = [...state.beastQueue];
+    if (index < 0 || target < 0 || target >= state.heraQueue.length) return;
+    const next = [...state.heraQueue];
     [next[index], next[target]] = [next[target], next[index]];
-    state.beastQueue = next;
-    saveBeastQueue();
+    state.heraQueue = next;
+    saveHeraQueue();
     render();
   }
 
-  async function playBeastQueueItem(queueId) {
-    const index = beastQueueIndex(queueId);
-    const item = state.beastQueue[index];
+  async function playHeraQueueItem(queueId) {
+    const index = heraQueueIndex(queueId);
+    const item = state.heraQueue[index];
     if (!item || state.busy) return;
     if (state.localPlayer.trackId) stopLocalPlayback({ clear: true });
     state.busy = true;
@@ -1032,16 +1046,16 @@ export function createListeningController(container, { settings, patchSettings, 
     try {
       const deviceId = readyDeviceId();
       await activateSdkElement();
-      const remaining = state.beastQueue.filter((_, entryIndex) => entryIndex !== index);
+      const remaining = state.heraQueue.filter((_, entryIndex) => entryIndex !== index);
       const sent = [item, ...remaining.slice(0, 99)];
       const uris = sent.map((entry) => entry.uri);
       await sdkApi('play', { deviceId, uris });
       const sentIds = new Set(sent.map((entry) => entry.queueId));
-      state.beastQueue = state.beastQueue.filter((entry) => !sentIds.has(entry.queueId));
-      saveBeastQueue();
-      state.notice = 'Playing from the Beast queue.';
+      state.heraQueue = state.heraQueue.filter((entry) => !sentIds.has(entry.queueId));
+      saveHeraQueue();
+      state.notice = 'Playing from the Hera queue.';
     } catch (error) {
-      setActionError(error, 'Spotify could not play from the Beast queue.');
+      setActionError(error, 'Spotify could not play from the Hera queue.');
     } finally {
       state.busy = false;
       render();
@@ -1211,7 +1225,7 @@ export function createListeningController(container, { settings, patchSettings, 
       playlists.drag = null;
     } catch (error) {
       if (!mounted) return;
-      playlists.error = error?.message || 'Could not load Beast playlists.';
+      playlists.error = error?.message || 'Could not load Hera playlists.';
     } finally {
       if (mounted) {
         playlists.loading = false;
@@ -1247,7 +1261,7 @@ export function createListeningController(container, { settings, patchSettings, 
       const sourceDataUrl = await new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(String(reader.result || ''));
-        reader.onerror = () => reject(new Error('Beast could not read that image.'));
+        reader.onerror = () => reject(new Error('Hera could not read that image.'));
         reader.readAsDataURL(file);
       });
       const img = await loadLocalImage(sourceDataUrl);
@@ -1260,7 +1274,7 @@ export function createListeningController(container, { settings, patchSettings, 
       editor.error = '';
     } catch (error) {
       if (state.local.playlists.editor !== editor) return;
-      editor.error = error?.message || 'Beast could not read that image.';
+      editor.error = error?.message || 'Hera could not read that image.';
     }
     if (mounted) render();
   }
@@ -1355,14 +1369,14 @@ export function createListeningController(container, { settings, patchSettings, 
       playlists.editor = null;
       playlists.activeId = playlist?.id || playlists.activeId;
       playlists.targetId = playlist?.id || playlists.targetId;
-      state.notice = isNew ? `Created Beast playlist “${name}”. Local files only.` : `Saved “${name}”.`;
+      state.notice = isNew ? `Created Hera playlist “${name}”. Local files only.` : `Saved “${name}”.`;
       showToast(state.notice);
       pendingFocusKey = playlist?.id ? `lp-open-${playlist.id}` : 'lp-new';
       render();
     } catch (error) {
       if (!mounted) return;
       editor.saving = false;
-      editor.error = error?.message || 'Beast could not save that playlist.';
+      editor.error = error?.message || 'Hera could not save that playlist.';
       render();
     }
   }
@@ -1370,9 +1384,9 @@ export function createListeningController(container, { settings, patchSettings, 
   function confirmDeleteLocalPlaylist(playlist) {
     if (!playlist?.id) return;
     openConfirm({
-      eyebrow: 'Beast playlist',
+      eyebrow: 'Hera playlist',
       title: `Delete “${playlist.name || 'this playlist'}”?`,
-      bodyHtml: `<p>This deletes <strong>${esc(playlist.name || 'the playlist')}</strong> and its cover from Beast. Your local audio files stay unchanged and are never deleted. Spotify playlists are separate.</p>`,
+      bodyHtml: `<p>This deletes <strong>${esc(playlist.name || 'the playlist')}</strong> and its cover from Hera. Your local audio files stay unchanged and are never deleted. Spotify playlists are separate.</p>`,
       confirmLabel: 'Delete playlist',
       danger: true,
       onConfirm: async () => {
@@ -1380,15 +1394,15 @@ export function createListeningController(container, { settings, patchSettings, 
           await localApi(`/api/music-playlists/${playlist.id}`, { method: 'DELETE' });
           if (!mounted) return;
           removeLocalPlaylist(playlist.id);
-          state.notice = `Deleted “${playlist.name || 'Beast playlist'}”. Local audio files were not changed.`;
+          state.notice = `Deleted “${playlist.name || 'Hera playlist'}”. Local audio files were not changed.`;
           showToast(state.notice);
           render();
         } catch (error) {
           if (mounted) {
-            state.local.playlists.error = error?.message || 'Beast could not delete that playlist.';
+            state.local.playlists.error = error?.message || 'Hera could not delete that playlist.';
             render();
           }
-          throw new Error(error?.message || 'Beast could not delete that playlist.');
+          throw new Error(error?.message || 'Hera could not delete that playlist.');
         }
       },
     });
@@ -1399,7 +1413,7 @@ export function createListeningController(container, { settings, patchSettings, 
     if (playlists.busy) return;
     const playlist = localPlaylistById(targetId) || localPlaylistById(playlists.targetId) || localPlaylistById(playlists.activeId) || playlists.items[0];
     if (!playlist) {
-      playlists.error = 'Create a Beast playlist before adding tracks.';
+      playlists.error = 'Create a Hera playlist before adding tracks.';
       render();
       return;
     }
@@ -1453,7 +1467,7 @@ export function createListeningController(container, { settings, patchSettings, 
       state.notice = `Added ${addable.length} ${addable.length === 1 ? 'track' : 'tracks'} to “${playlist.name}”${skipped.length ? `. Skipped ${skipped.join(' and ')}` : ''}.`;
       showToast(state.notice);
     } catch (error) {
-      if (mounted) playlists.error = error?.message || 'Beast could not add those tracks to the playlist.';
+      if (mounted) playlists.error = error?.message || 'Hera could not add those tracks to the playlist.';
     } finally {
       if (mounted) {
         playlists.busy = false;
@@ -1481,17 +1495,17 @@ export function createListeningController(container, { settings, patchSettings, 
             </button>`;
           })
           .join('')}</div>`
-      : `<p class="listening-muted">No Beast playlists yet. Close this and choose New playlist to make one.</p>`;
+      : `<p class="listening-muted">No Hera playlists yet. Close this and choose New playlist to make one.</p>`;
     openBaseModal({
       kind: 'listening-local-add-to-playlist',
       trigger,
       html: `<section class="modal sheet-modal listening-pick-modal" role="dialog" aria-modal="true" aria-labelledby="listening-local-pick-title">
         <header class="sheet-head">
-          <div><p class="eyebrow">Add to Beast playlist</p><h2 class="sheet-title" id="listening-local-pick-title">${esc(track.title || 'Local track')}</h2></div>
+          <div><p class="eyebrow">Add to Hera playlist</p><h2 class="sheet-title" id="listening-local-pick-title">${esc(track.title || 'Local track')}</h2></div>
           <button type="button" class="icon-btn" data-close-modal aria-label="Close">${icon('close', 18)}</button>
         </header>
         <div class="sheet-body">
-          <p class="modal-lede">Choose a local Beast playlist. This only adds a reference to your local file; nothing is uploaded or synced to Spotify.</p>
+          <p class="modal-lede">Choose a local Hera playlist. This only adds a reference to your local file; nothing is uploaded or synced to Spotify.</p>
           <p class="form-error spotify-inline-error" data-pick-error role="alert" hidden></p>
           ${listHtml}
         </div>
@@ -1528,7 +1542,7 @@ export function createListeningController(container, { settings, patchSettings, 
                 render();
               } catch (error) {
                 if (errorEl) {
-                  errorEl.textContent = error?.message || 'Beast could not add that track to the playlist.';
+                  errorEl.textContent = error?.message || 'Hera could not add that track to the playlist.';
                   errorEl.hidden = false;
                 }
                 buttons.forEach((entry) => {
@@ -1576,7 +1590,7 @@ export function createListeningController(container, { settings, patchSettings, 
       state.notice = `Moved “${title}” to position ${position} of ${order.length}. Playlist order saved.`;
       saved = true;
     } catch (error) {
-      if (mounted) playlists.error = error?.message || 'Beast could not reorder that playlist.';
+      if (mounted) playlists.error = error?.message || 'Hera could not reorder that playlist.';
     } finally {
       if (mounted) {
         playlists.busy = false;
@@ -1630,7 +1644,7 @@ export function createListeningController(container, { settings, patchSettings, 
       showToast(state.notice);
       removed = true;
     } catch (error) {
-      if (mounted) playlists.error = error?.message || 'Beast could not remove that track from the playlist.';
+      if (mounted) playlists.error = error?.message || 'Hera could not remove that track from the playlist.';
     } finally {
       if (mounted) {
         playlists.busy = false;
@@ -1802,7 +1816,7 @@ export function createListeningController(container, { settings, patchSettings, 
     audio.addEventListener('error', () => {
       if (!mounted || !state.localPlayer.trackId) return;
       state.localPlayer.playing = false;
-      state.local.error = { message: 'Beast could not play that local file. Check that it still exists and is a supported format.' };
+      state.local.error = { message: 'Hera could not play that local file. Check that it still exists and is a supported format.' };
       render();
     });
     localAudio = audio;
@@ -1855,7 +1869,7 @@ export function createListeningController(container, { settings, patchSettings, 
         try {
           await audio.play();
         } catch {
-          state.local.error = { message: 'Beast could not play that local file.' };
+          state.local.error = { message: 'Hera could not play that local file.' };
           render();
         }
       } else {
@@ -1884,7 +1898,7 @@ export function createListeningController(container, { settings, patchSettings, 
     } catch {
       state.localPlayer.playing = false;
       state.notice = '';
-      state.local.error = { message: 'Beast could not play that local file. Check that it still exists and is a supported format.' };
+      state.local.error = { message: 'Hera could not play that local file. Check that it still exists and is a supported format.' };
     }
     if (mounted) render();
   }
@@ -1940,7 +1954,7 @@ export function createListeningController(container, { settings, patchSettings, 
     return new Promise((resolve, reject) => {
       const img = new Image();
       img.onload = () => resolve(img);
-      img.onerror = () => reject(new Error('Beast could not read that image.'));
+      img.onerror = () => reject(new Error('Hera could not read that image.'));
       img.src = src;
     });
   }
@@ -1953,7 +1967,7 @@ export function createListeningController(container, { settings, patchSettings, 
     canvas.width = size;
     canvas.height = size;
     const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error('Beast could not prepare that image.');
+    if (!ctx) throw new Error('Hera could not prepare that image.');
     ctx.fillStyle = '#000505';
     ctx.fillRect(0, 0, size, size);
     const scale = Math.max(size / img.naturalWidth, size / img.naturalHeight);
@@ -1982,7 +1996,7 @@ export function createListeningController(container, { settings, patchSettings, 
       const sourceDataUrl = await new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(String(reader.result || ''));
-        reader.onerror = () => reject(new Error('Beast could not read that image.'));
+        reader.onerror = () => reject(new Error('Hera could not read that image.'));
         reader.readAsDataURL(file);
       });
       const probe = await loadLocalImage(sourceDataUrl);
@@ -1991,7 +2005,7 @@ export function createListeningController(container, { settings, patchSettings, 
       state.localArtEdit.sourceDataUrl = sourceDataUrl;
       state.localArtEdit.error = '';
     } catch (error) {
-      if (state.localArtEdit) state.localArtEdit.error = error?.message || 'Beast could not read that image.';
+      if (state.localArtEdit) state.localArtEdit.error = error?.message || 'Hera could not read that image.';
     }
     if (mounted) render();
   }
@@ -2015,7 +2029,7 @@ export function createListeningController(container, { settings, patchSettings, 
         state.local.tracks = state.local.tracks.map((track) => (track.id === data.track.id ? data.track : track));
       }
       state.localArtEdit = null;
-      state.notice = 'Artwork saved in Beast. Original audio and tags were not changed.';
+      state.notice = 'Artwork saved in Hera. Original audio and tags were not changed.';
       render();
     } catch (error) {
       if (state.localArtEdit) state.localArtEdit.error = error?.message || 'That cover could not be saved.';
@@ -2273,30 +2287,30 @@ export function createListeningController(container, { settings, patchSettings, 
       case 'queue-add':
         await addToQueue(element.dataset.listeningUri || '');
         break;
-      case 'beast-queue-add': {
+      case 'hera-queue-add': {
         let track = null;
         try {
           track = JSON.parse(element.dataset.listeningTrack || 'null');
         } catch {
           track = null;
         }
-        if (track?.uri) beastQueueAdd(track);
+        if (track?.uri) heraQueueAdd(track);
         break;
       }
-      case 'beast-queue-play':
-        await playBeastQueueItem(element.dataset.listeningId || '');
+      case 'hera-queue-play':
+        await playHeraQueueItem(element.dataset.listeningId || '');
         break;
-      case 'beast-queue-clear':
-        beastQueueClear();
+      case 'hera-queue-clear':
+        heraQueueClear();
         break;
-      case 'beast-queue-remove':
-        beastQueueRemove(element.dataset.listeningId || '');
+      case 'hera-queue-remove':
+        heraQueueRemove(element.dataset.listeningId || '');
         break;
-      case 'beast-queue-up':
-        beastQueueMove(element.dataset.listeningId || '', -1);
+      case 'hera-queue-up':
+        heraQueueMove(element.dataset.listeningId || '', -1);
         break;
-      case 'beast-queue-down':
-        beastQueueMove(element.dataset.listeningId || '', 1);
+      case 'hera-queue-down':
+        heraQueueMove(element.dataset.listeningId || '', 1);
         break;
       case 'queue-refresh':
         await fetchQueue();
@@ -2649,7 +2663,7 @@ export function createListeningController(container, { settings, patchSettings, 
     canvas.width = size;
     canvas.height = size;
     const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error('Beast could not prepare that cover image.');
+    if (!ctx) throw new Error('Hera could not prepare that cover image.');
     ctx.fillStyle = '#000505';
     ctx.fillRect(0, 0, size, size);
     const zoomValue = Number(crop?.zoom);
@@ -2716,7 +2730,7 @@ export function createListeningController(container, { settings, patchSettings, 
                   <label class="btn btn-outline btn-small listening-cover-pick">${icon('upload', 14)}<span>Choose image</span><input type="file" accept="image/png,image/jpeg,image/webp" data-cover-file /></label>
                   <button type="button" class="link-btn" data-cover-reset hidden>Reset adjustment</button>
                 </div>
-                <p class="fine">Spotify needs a square JPEG under 256 KB. Beast converts it.</p>
+                <p class="fine">Spotify needs a square JPEG under 256 KB. Hera converts it.</p>
                 <div class="listening-cover-adjust" data-cover-adjust hidden>
                   <label class="spotify-volume listening-cover-slider"><span>Zoom</span><input type="range" class="spotify-range" min="1" max="3" step="0.05" value="1" data-cover-zoom aria-label="Cover zoom" /><span class="fine" data-cover-zoom-label>1.0×</span></label>
                   <label class="spotify-volume listening-cover-slider"><span>Horizontal</span><input type="range" class="spotify-range" min="0" max="100" step="1" value="50" data-cover-x aria-label="Cover horizontal position" /><span class="fine" data-cover-x-label>50%</span></label>
@@ -2733,7 +2747,7 @@ export function createListeningController(container, { settings, patchSettings, 
               <span class="field-label">Description <span class="opt">Optional · 300 characters max</span></span>
               <textarea id="listening-playlist-description" rows="3" maxlength="300" spellcheck="false">${esc(currentDescription)}</textarea>
             </label>
-            <p class="fine">Only the playlist owner can change details and cover. Spotify limits name to 100 and description to 300 characters in Beast.</p>
+            <p class="fine">Only the playlist owner can change details and cover. Spotify limits name to 100 and description to 300 characters in Hera.</p>
             <p class="form-error spotify-inline-error" data-edit-error role="alert" hidden></p>
           </div>
           <footer class="sheet-foot">
@@ -2809,7 +2823,7 @@ export function createListeningController(container, { settings, patchSettings, 
               const sourceDataUrl = await new Promise((resolve, reject) => {
                 const reader = new FileReader();
                 reader.onload = () => resolve(String(reader.result || ''));
-                reader.onerror = () => reject(new Error('Beast could not read that image.'));
+                reader.onerror = () => reject(new Error('Hera could not read that image.'));
                 reader.readAsDataURL(file);
               });
               const image = await loadLocalImage(sourceDataUrl);
@@ -2827,7 +2841,7 @@ export function createListeningController(container, { settings, patchSettings, 
               if (reset) reset.hidden = false;
               refreshPreview();
             } catch (error) {
-              showError(coverError, error?.message || 'Beast could not read that cover image.');
+              showError(coverError, error?.message || 'Hera could not read that cover image.');
               fileInput.value = '';
             }
           },
@@ -2901,7 +2915,7 @@ export function createListeningController(container, { settings, patchSettings, 
               try {
                 cover = playlistCoverUpload(coverImg, crop);
               } catch (error) {
-                showError(coverError, error?.message || 'Beast could not prepare that cover image.');
+                showError(coverError, error?.message || 'Hera could not prepare that cover image.');
                 return;
               }
             }
@@ -2948,7 +2962,7 @@ export function createListeningController(container, { settings, patchSettings, 
     openConfirm({
       eyebrow: 'Spotify playlist',
       title: `Delete “${playlist.title || 'this playlist'}”?`,
-      bodyHtml: `<p>Spotify's API cannot permanently delete a playlist from Beast. This removes <strong>${esc(playlist.title || 'the playlist')}</strong> from your Spotify library. Followers keep their copy, and you can restore it later by opening the playlist in Spotify.</p>`,
+      bodyHtml: `<p>Spotify's API cannot permanently delete a playlist from Hera. This removes <strong>${esc(playlist.title || 'the playlist')}</strong> from your Spotify library. Followers keep their copy, and you can restore it later by opening the playlist in Spotify.</p>`,
       confirmLabel: 'Remove from library',
       danger: true,
       onConfirm: async () => {
@@ -2981,11 +2995,11 @@ export function createListeningController(container, { settings, patchSettings, 
       [
         { label: 'Add to queue', iconName: 'plus', disabled: !canQueue, run: () => addToQueue(uri) },
         {
-          label: 'Add to Beast queue',
+          label: 'Add to Hera queue',
           iconName: 'list',
           disabled: !canQueue,
           run: () =>
-            beastQueueAdd({
+            heraQueueAdd({
               uri,
               title: track.title || 'Untitled track',
               artists: (Array.isArray(track.artists) ? track.artists : []).map((entry) => (typeof entry === 'string' ? entry : entry?.name)).filter(Boolean),

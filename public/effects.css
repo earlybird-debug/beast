@@ -314,9 +314,9 @@ html[data-button-style="experimental"] .side-nav-link.is-active:hover {
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.86);
   opacity: 0.55;
-  animation: beast-preview-snow var(--pf-d, 5s) linear var(--pf-delay, 0s) infinite;
+  animation: hera-preview-snow var(--pf-d, 5s) linear var(--pf-delay, 0s) infinite;
 }
-@keyframes beast-preview-snow {
+@keyframes hera-preview-snow {
   from {
     transform: translate3d(0, 0, 0);
   }

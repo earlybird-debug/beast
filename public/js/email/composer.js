@@ -62,7 +62,7 @@ export function composeEditMarkup(composer, account) {
         <label class="field"><span class="field-label">Subject</span><input type="text" data-composer-field="subject" value="${esc(composer.subject)}" maxlength="500" autocomplete="off" ${disabled ? 'disabled' : ''} /></label>
         <label class="field"><span class="field-label">Message</span><textarea data-composer-field="body" rows="12" placeholder="Write your message…" ${disabled ? 'disabled' : ''}>${esc(composer.body)}</textarea></label>
       </div>
-      <p class="field-help">Local draft only. Nothing is sent until you review the message and press Send email. beast never sends automatically.${account ? '' : ' Connect the account again to send this draft.'}</p>
+      <p class="field-help">Local draft only. Nothing is sent until you review the message and press Send email. hera never sends automatically.${account ? '' : ' Connect the account again to send this draft.'}</p>
       ${composer.error ? `<p class="form-error" role="alert">${esc(composer.error)}</p>` : ''}
       ${composer.status ? `<p class="field-status is-ok" role="status">${esc(composer.status)}</p>` : ''}
     </div>

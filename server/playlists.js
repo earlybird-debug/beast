@@ -1,4 +1,4 @@
-/* Beast server module: playlists. Split from server.js; behavior preserved. */
+/* Hera server module: playlists. Split from server.js; behavior preserved. */
 import path from 'node:path';
 
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
@@ -7,7 +7,7 @@ import { randomBytes } from 'node:crypto';
 import { DATA_DIR, HttpError, MUSIC_PLAYLISTS_FILE, MUSIC_PLAYLIST_COVER_DIR, cleanLine, cleanText, validIsoDate } from './core.js';
 
 /* ------------------------------------------------------------------ */
-/* Beast local playlists (local files only; never Spotify)             */
+/* Hera local playlists (local files only; never Spotify)             */
 /* ------------------------------------------------------------------ */
 
 export let musicPlaylistsQueue = Promise.resolve();

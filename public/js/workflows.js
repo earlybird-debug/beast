@@ -32,7 +32,7 @@ let loadingPromise = null;
 let actionKey = 0;
 
 function rerender() {
-  window.dispatchEvent(new CustomEvent('beast:re-render'));
+  window.dispatchEvent(new CustomEvent('hera:re-render'));
 }
 
 function triggerHubLoad() {
@@ -203,7 +203,7 @@ export function openWorkflowEditor(workflow = null, trigger = null) {
         <label class="field"><span class="field-label">Description <span class="opt">Optional</span></span><input id="workflow-description" type="text" maxlength="800" value="${esc(draft.description)}" placeholder="What is this routine for?" autocomplete="off" /></label>
       </div>
       <label class="switch-row workflow-enabled-row" for="workflow-enabled">
-        <span class="switch-copy"><span class="switch-title">Workflow enabled</span><span class="switch-desc">Disabled workflows stay saved and editable, but beast skips them and marks them clearly.</span></span>
+        <span class="switch-copy"><span class="switch-title">Workflow enabled</span><span class="switch-desc">Disabled workflows stay saved and editable, but hera skips them and marks them clearly.</span></span>
         <span class="switch-control"><input id="workflow-enabled" type="checkbox" role="switch" ${draft.enabled ? 'checked' : ''} /><span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span></span>
       </label>
       <div class="settings-subsection">
@@ -412,7 +412,7 @@ export function runWorkflowPreview(workflow, trigger = null) {
     <div class="sheet-body workflow-preview-body">
       ${workflow.description ? `<p class="settings-lede">${esc(workflow.description)}</p>` : ''}
       ${workflow.enabled === false ? `<p class="form-error" role="alert">This workflow is disabled. Enable it before running.</p>` : ''}
-      <p class="field-help">This is the exact list beast will run, in order. Disabled steps are skipped. You can edit the workflow before running.</p>
+      <p class="field-help">This is the exact list hera will run, in order. Disabled steps are skipped. You can edit the workflow before running.</p>
       <ol class="workflow-preview-list">
         ${actions.length
           ? actions
@@ -506,7 +506,7 @@ export function runWorkflowPreview(workflow, trigger = null) {
 
 async function runWorkflowAction(action) {
   if (action.type === 'open_folder') {
-    if (!isDesktop()) throw new Error('Opening folders works in the beast desktop app.');
+    if (!isDesktop()) throw new Error('Opening folders works in the hera desktop app.');
     await invokeTauri('open_folder', { path: action.target });
     return;
   }
@@ -515,7 +515,7 @@ async function runWorkflowAction(action) {
       await invokeTauri('launch_target', { target: action.target, args: null, workingDir: null });
     } else {
       const opened = window.open(action.target, '_blank', 'noopener');
-      if (!opened) throw new Error('The browser blocked the new tab. Allow pop-ups for beast and try again.');
+      if (!opened) throw new Error('The browser blocked the new tab. Allow pop-ups for hera and try again.');
     }
     return;
   }
@@ -528,10 +528,10 @@ async function runWorkflowAction(action) {
     if (!isDesktop()) {
       if (isWebLink) {
         const opened = window.open(target, '_blank', 'noopener');
-        if (!opened) throw new Error('The browser blocked the new tab. Allow pop-ups for beast and try again.');
+        if (!opened) throw new Error('The browser blocked the new tab. Allow pop-ups for hera and try again.');
         return;
       }
-      throw new Error('Opening installed apps works in the beast desktop app.');
+      throw new Error('Opening installed apps works in the hera desktop app.');
     }
     await invokeTauri('launch_target', {
       target,

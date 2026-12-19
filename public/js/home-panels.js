@@ -10,7 +10,7 @@ import { staticIconSrc } from './launcher.js';
 let loadingPromise = null;
 
 function rerender() {
-  window.dispatchEvent(new CustomEvent('beast:re-render'));
+  window.dispatchEvent(new CustomEvent('hera:re-render'));
 }
 
 function panelLabel(id) {
@@ -96,7 +96,7 @@ function gamesBody() {
   if (!entries.length) return '<p class="field-help">Add a game or app in Games &amp; Apps to launch it from here.</p>';
   return `<div class="home-panel-list">${entries
     .map(
-      (entry) => `<div class="home-panel-row home-panel-row--static"><span class="home-row-icon">${entry.icon ? `<img src="${esc(staticIconSrc(entry.icon))}" alt="" />` : icon('gamepad', 14)}</span><span class="home-row-copy"><strong>${esc(entry.name)}</strong><small>${entry.lastPlayedAt ? `Last played ${esc(formatRelative(entry.lastPlayedAt))}` : 'Not launched through beast yet'}</small></span><button type="button" class="btn btn-outline btn-small" data-launcher-launch="${esc(entry.id)}">${icon('play', 13)} Launch</button></div>`
+      (entry) => `<div class="home-panel-row home-panel-row--static"><span class="home-row-icon">${entry.icon ? `<img src="${esc(staticIconSrc(entry.icon))}" alt="" />` : icon('gamepad', 14)}</span><span class="home-row-copy"><strong>${esc(entry.name)}</strong><small>${entry.lastPlayedAt ? `Last played ${esc(formatRelative(entry.lastPlayedAt))}` : 'Not launched through hera yet'}</small></span><button type="button" class="btn btn-outline btn-small" data-launcher-launch="${esc(entry.id)}">${icon('play', 13)} Launch</button></div>`
     )
     .join('')}</div>`;
 }

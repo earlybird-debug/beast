@@ -22,7 +22,7 @@ const LAYOUTS = [
   {
     id: 'top',
     title: 'Horizontal top bar',
-    description: 'Page links run across the top beside the beast logo. Labels collapse to icons when the window gets tight.',
+    description: 'Page links run across the top beside the hera logo. Labels collapse to icons when the window gets tight.',
   },
   {
     id: 'side',
@@ -89,7 +89,7 @@ export function navigationSettingsMarkup(settings) {
       </div>
       <span class="fine">Saved on this device</span>
     </div>
-    <p class="settings-lede">Pick where the main pages live, put them in the order you use, and hide pages you do not need. Hiding a page never deletes its data, and the Pages menu from the beast logo always lists it so nothing gets lost. <strong>Home</strong> and <strong>Capture</strong> stay easy to reach.</p>
+    <p class="settings-lede">Pick where the main pages live, put them in the order you use, and hide pages you do not need. Hiding a page never deletes its data, and the Pages menu from the hera logo always lists it so nothing gets lost. <strong>Home</strong> and <strong>Capture</strong> stay easy to reach.</p>
 
     <div class="settings-subsection">
       <div class="settings-subhead"><h4>Page layout</h4><span class="fine">Applies straight away</span></div>
@@ -327,7 +327,7 @@ export function bindNavigationSettings(layer, signal) {
   }, { signal });
 
   window.addEventListener(
-    'beast:nav-settings-changed',
+    'hera:nav-settings-changed',
     () => {
       syncLayoutControls();
       renderList();
@@ -390,7 +390,7 @@ async function persistNavPatch(patch, message, focusId = '') {
     applyAppPreferences();
     applyNavLayoutAttribute(currentSettings().navLayout);
     renderNavState();
-    window.dispatchEvent(new CustomEvent('beast:nav-settings-changed', { detail: { source: 'nav-menu' } }));
+    window.dispatchEvent(new CustomEvent('hera:nav-settings-changed', { detail: { source: 'nav-menu' } }));
     if (message) showToast(message);
     if (focusId) restoreNavFocus(focusId);
     return true;

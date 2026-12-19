@@ -6,7 +6,7 @@ All bundled font files in `public/fonts/` are distributed under the SIL Open Fon
 
 ## Application icon artwork
 
-The Beast application icon (`public/app-icon.png` and the generated files in `desktop/src-tauri/icons/`) is custom artwork supplied for this project. It is **not** covered by the MIT license that applies to the source code. It is included so the app and its official builds display the intended icon. If you fork or redistribute Beast, replace the icon artwork with your own asset unless you have permission from the artwork's rights holder.
+The Hera application icon (`public/app-icon.png` and the generated files in `desktop/src-tauri/icons/`) is custom artwork supplied for this project. It is **not** covered by the MIT license that applies to the source code. It is included so the app and its official builds display the intended icon. If you fork or redistribute Hera, replace the icon artwork with your own asset unless you have permission from the artwork's rights holder.
 
 ## Welcome symbol artwork
 
@@ -14,7 +14,7 @@ The welcome-page symbol (`public/welcome-symbol.png`) is derived from custom art
 
 ## Spotify
 
-Beast's optional Listening feature uses Spotify's official Web API and Web Playback SDK. Spotify and the Spotify logo are trademarks of Spotify AB. Beast is not affiliated with, endorsed by, or approved by Spotify. A Spotify Premium account and a user-supplied Spotify Developer app Client ID are required for live playback. No Spotify audio, credentials, or Soloist binaries are bundled. Spotify's current Developer Terms and Developer Policy apply to your use of Spotify.
+Hera's optional Listening feature uses Spotify's official Web API and Web Playback SDK. Spotify and the Spotify logo are trademarks of Spotify AB. Hera is not affiliated with, endorsed by, or approved by Spotify. A Spotify Premium account and a user-supplied Spotify Developer app Client ID are required for live playback. No Spotify audio, credentials, or Soloist binaries are bundled. Spotify's current Developer Terms and Developer Policy apply to your use of Spotify.
 
 ## Dependencies
 
@@ -28,7 +28,7 @@ The browser version has no npm runtime dependencies.
 
 ## Device and peripheral projects (reference only)
 
-Beast's Devices & Peripherals page uses Windows APIs directly (Core Audio for audio endpoints and a read-only PowerShell PnP scan for device names and connection types). No vendor SDK, driver, or third-party device tool is bundled or redistributed. These projects were reviewed only as references for future exact-model integrations, and their licenses are noted here so future work respects them:
+Hera's Devices & Peripherals page uses Windows APIs directly (Core Audio for audio endpoints and a read-only PowerShell PnP scan for device names and connection types). No vendor SDK, driver, or third-party device tool is bundled or redistributed. These projects were reviewed only as references for future exact-model integrations, and their licenses are noted here so future work respects them:
 
 - **AULA Toolkit** — <https://github.com/livvaa/AulaToolkit> — GPL-3.0-or-later.
 - **OpenRazer for Windows** — <https://github.com/Ar4ikov/openrazer-win> — GPL-2.0-or-later (OpenRazer is GPL-2.0-or-later).

@@ -1,4 +1,4 @@
-/* Beast local server entrypoint. Domain logic lives in ./server/*.js. */
+/* Hera local server entrypoint. Domain logic lives in ./server/*.js. */
 import http from 'node:http';
 import {
   BACKUP_DIR,
@@ -19,7 +19,7 @@ import { serveStatic } from './server/static.js';
 
 // The desktop launcher keeps a stdin pipe open. If the window process exits or
 // crashes, the pipe closes and this server stops instead of staying orphaned.
-if (process.env.BEAST_PARENT_WATCH === '1') {
+if (process.env.HERA_PARENT_WATCH === '1') {
   const stopWithParent = () => process.exit(0);
   process.stdin.on('end', stopWithParent);
   process.stdin.on('close', stopWithParent);
@@ -85,7 +85,7 @@ startSnapshotScheduler();
 
 server.listen(PORT, HOST, () => {
   console.log('');
-  console.log('  beast is running.');
+  console.log('  hera is running.');
   console.log(`  Open:     http://${HOST}:${PORT}`);
   console.log(`  Data:     ${LIBRARY_FILE}`);
   console.log(`  Uploads:  ${UPLOAD_DIR}`);

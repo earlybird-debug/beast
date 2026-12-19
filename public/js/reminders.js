@@ -1,4 +1,4 @@
-/* Reminders and countdown timers: local storage, upcoming/finished lists, editing, history cleanup, and links into beast. */
+/* Reminders and countdown timers: local storage, upcoming/finished lists, editing, history cleanup, and links into hera. */
 
 import { state, api, showToast, openBaseModal, closeBaseModal, openConfirm, normalizeAppSettings, markSettingsWrite } from './core.js';
 import { esc, icon, pad2, dateTimeLocalValue, isoFromLocal } from './utils.js';
@@ -327,7 +327,7 @@ function reminderItemMarkup(reminder) {
           <span class="reminder-kind">${kindLabel}</span>
           ${reminder.kind === 'timer' ? `<span class="reminder-duration-tag">${esc(formatDuration(reminderDurationSeconds(reminder)))}</span>` : ''}
           ${repeatLabel ? `<span class="reminder-repeat-tag">${esc(repeatLabel)}</span>` : ''}
-          ${missed ? `<span class="reminder-missed-tag" data-reminder-missed title="This reminder came due while Beast was closed.">Missed while closed</span>` : ''}
+          ${missed ? `<span class="reminder-missed-tag" data-reminder-missed title="This reminder came due while Hera was closed.">Missed while closed</span>` : ''}
           <span class="reminder-overdue-tag" data-reminder-overdue${overdue ? '' : ' hidden'}>Overdue</span>
         </div>
         ${reminder.description ? `<p class="reminder-description">${esc(reminder.description)}</p>` : ''}
@@ -393,7 +393,7 @@ function reminderListsMarkup() {
   const missedBanner = missedCount
     ? `<div class="reminder-missed-banner" role="note" data-reminder-missed-banner>
         <span class="reminder-missed-banner-icon" aria-hidden="true">${icon('alert', 17)}</span>
-        <span><strong>${missedCount} ${missedNoun} came due while Beast was closed.</strong> Review ${missedIt} below, or snooze or mark ${missedIt} done.</span>
+        <span><strong>${missedCount} ${missedNoun} came due while Hera was closed.</strong> Review ${missedIt} below, or snooze or mark ${missedIt} done.</span>
       </div>`
     : '';
   return `${state.reminders.error ? `<p class="form-error" role="alert">${esc(state.reminders.error)} <button type="button" class="link-btn" data-reminder-refresh>Try again</button></p>` : ''}
@@ -417,7 +417,7 @@ export function remindersMarkup() {
     <p class="reminders-lede">Set a reminder for a chosen date and time, repeat it daily, weekly, or monthly, or start a countdown timer. Edit any reminder later, and clean up finished history with Undo if you change your mind.</p>
     <div class="reminders-run-note" role="note">
       ${icon('bell', 17)}
-      <span><strong>Reminders run while beast is open or hidden in the Windows tray.</strong> If you choose Quit, beast fully exits and reminders stop until you open it again.</span>
+      <span><strong>Reminders run while hera is open or hidden in the Windows tray.</strong> If you choose Quit, hera fully exits and reminders stop until you open it again.</span>
     </div>
     ${reminderSnoozeSettingMarkup()}
     <div class="reminders-layout">
@@ -435,7 +435,7 @@ export function remindersMarkup() {
         <form id="reminder-form" class="reminder-form" data-kind="${kind}" novalidate>
           <div class="reminder-fields" data-reminder-fields="reminder"${kind === 'timer' ? ' hidden' : ''}>
             <label class="field">
-              <span class="field-label">What should beast remind you about?</span>
+              <span class="field-label">What should hera remind you about?</span>
               <input id="reminder-title" type="text" maxlength="120" autocomplete="off" placeholder="Call the dentist" />
             </label>
             <label class="field">
@@ -451,7 +451,7 @@ export function remindersMarkup() {
               <select id="reminder-recurrence">${recurrenceOptionsMarkup('none')}</select>
             </label>
             <label class="field">
-              <span class="field-label">Link to something in beast <span class="opt">Optional</span></span>
+              <span class="field-label">Link to something in hera <span class="opt">Optional</span></span>
               <select id="reminder-link">${linkOptionsMarkup()}</select>
               <span class="field-help">Link a saved item, opening shelf, or game from Games &amp; Apps.</span>
             </label>
@@ -483,7 +483,7 @@ export function remindersMarkup() {
               <button type="button" class="reminder-preset" data-reminder-preset="60">1 hour</button>
             </div>
             <label class="field">
-              <span class="field-label">Link to something in beast <span class="opt">Optional</span></span>
+              <span class="field-label">Link to something in hera <span class="opt">Optional</span></span>
               <select id="timer-link">${linkOptionsMarkup()}</select>
             </label>
           </div>
@@ -716,7 +716,7 @@ function editModalMarkup(reminder) {
         </label>
         ${!isTimer ? dueField + recurrenceField : dueField + timerLengthField}
         <label class="field">
-          <span class="field-label">Link to something in beast <span class="opt">Optional</span></span>
+          <span class="field-label">Link to something in hera <span class="opt">Optional</span></span>
           <select id="reminder-edit-link"${locked}>${linkOptionsMarkup(initialLink)}</select>
           <span class="field-help">${isFinished ? 'Reopen this reminder first to change its link.' : 'Link a saved item, opening shelf, project, or game.'}</span>
         </label>
@@ -1290,10 +1290,10 @@ export function initReminders() {
   if (initialized) return;
   initialized = true;
   Promise.all([loadLauncher(), ensureHub()]).then(() => fillReminderLinkOptions()).catch(() => {});
-  window.addEventListener('beast:reminders-changed', () => {
+  window.addEventListener('hera:reminders-changed', () => {
     refreshReminders();
   });
-  window.addEventListener('beast:reminder-focus', (event) => {
+  window.addEventListener('hera:reminder-focus', (event) => {
     const id = event instanceof CustomEvent && typeof event.detail === 'string' ? event.detail : '';
     if (!id) return;
     state.reminders.focusId = id;

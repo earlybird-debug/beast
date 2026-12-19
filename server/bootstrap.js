@@ -1,4 +1,4 @@
-/* Beast server module: bootstrap. Split from server.js; behavior preserved. */
+/* Hera server module: bootstrap. Split from server.js; behavior preserved. */
 import path from 'node:path';
 
 import { existsSync } from 'node:fs';

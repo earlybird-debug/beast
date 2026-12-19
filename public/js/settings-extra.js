@@ -26,10 +26,10 @@ const MODULE_DESCRIPTIONS = {
   projects: 'Project spaces and game workspaces. Existing captures, apps, and folders stay where they are; hiding this only removes the Projects page and links.',
   workflows: 'Named routines of safe launch actions (apps, folders, links) with a preview before every run.',
   devices: 'Windows audio volume and mute, connected peripheral status, and saved audio profiles.',
-  reminders: 'Reminders, countdown timers, and their Windows notifications while beast is running.',
+  reminders: 'Reminders, countdown timers, and their Windows notifications while hera is running.',
   email: 'Email on Windows desktop. Connect Gmail and Outlook with your own OAuth client IDs, read mail, keep local drafts, and send after review. Setup and provider limits are explained inside Email.',
   games: 'Games & Apps catalog, installed game discovery, launch tracking, and optional Steam stats.',
-  spotify: 'Listening with Spotify as provider. Off by default. Spotify in Beast plays inside the desktop app with your own Spotify Developer Client ID and Premium account; demo mode uses synthetic data; Soloist is a separate fallback.',
+  spotify: 'Listening with Spotify as provider. Off by default. Spotify in Hera plays inside the desktop app with your own Spotify Developer Client ID and Premium account; demo mode uses synthetic data; Soloist is a separate fallback.',
 };
 
 const PANEL_DESCRIPTIONS = {
@@ -47,7 +47,7 @@ export function modulesSettingsMarkup(settings) {
     <div class="settings-section-head">
       <div>
         <p class="eyebrow">Hub <span class="eyebrow-slash">/</span> Modules &amp; Home panels</p>
-        <h3 id="settings-modules-title">Choose what beast shows</h3>
+        <h3 id="settings-modules-title">Choose what hera shows</h3>
       </div>
       <span class="fine">Data is kept when hidden</span>
     </div>
@@ -91,11 +91,11 @@ export function globalShortcutsSettingsMarkup(settings) {
     <div class="settings-section-head">
       <div>
         <p class="eyebrow">Hub <span class="eyebrow-slash">/</span> Windows global shortcuts <span class="opt">Optional</span></p>
-        <h3 id="settings-global-shortcuts-title">Open beast from other apps</h3>
+        <h3 id="settings-global-shortcuts-title">Open hera from other apps</h3>
       </div>
-      <span class="fine">Desktop: works while Beast is hidden</span>
+      <span class="fine">Desktop: works while Hera is hidden</span>
     </div>
-    <p class="settings-lede">These are optional Windows-wide shortcuts. They work from any app, even while Beast is hidden in the tray. Use Ctrl, Alt, or Shift plus a key (a letter, number, Space, Tab, arrow key, or function key). They must be different from each other and from active inside-Beast shortcuts. Windows reserves Win-key and system combinations, and may reject a shortcut another program already uses; beast shows that error here. Inside-Beast shortcuts work only while Beast has focus.</p>
+    <p class="settings-lede">These are optional Windows-wide shortcuts. They work from any app, even while Hera is hidden in the tray. Use Ctrl, Alt, or Shift plus a key (a letter, number, Space, Tab, arrow key, or function key). They must be different from each other and from active inside-Hera shortcuts. Windows reserves Win-key and system combinations, and may reject a shortcut another program already uses; hera shows that error here. Inside-Hera shortcuts work only while Hera has focus.</p>
     <div class="global-shortcut-grid">
       <label class="field"><span class="field-label">Command palette</span><input id="settings-global-palette" type="text" maxlength="60" value="${esc(shortcuts.commandPalette)}" placeholder="Ctrl+Alt+Space" autocomplete="off" spellcheck="false" /></label>
       <label class="field"><span class="field-label">Quick capture from clipboard</span><input id="settings-global-quick" type="text" maxlength="60" value="${esc(shortcuts.quickCapture)}" placeholder="Ctrl+Alt+C" autocomplete="off" spellcheck="false" /></label>
@@ -119,11 +119,11 @@ export function privacySettingsMarkup(settings) {
       </div>
       <span class="fine">Local by default</span>
     </div>
-    <p class="settings-lede">Your captures, images, collections, shelves, Games &amp; Apps catalog, playtime, reminders, projects, workflows, and device profiles live in beast's local data folder on this PC. beast has no account and no cloud sync. Only the optional features below make network requests, and each is under your control.</p>
+    <p class="settings-lede">Your captures, images, collections, shelves, Games &amp; Apps catalog, playtime, reminders, projects, workflows, and device profiles live in hera's local data folder on this PC. hera has no account and no cloud sync. Only the optional features below make network requests, and each is under your control.</p>
     <label class="switch-row" for="settings-privacy-previews">
       <span class="switch-copy">
         <span class="switch-title">Allow external link previews</span>
-        <span class="switch-desc">When on, beast asks the linked website for a title and preview image while you add a link. Turn this off to stop those requests; links still save with the title and note you type. Nothing is sent for thoughts, images, or local files.</span>
+        <span class="switch-desc">When on, hera asks the linked website for a title and preview image while you add a link. Turn this off to stop those requests; links still save with the title and note you type. Nothing is sent for thoughts, images, or local files.</span>
       </span>
       <span class="switch-control"><input id="settings-privacy-previews" type="checkbox" role="switch" ${allowPreviews ? 'checked' : ''} /><span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span></span>
     </label>
@@ -132,8 +132,8 @@ export function privacySettingsMarkup(settings) {
       <ul>
         <li><strong>Pinterest:</strong> only if you connect a Pinterest account in Settings. Requests go to Pinterest; the saved token stays in your local data folder.</li>
         <li><strong>Steam:</strong> only when you press Fetch or Refresh in Integrations. Your own Web API key stays in Windows Credential Manager (desktop) and playtime/friend results stay in memory. See <button type="button" class="link-btn" data-privacy-scroll="settings-integrations">Integrations</button>.</li>
-        <li><strong>Listening (Spotify provider):</strong> demo mode uses synthetic data and makes no Spotify requests. In Spotify in Beast mode, only the Rust backend talks to Spotify's accounts and Web API services, and the official Web Playback SDK streams audio inside Beast's WebView; cover art loads through a local proxy restricted to Spotify image hosts. Your Client ID is saved as non-secret configuration; the refresh token stays in Windows Credential Manager and is never put in <code>library.json</code>, backups, or logs. In Soloist fallback mode, only the local Rust backend talks to your explicitly started <code>soloist.exe</code> on loopback, and the separate Soloist key stays in Windows Credential Manager. See <button type="button" class="link-btn" data-privacy-scroll="settings-spotify">Listening setup</button>.</li>
-        <li><strong>Updates:</strong> only when you press Check for updates in Settings → Updates. beast reads the configured signed GitHub release feed and installs only signature-verified updates.</li>
+        <li><strong>Listening (Spotify provider):</strong> demo mode uses synthetic data and makes no Spotify requests. In Spotify in Hera mode, only the Rust backend talks to Spotify's accounts and Web API services, and the official Web Playback SDK streams audio inside Hera's WebView; cover art loads through a local proxy restricted to Spotify image hosts. Your Client ID is saved as non-secret configuration; the refresh token stays in Windows Credential Manager and is never put in <code>library.json</code>, backups, or logs. In Soloist fallback mode, only the local Rust backend talks to your explicitly started <code>soloist.exe</code> on loopback, and the separate Soloist key stays in Windows Credential Manager. See <button type="button" class="link-btn" data-privacy-scroll="settings-spotify">Listening setup</button>.</li>
+        <li><strong>Updates:</strong> only when you press Check for updates in Settings → Updates. hera reads the configured signed GitHub release feed and installs only signature-verified updates.</li>
         <li><strong>Devices &amp; Peripherals:</strong> scanning runs a local Windows PowerShell helper that only reads device names, connection types, vendor/product IDs, and status. Device info is not uploaded.</li>
       </ul>
       <p class="field-help">Steam, Pinterest, and Spotify credentials are never included in exported backups. Never share screenshots of Settings → Integrations, and keep your backups private.</p>
@@ -151,7 +151,7 @@ async function patchSettings(patch) {
 }
 
 function rerender() {
-  window.dispatchEvent(new CustomEvent('beast:re-render'));
+  window.dispatchEvent(new CustomEvent('hera:re-render'));
 }
 
 export function bindModulesSettings(layer, signal, active) {
@@ -169,7 +169,7 @@ export function bindModulesSettings(layer, signal, active) {
       try {
         const settings = await patchSettings({ modules: { [id]: next } });
         renderNavState();
-        window.dispatchEvent(new CustomEvent('beast:nav-settings-changed', { detail: { source: 'module-toggle' } }));
+        window.dispatchEvent(new CustomEvent('hera:nav-settings-changed', { detail: { source: 'module-toggle' } }));
         const route = MODULE_ROUTES[id];
         if (next === false && route && state.route === route) {
           closeSettingsAndGoHome();
@@ -252,7 +252,7 @@ export function bindModulesSettings(layer, signal, active) {
     });
   };
   bindPanelVisibility();
-  section.addEventListener('beast:panels-rerendered', bindPanelVisibility, { signal });
+  section.addEventListener('hera:panels-rerendered', bindPanelVisibility, { signal });
 }
 
 function renderHomePanelSettings(layer, signal, active) {
@@ -272,7 +272,7 @@ function renderHomePanelSettings(layer, signal, active) {
       </li>`
     )
     .join('');
-  section.dispatchEvent(new CustomEvent('beast:panels-rerendered'));
+  section.dispatchEvent(new CustomEvent('hera:panels-rerendered'));
 }
 
 function closeSettingsAndGoHome() {
@@ -335,7 +335,7 @@ export function bindGlobalShortcutSettings(layer, signal, active) {
     try {
       await patchSettings({ globalShortcuts: { commandPalette: palette, quickCapture: quick } });
       if (!isDesktop()) {
-        statusElement.textContent = `Saved: ${palette} and ${quick}. They work while this beast tab has focus. Global shortcuts outside beast work in the desktop app.`;
+        statusElement.textContent = `Saved: ${palette} and ${quick}. They work while this hera tab has focus. Global shortcuts outside hera work in the desktop app.`;
         showToast('Global shortcuts saved.');
         return;
       }

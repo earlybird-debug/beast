@@ -512,7 +512,7 @@ pub(super) async fn graph_attachment_bytes(
     .await?;
     if let Some(encoded) = value.get("contentBytes").and_then(Value::as_str) {
         let bytes = decode_base64_any(encoded)
-            .ok_or_else(|| EmailError::new("attachment_empty", "Outlook returned an attachment Beast could not read."))?;
+            .ok_or_else(|| EmailError::new("attachment_empty", "Outlook returned an attachment Hera could not read."))?;
         if bytes.len() > MAX_ATTACHMENT_BYTES {
             return Err(EmailError::new(
                 "attachment_too_large",

@@ -10,8 +10,8 @@ import { fileURLToPath } from 'node:url';
 const desktopDir = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(desktopDir, '..');
 const runtimeDir = path.join(desktopDir, 'src-tauri', 'runtime');
-const runtimeAppDir = path.join(runtimeDir, 'beast');
-const nodePath = process.env.BEAST_NODE_PATH || process.execPath;
+const runtimeAppDir = path.join(runtimeDir, 'hera');
+const nodePath = process.env.HERA_NODE_PATH || process.execPath;
 
 async function collectJsFiles(rootDir, relativeDir) {
   const entries = await readdir(path.join(rootDir, ...relativeDir.split('/')), { withFileTypes: true });

@@ -133,7 +133,7 @@ pub(crate) fn open_external_url(url: &str) -> Result<(), String> {
     }
     let parsed = url::Url::parse(url).map_err(|_| "That link is not valid.".to_string())?;
     if !matches!(parsed.scheme(), "https" | "http" | "mailto") {
-        return Err("Beast can only open web and email links.".to_string());
+        return Err("Hera can only open web and email links.".to_string());
     }
     #[cfg(windows)]
     {
@@ -287,7 +287,8 @@ pub fn open_manufacturer_app(app: String) -> Result<String, String> {
 const CREDENTIAL_BLOB_MAX_BYTES: usize = 2560;
 const EMAIL_TOKEN_CHUNK_BYTES: usize = 2000;
 const EMAIL_TOKEN_CHUNK_LIMIT: usize = 64;
-const EMAIL_TOKEN_CHUNK_PREFIX: &str = "__beast_token_chunks_v1__:";
+const EMAIL_TOKEN_CHUNK_PREFIX: &str = "__hera_token_chunks_v1__:";
+const LEGACY_EMAIL_TOKEN_CHUNK_PREFIX: &str = "__beast_token_chunks_v1__:";
 
 fn email_token_chunk_target(target: &str, generation: usize, index: usize) -> String {
     if generation <= 1 {
@@ -332,7 +333,9 @@ fn email_token_chunk_manifest(generation: usize, count: usize, total: usize) -> 
 }
 
 fn parse_email_token_chunk_manifest(raw: &str) -> Option<(usize, usize, usize)> {
-    let rest = raw.strip_prefix(EMAIL_TOKEN_CHUNK_PREFIX)?;
+    let rest = raw
+        .strip_prefix(EMAIL_TOKEN_CHUNK_PREFIX)
+        .or_else(|| raw.strip_prefix(LEGACY_EMAIL_TOKEN_CHUNK_PREFIX))?;
     let parts: Vec<&str> = rest.split(':').collect();
     match parts.as_slice() {
         [count, total] => Some((1, count.parse().ok()?, total.parse().ok()?)),
@@ -345,12 +348,22 @@ fn parse_email_token_chunk_manifest(raw: &str) -> Option<(usize, usize, usize)> 
     }
 }
 
+fn is_chunk_manifest(raw: &str) -> bool {
+    raw.starts_with(EMAIL_TOKEN_CHUNK_PREFIX) || raw.starts_with(LEGACY_EMAIL_TOKEN_CHUNK_PREFIX)
+}
+
+fn legacy_credential_target(target: &str) -> Option<String> {
+    target
+        .strip_prefix("hera:")
+        .map(|rest| format!("beast:{rest}"))
+}
+
 #[cfg(windows)]
 mod secrets {
     use super::{
-        email_token_chunk_manifest, email_token_chunk_target, parse_email_token_chunk_manifest,
-        split_email_token_chunks, CREDENTIAL_BLOB_MAX_BYTES, EMAIL_TOKEN_CHUNK_BYTES,
-        EMAIL_TOKEN_CHUNK_LIMIT, EMAIL_TOKEN_CHUNK_PREFIX,
+        email_token_chunk_manifest, email_token_chunk_target, is_chunk_manifest,
+        legacy_credential_target, parse_email_token_chunk_manifest, split_email_token_chunks,
+        CREDENTIAL_BLOB_MAX_BYTES, EMAIL_TOKEN_CHUNK_BYTES, EMAIL_TOKEN_CHUNK_LIMIT,
     };
     use std::ffi::c_void;
 
@@ -399,9 +412,9 @@ mod secrets {
 
     pub fn target_for(name: &str) -> Result<String, String> {
         match name {
-            "steam-api-key" => Ok("beast:steam-api-key".to_string()),
-            "spotify-soloist-key" => Ok("beast:spotify-soloist-key".to_string()),
-            "spotify-auth" => Ok("beast:spotify-auth".to_string()),
+            "steam-api-key" => Ok("hera:steam-api-key".to_string()),
+            "spotify-soloist-key" => Ok("hera:spotify-soloist-key".to_string()),
+            "spotify-auth" => Ok("hera:spotify-auth".to_string()),
             _ => Err("That secure store entry is not supported.".to_string()),
         }
     }
@@ -412,7 +425,7 @@ mod secrets {
 
     pub fn write_target(target: &str, value: &str) -> Result<(), String> {
         let mut target_wide = wide(target);
-        let mut user_wide = wide("beast");
+        let mut user_wide = wide("hera");
         let mut bytes = value.as_bytes().to_vec();
         if bytes.is_empty() {
             return Err("The secret value is empty.".to_string());
@@ -442,6 +455,9 @@ mod secrets {
         if ok == 0 {
             return Err("Windows Credential Manager could not save the secret.".to_string());
         }
+        if let Some(legacy) = legacy_credential_target(target) {
+            let _ = remove_target_exact(&legacy);
+        }
         Ok(())
     }
 
@@ -450,6 +466,16 @@ mod secrets {
     }
 
     pub fn read_target(target: &str) -> Result<Option<String>, String> {
+        if let Some(value) = read_target_exact(target)? {
+            return Ok(Some(value));
+        }
+        let Some(legacy) = legacy_credential_target(target) else {
+            return Ok(None);
+        };
+        read_target_exact(&legacy)
+    }
+
+    fn read_target_exact(target: &str) -> Result<Option<String>, String> {
         let target_wide = wide(target);
         let mut credential: *mut CredentialW = std::ptr::null_mut();
         let ok = unsafe { CredReadW(target_wide.as_ptr(), CRED_TYPE_GENERIC, 0, &mut credential) };
@@ -482,6 +508,14 @@ mod secrets {
     }
 
     pub fn remove_target(target: &str) -> Result<(), String> {
+        remove_target_exact(target)?;
+        if let Some(legacy) = legacy_credential_target(target) {
+            remove_target_exact(&legacy)?;
+        }
+        Ok(())
+    }
+
+    fn remove_target_exact(target: &str) -> Result<(), String> {
         let target_wide = wide(target);
         let ok = unsafe { CredDeleteW(target_wide.as_ptr(), CRED_TYPE_GENERIC, 0) };
         if ok == 0 {
@@ -526,7 +560,7 @@ mod secrets {
         let Some(raw) = read_target(target)? else {
             return Ok(None);
         };
-        if !raw.starts_with(EMAIL_TOKEN_CHUNK_PREFIX) {
+        if !is_chunk_manifest(&raw) {
             return Ok(None);
         }
         parse_email_token_chunk_manifest(&raw).map(Some).ok_or_else(chunk_read_error)
@@ -566,7 +600,7 @@ mod secrets {
         let Some(raw) = read_target(target)? else {
             return Ok(None);
         };
-        if raw.starts_with(EMAIL_TOKEN_CHUNK_PREFIX) {
+        if is_chunk_manifest(&raw) {
             let Some((generation, count, total)) = parse_email_token_chunk_manifest(&raw) else {
                 return Err(chunk_read_error());
             };
@@ -613,9 +647,9 @@ fn ui_secret_allowed(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        email_token_chunk_manifest, email_token_chunk_target, parse_email_token_chunk_manifest,
-        split_email_token_chunks, ui_secret_allowed, CREDENTIAL_BLOB_MAX_BYTES,
-        EMAIL_TOKEN_CHUNK_BYTES, EMAIL_TOKEN_CHUNK_LIMIT,
+        email_token_chunk_manifest, email_token_chunk_target, legacy_credential_target,
+        parse_email_token_chunk_manifest, split_email_token_chunks, ui_secret_allowed,
+        CREDENTIAL_BLOB_MAX_BYTES, EMAIL_TOKEN_CHUNK_BYTES, EMAIL_TOKEN_CHUNK_LIMIT,
     };
 
     #[test]
@@ -641,8 +675,29 @@ mod tests {
         assert_eq!(parse_email_token_chunk_manifest(&next_manifest), Some((2, chunks.len(), large.len())));
         assert!(split_email_token_chunks(&"x".repeat(EMAIL_TOKEN_CHUNK_BYTES * EMAIL_TOKEN_CHUNK_LIMIT + 1)).is_none());
         assert!(split_email_token_chunks("").is_none());
-        assert_eq!(email_token_chunk_target("beast:email:test", 1, 2), "beast:email:test:chunk:2");
-        assert_eq!(email_token_chunk_target("beast:email:test", 2, 0), "beast:email:test:chunk:2:0");
+        assert_eq!(email_token_chunk_target("hera:email:test", 1, 2), "hera:email:test:chunk:2");
+        assert_eq!(email_token_chunk_target("hera:email:test", 2, 0), "hera:email:test:chunk:2:0");
+        assert_eq!(
+            parse_email_token_chunk_manifest("__beast_token_chunks_v1__:3:12"),
+            Some((1, 3, 12))
+        );
+        assert_eq!(
+            parse_email_token_chunk_manifest("__beast_token_chunks_v1__:2:3:12"),
+            Some((2, 3, 12))
+        );
+    }
+
+    #[test]
+    fn legacy_credential_targets_map_to_old_prefix() {
+        assert_eq!(
+            legacy_credential_target("hera:email:abc"),
+            Some("beast:email:abc".to_string())
+        );
+        assert_eq!(
+            legacy_credential_target("hera:email:google-client-secret"),
+            Some("beast:email:google-client-secret".to_string())
+        );
+        assert_eq!(legacy_credential_target("beast:steam-api-key"), None);
     }
 }
 
@@ -739,7 +794,7 @@ fn email_secret_target(account_id: &str) -> Result<String, String> {
     {
         return Err("The email account reference is not valid.".to_string());
     }
-    Ok(format!("beast:email:{account_id}"))
+    Ok(format!("hera:email:{account_id}"))
 }
 
 /// Email tokens are only reachable through the dedicated Email commands in email.rs.
@@ -782,7 +837,7 @@ pub(crate) fn secure_email_token_delete(account_id: &str) -> Result<(), String> 
     }
 }
 
-const EMAIL_GOOGLE_SECRET_TARGET: &str = "beast:email:google-client-secret";
+const EMAIL_GOOGLE_SECRET_TARGET: &str = "hera:email:google-client-secret";
 
 /// Optional Google Desktop client secret. It is only reachable through the dedicated Email commands.
 pub(crate) fn secure_email_google_secret_set(value: &str) -> Result<(), String> {

@@ -76,7 +76,7 @@ const profileShortcutState = {
 };
 
 function rerender() {
-  window.dispatchEvent(new CustomEvent('beast:re-render'));
+  window.dispatchEvent(new CustomEvent('hera:re-render'));
 }
 
 function triggerLoad() {
@@ -129,7 +129,7 @@ export async function loadAudioDevices() {
     state.audio = {
       devices: [],
       loaded: true,
-      error: 'Volume, mute, and profile restore work in the beast desktop app. This browser page still lists devices and saves nothing to hardware.',
+      error: 'Volume, mute, and profile restore work in the hera desktop app. This browser page still lists devices and saves nothing to hardware.',
       supported: false,
     };
     return state.audio;
@@ -155,7 +155,7 @@ export async function loadAudioSessions() {
     sessionState.loaded = true;
     sessionState.loading = false;
     sessionState.supported = false;
-    sessionState.error = 'Per-app volume works in the beast desktop app. This browser page does not change app audio.';
+    sessionState.error = 'Per-app volume works in the hera desktop app. This browser page does not change app audio.';
     return sessionState;
   }
   sessionState.loading = true;
@@ -185,7 +185,7 @@ async function loadProfileShortcutStatus() {
     profileShortcutState.profileId = '';
     profileShortcutState.profileName = '';
     profileShortcutState.available = false;
-    profileShortcutState.error = 'Audio profile shortcuts work in the beast desktop app.';
+    profileShortcutState.error = 'Audio profile shortcuts work in the hera desktop app.';
     return profileShortcutState;
   }
   try {
@@ -278,15 +278,15 @@ function unknownVendorInfo(device) {
     brand: manufacturer || 'Unknown vendor',
     model: device.name || 'Device',
     capability: CAP.status,
-    summary: 'Windows exposes the device name, connection type, and status only. beast does not send hardware commands or install input hooks.',
-    note: 'No documented direct control interface is known for this exact device and connection in beast. Use the manufacturer software if it provides one, or Windows device settings to check the device.',
+    summary: 'Windows exposes the device name, connection type, and status only. hera does not send hardware commands or install input hooks.',
+    note: 'No documented direct control interface is known for this exact device and connection in hera. Use the manufacturer software if it provides one, or Windows device settings to check the device.',
     actions: [settingsAction('devices')],
   };
 }
 
 /**
  * Resolve a truthful support state for a peripheral using exact name, vendor/product ID, and connection.
- * Direct control is only claimed where beast has a Windows API path (audio endpoints, handled separately).
+ * Direct control is only claimed where hera has a Windows API path (audio endpoints, handled separately).
  */
 function classifyPeripheral(device) {
   const name = String(device.name || '').trim();
@@ -308,8 +308,8 @@ function classifyPeripheral(device) {
         brand: 'Blue / Logitech',
         model,
         capability: CAP.status,
-        summary: 'This Blue Yeti entry is not connected by USB, so beast cannot confirm a Windows microphone control route for it.',
-        note: 'Blue Yeti microphones connect by USB. When the microphone’s recording endpoint is active, Windows controls input volume and mute directly. Blue VO!CE and G HUB audio profiles have no documented local API, SDK, or URI for beast to call.',
+        summary: 'This Blue Yeti entry is not connected by USB, so hera cannot confirm a Windows microphone control route for it.',
+        note: 'Blue Yeti microphones connect by USB. When the microphone’s recording endpoint is active, Windows controls input volume and mute directly. Blue VO!CE and G HUB audio profiles have no documented local API, SDK, or URI for hera to call.',
         actions: [appAction('ghub'), settingsAction('sound')],
       };
     }
@@ -318,7 +318,7 @@ function classifyPeripheral(device) {
       model,
       capability: CAP.software,
       summary: 'Use Windows audio controls for microphone selection, mute, and input volume. Blue VO!CE needs Logitech G HUB on supported Yeti models.',
-      note: 'Windows already controls this microphone’s input volume and mute through its recording endpoint (see Audio devices). Blue VO!CE, EQ presets, and G HUB audio profiles have no documented local API, SDK, or URI that beast can use, and beast does not click or automate G HUB windows. Open Logitech G HUB for Blue VO!CE on supported Yeti models, or use Windows Sound settings for the microphone.',
+      note: 'Windows already controls this microphone’s input volume and mute through its recording endpoint (see Audio devices). Blue VO!CE, EQ presets, and G HUB audio profiles have no documented local API, SDK, or URI that hera can use, and hera does not click or automate G HUB windows. Open Logitech G HUB for Blue VO!CE on supported Yeti models, or use Windows Sound settings for the microphone.',
       actions: [appAction('ghub'), settingsAction('sound')],
     };
   }
@@ -331,8 +331,8 @@ function classifyPeripheral(device) {
       brand: 'TRUTHEAR',
       model: 'SHIO USB DAC',
       capability: canControlEndpoint ? CAP.direct : CAP.status,
-      summary: 'Windows playback volume and mute work directly through the SHIO audio endpoint. Extra DAC settings have no documented live interface in beast.',
-      note: 'Direct control is limited to the standard Windows playback endpoint for this DAC (volume and mute, listed under Audio devices). TRUTHEAR publishes Windows driver and firmware packages on its official download center; beast does not install drivers, flash firmware, or send vendor commands, and nothing is flashed automatically. Use the official download page for your exact hardware revision.',
+      summary: 'Windows playback volume and mute work directly through the SHIO audio endpoint. Extra DAC settings have no documented live interface in hera.',
+      note: 'Direct control is limited to the standard Windows playback endpoint for this DAC (volume and mute, listed under Audio devices). TRUTHEAR publishes Windows driver and firmware packages on its official download center; hera does not install drivers, flash firmware, or send vendor commands, and nothing is flashed automatically. Use the official download page for your exact hardware revision.',
       actions: [urlAction(LINKS.truthearDownloads), settingsAction('sound')],
     };
   }
@@ -343,7 +343,7 @@ function classifyPeripheral(device) {
       model: generic ? 'Model not reported by Windows' : name.replace(/^truthear\s+/i, ''),
       capability: CAP.status,
       summary: 'TRUTHEAR wired IEMs have no software control interface. Adjust volume on the connected playback device.',
-      note: 'Passive wired IEMs do not expose lighting, EQ, or firmware controls. If this entry belongs to a TRUTHEAR USB product such as the SHIO DAC, use Windows playback volume and mute for its audio endpoint. TRUTHEAR driver and firmware packages live on the official download center; beast never flashes firmware automatically.',
+      note: 'Passive wired IEMs do not expose lighting, EQ, or firmware controls. If this entry belongs to a TRUTHEAR USB product such as the SHIO DAC, use Windows playback volume and mute for its audio endpoint. TRUTHEAR driver and firmware packages live on the official download center; hera never flashes firmware automatically.',
       actions: [urlAction(LINKS.truthearDownloads), settingsAction('sound')],
     };
   }
@@ -353,7 +353,7 @@ function classifyPeripheral(device) {
   if (isEpomaker) {
     const model = generic ? 'Model not reported by Windows' : name.replace(/^epomaker\s+/i, '').trim();
     const baseNote =
-      'EPOMAKER boards do not all use the same firmware or configurator. Use EPOMAKER Hub or VIA only if EPOMAKER publishes the matching model definition; some boards need a VIA JSON file loaded manually. beast does not send keyboard commands, inspect vendor configuration files, or assume VIA/QMK support for an unknown model.';
+      'EPOMAKER boards do not all use the same firmware or configurator. Use EPOMAKER Hub or VIA only if EPOMAKER publishes the matching model definition; some boards need a VIA JSON file loaded manually. hera does not send keyboard commands, inspect vendor configuration files, or assume VIA/QMK support for an unknown model.';
     const actions = [urlAction(LINKS.epomakerHub), urlAction(LINKS.epomakerVia), settingsAction('devices')];
     if (kind === 'bluetooth') {
       return {
@@ -379,7 +379,7 @@ function classifyPeripheral(device) {
       brand: 'EPOMAKER',
       model,
       capability: CAP.status,
-      summary: 'Windows did not report whether this EPOMAKER keyboard is wired, 2.4 GHz, or Bluetooth, so beast cannot choose a configurator route.',
+      summary: 'Windows did not report whether this EPOMAKER keyboard is wired, 2.4 GHz, or Bluetooth, so hera cannot choose a configurator route.',
       note: `${baseNote} Check the connection type in Windows settings, then connect by USB cable for configuration.`,
       actions,
     };
@@ -393,8 +393,8 @@ function classifyPeripheral(device) {
         brand: 'Razer',
         model,
         capability: CAP.software,
-        summary: `${model} identified ${connectionPhrase(device)}. Lighting, DPI, polling rate, and profiles need Razer Synapse; beast shows status only.`,
-        note: 'beast does not bundle Razer Synapse or vendor tools and does not send unreviewed hardware commands. OpenRazer for Windows (GPL-2.0-or-later, not bundled) is a separate community user-space HID project with its own model list; verify exact model support before using it. Its installed state is not checked by beast.',
+        summary: `${model} identified ${connectionPhrase(device)}. Lighting, DPI, polling rate, and profiles need Razer Synapse; hera shows status only.`,
+        note: 'hera does not bundle Razer Synapse or vendor tools and does not send unreviewed hardware commands. OpenRazer for Windows (GPL-2.0-or-later, not bundled) is a separate community user-space HID project with its own model list; verify exact model support before using it. Its installed state is not checked by hera.',
         actions: [appAction('synapse'), settingsAction('devices')],
       };
     }
@@ -402,8 +402,8 @@ function classifyPeripheral(device) {
       brand: 'Razer',
       model: 'Generic Windows interface',
       capability: CAP.status,
-      summary: `Windows lists this generic HID interface for Razer hardware (vendor ${vid || 'unknown'}). beast cannot confirm the exact model from this entry.`,
-      note: 'Lighting, DPI, polling rate, and profiles need Razer Synapse for supported devices, or a separate community adapter such as OpenRazer for Windows (GPL-2.0-or-later, not bundled). beast only shows what Windows reports, does not inspect Synapse files, and never sends unreviewed hardware commands.',
+      summary: `Windows lists this generic HID interface for Razer hardware (vendor ${vid || 'unknown'}). hera cannot confirm the exact model from this entry.`,
+      note: 'Lighting, DPI, polling rate, and profiles need Razer Synapse for supported devices, or a separate community adapter such as OpenRazer for Windows (GPL-2.0-or-later, not bundled). hera only shows what Windows reports, does not inspect Synapse files, and never sends unreviewed hardware commands.',
       actions: [appAction('synapse'), settingsAction('devices')],
     };
   }
@@ -417,8 +417,8 @@ function classifyPeripheral(device) {
         brand: 'Logitech',
         model,
         capability: CAP.software,
-        summary: `${model} identified ${connectionPhrase(device)}. ${isG ? 'Lighting, DPI, buttons, and profiles need Logitech G HUB' : 'Device-specific buttons and settings need the matching Logitech app (G HUB for G-series)'}; beast shows status only.`,
-        note: 'The Logitech G developer SDK is proprietary and covers lighting and input for selected G-series devices only; it does not expose audio or Blue VO!CE settings. Solaar supports some Logitech HID++ receivers on Linux only. beast does not bundle these tools, inspect Logitech configuration files, or send unreviewed hardware commands.',
+        summary: `${model} identified ${connectionPhrase(device)}. ${isG ? 'Lighting, DPI, buttons, and profiles need Logitech G HUB' : 'Device-specific buttons and settings need the matching Logitech app (G HUB for G-series)'}; hera shows status only.`,
+        note: 'The Logitech G developer SDK is proprietary and covers lighting and input for selected G-series devices only; it does not expose audio or Blue VO!CE settings. Solaar supports some Logitech HID++ receivers on Linux only. hera does not bundle these tools, inspect Logitech configuration files, or send unreviewed hardware commands.',
         actions: [appAction('ghub'), settingsAction('devices')],
       };
     }
@@ -426,8 +426,8 @@ function classifyPeripheral(device) {
       brand: 'Logitech',
       model: 'Generic Windows interface',
       capability: CAP.status,
-      summary: `Windows lists this generic interface for Logitech hardware (vendor ${vid || 'unknown'}). beast cannot confirm the exact model from this entry.`,
-      note: 'Full lighting, DPI, and profile control for supported Logitech devices needs Logitech G HUB (or the matching Logitech app). beast shows status only, does not inspect vendor files, and never sends unreviewed hardware commands.',
+      summary: `Windows lists this generic interface for Logitech hardware (vendor ${vid || 'unknown'}). hera cannot confirm the exact model from this entry.`,
+      note: 'Full lighting, DPI, and profile control for supported Logitech devices needs Logitech G HUB (or the matching Logitech app). hera shows status only, does not inspect vendor files, and never sends unreviewed hardware commands.',
       actions: [appAction('ghub'), settingsAction('devices')],
     };
   }
@@ -441,7 +441,7 @@ function classifyPeripheral(device) {
         model,
         capability: CAP.status,
         summary: 'No documented Bluetooth configuration path is known for Wooting keyboards. Use Wootility over a wired USB connection.',
-        note: 'Wootility is required for Wooting lighting, actuation, DPI, and profiles. The Wooting Analog SDK (MPL-2.0) reads analog key input only, requires Wootility or the Wooting driver, and does not set lighting or DPI. beast does not bundle it or send keyboard commands.',
+        note: 'Wootility is required for Wooting lighting, actuation, DPI, and profiles. The Wooting Analog SDK (MPL-2.0) reads analog key input only, requires Wootility or the Wooting driver, and does not set lighting or DPI. hera does not bundle it or send keyboard commands.',
         actions: [appAction('wootility'), settingsAction('devices')],
       };
     }
@@ -449,8 +449,8 @@ function classifyPeripheral(device) {
       brand: 'Wooting',
       model,
       capability: CAP.software,
-      summary: `${model === 'Model not reported by Windows' ? 'Wooting keyboard' : model} identified ${connectionPhrase(device)}. Wootility is required for lighting, actuation, and profiles; beast shows status only.`,
-      note: 'The Wooting Analog SDK (MPL-2.0) reads analog key input only; it does not set lighting or DPI and requires Wootility or the Wooting driver. beast does not bundle Wootility or the SDK, does not inspect vendor files, and does not send unreviewed hardware commands.',
+      summary: `${model === 'Model not reported by Windows' ? 'Wooting keyboard' : model} identified ${connectionPhrase(device)}. Wootility is required for lighting, actuation, and profiles; hera shows status only.`,
+      note: 'The Wooting Analog SDK (MPL-2.0) reads analog key input only; it does not set lighting or DPI and requires Wootility or the Wooting driver. hera does not bundle Wootility or the SDK, does not inspect vendor files, and does not send unreviewed hardware commands.',
       actions: [appAction('wootility'), settingsAction('devices')],
     };
   }
@@ -459,14 +459,14 @@ function classifyPeripheral(device) {
   if (['258a', '0c45', '1c4f'].includes(vid) || /\baula\b/.test(nameL) || /aula|sinowealth|sonix/.test(mfrL)) {
     const modelMatch = name.match(/\b(f75(?:\s*pro)?|f99|s75(?:\s*pro)?|sc900(?:\s*pro)?|sc390|l99)\b/i);
     const toolkitNote =
-      'AULA Toolkit (livvaa/AulaToolkit, GPL-3.0-or-later, not bundled) is an early 0.x community project. Its README lists S75 Pro and SC900 Pro as tested, L99 and SC390 as beta, and F75 as recognized; USB and 2.4 GHz receiver modes are documented, while Bluetooth is status-only. Other models are unverified. beast does not bundle it, inspect its files, or send vendor commands.';
+      'AULA Toolkit (livvaa/AulaToolkit, GPL-3.0-or-later, not bundled) is an early 0.x community project. Its README lists S75 Pro and SC900 Pro as tested, L99 and SC390 as beta, and F75 as recognized; USB and 2.4 GHz receiver modes are documented, while Bluetooth is status-only. Other models are unverified. hera does not bundle it, inspect its files, or send vendor commands.';
     if (modelMatch && !generic) {
       const model = modelMatch[0].toUpperCase();
       return {
         brand: 'AULA',
         model,
         capability: CAP.software,
-        summary: `${model} identified ${connectionPhrase(device)}. beast cannot control it directly; AULA Toolkit is a separate community app for some AULA models.`,
+        summary: `${model} identified ${connectionPhrase(device)}. hera cannot control it directly; AULA Toolkit is a separate community app for some AULA models.`,
         note: toolkitNote,
         actions: [urlAction(LINKS.aulaToolkit), settingsAction('devices')],
       };
@@ -475,7 +475,7 @@ function classifyPeripheral(device) {
       brand: 'AULA / SinoWealth',
       model: 'Model not reported by Windows',
       capability: CAP.unsupported,
-      summary: `Windows reports only a generic interface (vendor ${vid || 'unknown'}). The exact AULA model cannot be identified, so beast cannot choose a safe control route.`,
+      summary: `Windows reports only a generic interface (vendor ${vid || 'unknown'}). The exact AULA model cannot be identified, so hera cannot choose a safe control route.`,
       note: toolkitNote,
       actions: [urlAction(LINKS.aulaToolkit), settingsAction('devices')],
     };
@@ -487,8 +487,8 @@ function classifyPeripheral(device) {
       brand: /xbox/.test(nameL) ? 'Xbox / Microsoft' : 'Microsoft',
       model: generic ? 'Model not reported by Windows' : name,
       capability: CAP.status,
-      summary: 'Windows reports the device name, connection, and status. beast does not send controller commands or install input hooks.',
-      note: 'Xbox and Microsoft HID devices are listed read-only. Use Windows device settings or the Xbox accessories app for firmware and button configuration; beast never flashes firmware or simulates vendor-app clicks.',
+      summary: 'Windows reports the device name, connection, and status. hera does not send controller commands or install input hooks.',
+      note: 'Xbox and Microsoft HID devices are listed read-only. Use Windows device settings or the Xbox accessories app for firmware and button configuration; hera never flashes firmware or simulates vendor-app clicks.',
       actions: [settingsAction('devices')],
     };
   }
@@ -578,7 +578,7 @@ function audioDeviceMarkup(device) {
           <div><dt>Control</dt><dd>Windows Core Audio volume and mute only</dd></div>
           <div><dt>Default device</dt><dd>Switch the Windows default in Sound settings; Windows protects that setting</dd></div>
         </dl>
-        <p class="device-note-text">Changes apply to this Windows audio endpoint only when you move the slider or press mute${isDesktop() ? '' : ' in the desktop app'}. Default playback or recording device selection opens Windows Sound settings. beast does not flash firmware, install input hooks, or send unreviewed hardware commands.</p>
+        <p class="device-note-text">Changes apply to this Windows audio endpoint only when you move the slider or press mute${isDesktop() ? '' : ' in the desktop app'}. Default playback or recording device selection opens Windows Sound settings. hera does not flash firmware, install input hooks, or send unreviewed hardware commands.</p>
       </div>
     </details>
   </article>`;
@@ -597,12 +597,12 @@ function audioMarkup() {
   const recording = audio.devices.filter((device) => device.direction === 'capture');
   return `${playback.length ? `<h3 class="device-group-title">${icon('volume', 15)} Playback</h3><div class="device-grid">${playback.map(audioDeviceMarkup).join('')}</div>` : ''}
     ${recording.length ? `<h3 class="device-group-title">${icon('paste', 15)} Recording</h3><div class="device-grid">${recording.map(audioDeviceMarkup).join('')}</div>` : ''}
-    <div class="device-sound-settings"><p class="field-help">Switching the Windows default playback or recording device uses a protected Windows setting. Open Windows Sound settings to change the default; beast controls volume and mute for each active endpoint.</p><button type="button" class="btn btn-outline btn-small" data-device-sound-settings>${icon('external', 14)} <span>Open Windows Sound settings</span></button></div>`;
+    <div class="device-sound-settings"><p class="field-help">Switching the Windows default playback or recording device uses a protected Windows setting. Open Windows Sound settings to change the default; hera controls volume and mute for each active endpoint.</p><button type="button" class="btn btn-outline btn-small" data-device-sound-settings>${icon('external', 14)} <span>Open Windows Sound settings</span></button></div>`;
 }
 
 function appVolumeMarkup() {
   if (!isDesktop()) {
-    return `<div class="device-note">${icon('alert', 15)} <span>Per-app volume works in the beast desktop app. This browser page does not change app audio.</span></div>`;
+    return `<div class="device-note">${icon('alert', 15)} <span>Per-app volume works in the hera desktop app. This browser page does not change app audio.</span></div>`;
   }
   const refresh = `<div class="app-volume-head"><p class="field-help">Adjust volume and mute for apps using the default playback device. Changes apply only to that app's Windows audio session.</p><button type="button" class="btn btn-outline btn-small" data-audio-sessions-refresh ${sessionState.loading ? 'disabled' : ''}>${icon('refresh', 14)} <span>Refresh app levels</span></button></div>`;
   if (!sessionState.loaded) return `${refresh}<p class="launcher-loading">Reading app audio sessions…</p>`;
@@ -634,7 +634,7 @@ function profileShortcutMarkup() {
   if (!isDesktop()) {
     return `<div class="device-profile-shortcut" id="device-profile-shortcut">
       <div class="device-profile-shortcut-head"><h3>${icon('keyboard', 14)} Profile shortcut</h3></div>
-      <p class="field-help">Audio profile shortcuts work in the beast desktop app. This browser page cannot register a shortcut.</p>
+      <p class="field-help">Audio profile shortcuts work in the hera desktop app. This browser page cannot register a shortcut.</p>
     </div>`;
   }
   const selectedId = profiles.some((profile) => profile.id === profileShortcutState.profileId) ? profileShortcutState.profileId : '';
@@ -654,7 +654,7 @@ function profileShortcutMarkup() {
   const noProfiles = !profiles.length;
   return `<div class="device-profile-shortcut" id="device-profile-shortcut">
     <div class="device-profile-shortcut-head"><h3>${icon('keyboard', 14)} Profile shortcut</h3></div>
-    <p class="field-help">Apply a saved profile's volume and mute levels with one shortcut, even when beast is hidden in the tray. Use a shortcut that is not used by the command palette or quick capture.</p>
+    <p class="field-help">Apply a saved profile's volume and mute levels with one shortcut, even when hera is hidden in the tray. Use a shortcut that is not used by the command palette or quick capture.</p>
     <div class="device-profile-shortcut-row">
       <label class="field"><span class="field-label">Saved profile</span><select id="device-profile-shortcut-profile" ${noProfiles ? 'disabled' : ''}>${options}</select></label>
       <label class="field"><span class="field-label">Shortcut</span><input id="device-profile-shortcut-input" type="text" maxlength="64" value="${esc(profileShortcutState.shortcut)}" placeholder="Ctrl+Alt+H" autocomplete="off" spellcheck="false" ${noProfiles ? 'disabled' : ''} /></label>
@@ -706,7 +706,7 @@ function peripheralMarkup(device) {
           <div><dt>Battery</dt><dd>${esc(battery)}</dd></div>
         </dl>
         <p class="device-note-text">${esc(info.note)}</p>
-        <p class="device-note-text device-readonly-note">Scanning is read-only. beast does not inspect private manufacturer-app databases or configuration files, flash firmware, install input hooks, or simulate vendor-app clicks.</p>
+        <p class="device-note-text device-readonly-note">Scanning is read-only. hera does not inspect private manufacturer-app databases or configuration files, flash firmware, install input hooks, or simulate vendor-app clicks.</p>
       </div>
     </details>
   </article>`;
@@ -722,7 +722,7 @@ function peripheralsMarkup() {
     return `<div class="device-note">${icon('alert', 15)} <span>${esc(periph.error)}</span></div>`;
   }
   if (!periph.devices.length) {
-    return `<div class="device-note">${icon('alert', 15)} <span>Windows did not report any connected peripherals in the scanned classes. Keyboards, mice, and USB or Bluetooth devices still work; beast only lists what Windows exposes.</span></div>`;
+    return `<div class="device-note">${icon('alert', 15)} <span>Windows did not report any connected peripherals in the scanned classes. Keyboards, mice, and USB or Bluetooth devices still work; hera only lists what Windows exposes.</span></div>`;
   }
   return `<div class="device-grid">${periph.devices.map(peripheralMarkup).join('')}</div>`;
 }
@@ -760,8 +760,8 @@ export function devicesMarkup() {
         <button type="button" class="btn btn-outline btn-small" data-device-refresh>${icon('refresh', 15)} Scan again</button>
       </div>
     </header>
-    <p class="launcher-lede">Scanning only reads device names, connection types, and status; it never changes settings. beast writes volume or mute only when you move a slider, press mute, or confirm restoring a profile in the desktop app. It does not flash firmware, install input hooks, or send unreviewed hardware commands.</p>
-    <div class="device-banner">${icon('shield', 16)} <span><strong>Capability labels:</strong> <b>Direct control</b> means beast can change it now through Windows. <b>Status only</b> means Windows exposes information but no control here. <b>Requires manufacturer software</b> means the maker's app, configurator, or a separate community tool is needed. <b>Unsupported</b> means beast cannot safely control this device or connection. Open <b>Device support details</b> on a card for exact limits.</span></div>
+    <p class="launcher-lede">Scanning only reads device names, connection types, and status; it never changes settings. hera writes volume or mute only when you move a slider, press mute, or confirm restoring a profile in the desktop app. It does not flash firmware, install input hooks, or send unreviewed hardware commands.</p>
+    <div class="device-banner">${icon('shield', 16)} <span><strong>Capability labels:</strong> <b>Direct control</b> means hera can change it now through Windows. <b>Status only</b> means Windows exposes information but no control here. <b>Requires manufacturer software</b> means the maker's app, configurator, or a separate community tool is needed. <b>Unsupported</b> means hera cannot safely control this device or connection. Open <b>Device support details</b> on a card for exact limits.</span></div>
 
     <section class="device-section" aria-labelledby="device-audio-title">
       <div class="project-panel-head"><h2 id="device-audio-title">${icon('volume', 16)} Audio devices</h2><span class="fine">Windows Core Audio · ${audioCount} active</span></div>
@@ -931,7 +931,7 @@ export function handleDevicesClick(event) {
   }
   if (target.closest('[data-device-sound-settings]')) {
     if (!isDesktop()) {
-      showToast('Windows Sound settings shortcuts work in the beast desktop app.', { duration: 5500 });
+      showToast('Windows Sound settings shortcuts work in the hera desktop app.', { duration: 5500 });
       return true;
     }
     invokeTauri('open_settings_page', { page: 'sound' }).catch((error) => showToast(typeof error === 'string' ? error : error?.message || 'Could not open Windows Sound settings.', { duration: 5500 }));
@@ -939,7 +939,7 @@ export function handleDevicesClick(event) {
   }
   if (target.closest('[data-device-settings]')) {
     if (!isDesktop()) {
-      showToast('Windows device settings shortcuts work in the beast desktop app.', { duration: 5500 });
+      showToast('Windows device settings shortcuts work in the hera desktop app.', { duration: 5500 });
       return true;
     }
     invokeTauri('open_settings_page', { page: 'devices' }).catch((error) => showToast(typeof error === 'string' ? error : error?.message || 'Could not open Windows device settings.', { duration: 5500 }));
@@ -1107,7 +1107,7 @@ export function mountDevicesView() {
   });
 }
 
-window.addEventListener('beast:audio-profile-applied', (event) => {
+window.addEventListener('hera:audio-profile-applied', (event) => {
   const detail = event.detail || {};
   if (isDesktop()) {
     loadAudioDevices()

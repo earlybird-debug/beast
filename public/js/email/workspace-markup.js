@@ -304,7 +304,7 @@ export function workspaceMarkup() {
         <button type="button" class="btn btn-quiet btn-small" data-email-action="account-settings" data-account-id="${esc(account?.id || '')}">${icon('shield', 13)} Account settings</button>
         <details class="email-privacy email-privacy--compact">
           <summary>${icon('shield', 13)} Privacy</summary>
-          <p>Tokens stay in Windows Credential Manager. Local drafts and optional cache stay on this PC. Remote images are blocked by default. No message content goes to a beast server or AI service.</p>
+          <p>Tokens stay in Windows Credential Manager. Local drafts and optional cache stay on this PC. Remote images are blocked by default. No message content goes to a hera server or AI service.</p>
           <a href="${DOCS_URL}" data-email-external>Read the Email docs</a>
         </details>
       </div>

@@ -140,7 +140,8 @@ struct InstanceGuard {
 
 const INSTANCE_PORT: u16 = 47823;
 const INSTANCE_REQUEST: &str = "activate";
-const INSTANCE_REPLY_PREFIX: &str = "beast-instance ";
+const INSTANCE_REPLY_PREFIX: &str = "hera-instance ";
+const LEGACY_INSTANCE_REPLY_PREFIX: &str = "beast-instance ";
 
 fn log_line(data_dir: &Path, message: &str) {
     if let Ok(mut file) = OpenOptions::new()
@@ -174,7 +175,7 @@ fn find_runtime(app: &tauri::AppHandle) -> Option<(PathBuf, PathBuf)> {
             root.join("resources").join("runtime"),
         ] {
             let node = base.join("node.exe");
-            for server in [base.join("beast").join("server.js"), base.join("server.js")] {
+            for server in [base.join("hera").join("server.js"), base.join("server.js")] {
                 if node.is_file() && server.is_file() {
                     return Some((node, server));
                 }
@@ -228,9 +229,9 @@ fn start_server(
         .current_dir(server_js.parent().unwrap_or_else(|| Path::new(".")))
         .env("HOST", "127.0.0.1")
         .env("PORT", port.to_string())
-        .env("BEAST_DATA_DIR", data_dir)
-        .env("BEAST_VERSION", app.package_info().version.to_string())
-        .env("BEAST_PARENT_WATCH", "1")
+        .env("HERA_DATA_DIR", data_dir)
+        .env("HERA_VERSION", app.package_info().version.to_string())
+        .env("HERA_PARENT_WATCH", "1")
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
@@ -250,7 +251,7 @@ fn start_server(
     } else {
         let _ = child.kill();
         let _ = child.wait();
-        Err("The local beast server did not become ready on 127.0.0.1.".to_string())
+        Err("The local hera server did not become ready on 127.0.0.1.".to_string())
     }
 }
 
@@ -466,7 +467,7 @@ fn show_main_window(app: &tauri::AppHandle, route: Option<&str>, focus_id: Optio
             .filter(|ch| ch.is_ascii_alphanumeric() || *ch == '-' || *ch == '/')
             .collect();
         script.push_str(&format!(
-            "window.location.hash = '#/{}'; window.dispatchEvent(new CustomEvent('beast:reminders-changed'));",
+            "window.location.hash = '#/{}'; window.dispatchEvent(new CustomEvent('hera:reminders-changed'));",
             safe_route
         ));
     }
@@ -474,7 +475,7 @@ fn show_main_window(app: &tauri::AppHandle, route: Option<&str>, focus_id: Optio
         let id = sanitize_js_id(id);
         if !id.is_empty() {
             script.push_str(&format!(
-                "setTimeout(() => window.dispatchEvent(new CustomEvent('beast:reminder-focus', {{ detail: '{}' }})), 320);",
+                "setTimeout(() => window.dispatchEvent(new CustomEvent('hera:reminder-focus', {{ detail: '{}' }})), 320);",
                 id
             ));
         }
@@ -517,7 +518,7 @@ fn start_instance_listener(app: tauri::AppHandle, listener: TcpListener) {
                 continue;
             }
             if request.trim() != INSTANCE_REQUEST {
-                let _ = stream.write_all(b"beast-instance invalid\n");
+                let _ = stream.write_all(b"hera-instance invalid\n");
                 continue;
             }
             let reply = format!("{INSTANCE_REPLY_PREFIX}{}\n", std::process::id());
@@ -537,7 +538,13 @@ fn start_instance_listener(app: tauri::AppHandle, listener: TcpListener) {
     });
 }
 
-fn notify_existing_instance() -> bool {
+enum ExistingInstance {
+    Hera,
+    LegacyBeast(u32),
+    None,
+}
+
+fn contact_existing_instance() -> ExistingInstance {
     let addr = SocketAddr::from(([127, 0, 0, 1], INSTANCE_PORT));
     let deadline = Instant::now() + Duration::from_secs(2);
     loop {
@@ -549,46 +556,103 @@ fn notify_existing_instance() -> bool {
                     .write_all(format!("{INSTANCE_REQUEST}\n").as_bytes())
                     .is_err()
                 {
-                    return false;
+                    return ExistingInstance::None;
                 }
                 let _ = stream.flush();
                 let Ok(reader_stream) = stream.try_clone() else {
-                    return false;
+                    return ExistingInstance::None;
                 };
                 let mut reader = BufReader::new(reader_stream);
                 let mut reply = String::new();
                 if reader.read_line(&mut reply).is_err() {
-                    return false;
+                    return ExistingInstance::None;
                 }
-                let Some(pid_text) = reply.trim().strip_prefix(INSTANCE_REPLY_PREFIX) else {
-                    return false;
-                };
-                let Ok(pid) = pid_text.parse::<u32>() else {
-                    return false;
-                };
-                #[cfg(windows)]
-                unsafe {
-                    use windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
-                    let _ = AllowSetForegroundWindow(pid);
+                let reply = reply.trim();
+                if let Some(pid_text) = reply.strip_prefix(INSTANCE_REPLY_PREFIX) {
+                    let Ok(pid) = pid_text.parse::<u32>() else {
+                        return ExistingInstance::None;
+                    };
+                    #[cfg(windows)]
+                    unsafe {
+                        use windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
+                        let _ = AllowSetForegroundWindow(pid);
+                    }
+                    #[cfg(not(windows))]
+                    let _ = pid;
+                    let _ = stream.write_all(b"go\n");
+                    let _ = stream.flush();
+                    return ExistingInstance::Hera;
                 }
-                #[cfg(not(windows))]
-                let _ = pid;
-                let _ = stream.write_all(b"go\n");
-                let _ = stream.flush();
-                return true;
+                if let Some(pid_text) = reply.strip_prefix(LEGACY_INSTANCE_REPLY_PREFIX) {
+                    if let Ok(pid) = pid_text.parse::<u32>() {
+                        return ExistingInstance::LegacyBeast(pid);
+                    }
+                }
+                return ExistingInstance::None;
             }
             Err(_) if Instant::now() < deadline => {
                 thread::sleep(Duration::from_millis(100));
             }
-            Err(_) => return false,
+            Err(_) => return ExistingInstance::None,
         }
     }
+}
+
+#[cfg(windows)]
+fn stop_legacy_beast(pid: u32) -> bool {
+    use windows::core::PWSTR;
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, TerminateProcess, PROCESS_NAME_WIN32,
+        PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
+    };
+
+    if pid == 0 {
+        return false;
+    }
+    let Ok(handle) = (unsafe {
+        OpenProcess(
+            PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION,
+            false,
+            pid,
+        )
+    }) else {
+        return false;
+    };
+    let mut buffer = [0u16; 1024];
+    let mut length = buffer.len() as u32;
+    let image = unsafe {
+        QueryFullProcessImageNameW(
+            handle,
+            PROCESS_NAME_WIN32,
+            PWSTR(buffer.as_mut_ptr()),
+            &mut length,
+        )
+    };
+    let mut stopped = false;
+    if image.is_ok() && length > 0 {
+        let path = String::from_utf16_lossy(&buffer[..length as usize]);
+        if Path::new(&path)
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.eq_ignore_ascii_case("beast-desktop.exe"))
+        {
+            stopped = unsafe { TerminateProcess(handle, 0) }.is_ok();
+        }
+    }
+    let _ = unsafe { CloseHandle(handle) };
+    stopped
+}
+
+#[cfg(not(windows))]
+fn stop_legacy_beast(_pid: u32) -> bool {
+    false
 }
 
 fn notify_ui_changed(app: &tauri::AppHandle) {
     window_eval(
         app,
-        "window.dispatchEvent(new CustomEvent('beast:reminders-changed'));",
+        "window.dispatchEvent(new CustomEvent('hera:reminders-changed'));",
     );
 }
 
@@ -642,22 +706,22 @@ fn reminder_toast_xml(id: &str, title: &str, kind: &str, snooze_minutes: u32) ->
     };
     let snooze_label = escape_xml(&snooze_action_label(snooze_minutes));
     format!(
-        r#"<toast activationType="foreground" launch="open:{safe_id}"><visual><binding template="ToastGeneric"><text>beast · {heading}</text><text>{safe_title}</text><text>{detail}</text></binding></visual><actions><action content="{snooze_label}" arguments="snooze:{safe_id}" activationType="foreground"/><action content="Done" arguments="done:{safe_id}" activationType="foreground"/><action content="Open" arguments="open:{safe_id}" activationType="foreground"/></actions></toast>"#
+        r#"<toast activationType="foreground" launch="open:{safe_id}"><visual><binding template="ToastGeneric"><text>hera · {heading}</text><text>{safe_title}</text><text>{detail}</text></binding></visual><actions><action content="{snooze_label}" arguments="snooze:{safe_id}" activationType="foreground"/><action content="Done" arguments="done:{safe_id}" activationType="foreground"/><action content="Open" arguments="open:{safe_id}" activationType="foreground"/></actions></toast>"#
     )
 }
 
 fn missed_summary_text(count: usize) -> String {
     if count == 1 {
-        "1 reminder came due while Beast was closed.".to_string()
+        "1 reminder came due while Hera was closed.".to_string()
     } else {
-        format!("{count} reminders came due while Beast was closed.")
+        format!("{count} reminders came due while Hera was closed.")
     }
 }
 
 fn missed_summary_toast_xml(count: usize) -> String {
     let body = escape_xml(&missed_summary_text(count));
     format!(
-        r#"<toast activationType="foreground" launch="open-missed"><visual><binding template="ToastGeneric"><text>beast · Missed reminders</text><text>{body}</text></binding></visual><actions><action content="Open Reminders" arguments="open-missed" activationType="foreground"/></actions></toast>"#
+        r#"<toast activationType="foreground" launch="open-missed"><visual><binding template="ToastGeneric"><text>hera · Missed reminders</text><text>{body}</text></binding></visual><actions><action content="Open Reminders" arguments="open-missed" activationType="foreground"/></actions></toast>"#
     )
 }
 
@@ -756,7 +820,7 @@ fn show_reminder_toast(
         ))
         .map_err(|error| format!("toast listener: {error}"))?;
     let notifier = ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(
-        "com.beast.desktop",
+        "com.hera.desktop",
     ))
     .map_err(|error| format!("toast notifier: {error}"))?;
     notifier
@@ -812,7 +876,7 @@ fn show_missed_summary_toast(app: &tauri::AppHandle, count: usize) -> Result<(),
         ))
         .map_err(|error| format!("toast listener: {error}"))?;
     let notifier = ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(
-        "com.beast.desktop",
+        "com.hera.desktop",
     ))
     .map_err(|error| format!("toast notifier: {error}"))?;
     notifier
@@ -864,7 +928,7 @@ fn start_reminder_scheduler(app: tauri::AppHandle) {
             let snooze_minutes = parse_snooze_minutes(&value);
             let now = now_ms();
 
-            // Reminders that came due while Beast was closed are grouped into one
+            // Reminders that came due while Hera was closed are grouped into one
             // summary toast instead of firing a burst of individual alerts.
             let mut missed_items: Vec<(String, String, String)> = Vec::new();
             let mut live_missed_keys: HashSet<String> = HashSet::new();
@@ -1058,7 +1122,7 @@ fn start_reminder_scheduler(app: tauri::AppHandle) {
 }
 
 fn setup_tray(app: &tauri::App, data_dir: &Path) -> tauri::Result<()> {
-    let open_item = MenuItem::with_id(app, "tray-open", "Open Beast", true, None::<&str>)?;
+    let open_item = MenuItem::with_id(app, "tray-open", "Open Hera", true, None::<&str>)?;
     let reminders_item = MenuItem::with_id(app, "tray-reminders", "Reminders", true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
     let quit_item = MenuItem::with_id(app, "tray-quit", "Quit", true, None::<&str>)?;
@@ -1066,9 +1130,9 @@ fn setup_tray(app: &tauri::App, data_dir: &Path) -> tauri::Result<()> {
     let icon_bytes = fs::read(data_dir.join("app-icon.png"))
         .unwrap_or_else(|_| include_bytes!("../icons/32x32.png").to_vec());
     let icon = Image::from_bytes(&icon_bytes)?;
-    TrayIconBuilder::with_id("beast-tray")
+    TrayIconBuilder::with_id("hera-tray")
         .icon(icon)
-        .tooltip("beast")
+        .tooltip("hera")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
@@ -1288,7 +1352,7 @@ fn update_shortcut_icon(shortcut: &Path, icon_location: &str) -> bool {
         }
         let end = target_buf.iter().position(|&ch| ch == 0).unwrap_or(target_buf.len());
         let target = String::from_utf16_lossy(&target_buf[..end]);
-        if !target.to_ascii_lowercase().ends_with("beast-desktop.exe") {
+        if !target.to_ascii_lowercase().ends_with("hera-desktop.exe") {
             return false;
         }
         let icon_wide = wide(icon_location);
@@ -1305,7 +1369,7 @@ fn update_shortcut_icon(shortcut: &Path, icon_location: &str) -> bool {
 }
 
 #[cfg(windows)]
-fn update_beast_shortcuts(icon_location: Option<&Path>) {
+fn update_hera_shortcuts(icon_location: Option<&Path>) {
     use windows::Win32::UI::Shell::{SHChangeNotify, SHCNE_ASSOCCHANGED, SHCNF_IDLIST};
 
     let fallback = std::env::current_exe()
@@ -1361,10 +1425,10 @@ fn persist_icon_and_shortcuts(
     let ico_path = data_dir.join("app-icon.ico");
     if custom {
         write_ico(bytes, &ico_path)?;
-        update_beast_shortcuts(Some(&ico_path));
+        update_hera_shortcuts(Some(&ico_path));
     } else {
         let _ = fs::remove_file(&ico_path);
-        update_beast_shortcuts(None);
+        update_hera_shortcuts(None);
     }
     Ok(())
 }
@@ -1663,7 +1727,7 @@ async fn updater_install(
                 log_line(
                     dir,
                     &format!(
-                        "Restarted beast server on 127.0.0.1:{port} after the update installer failed to start."
+                        "Restarted hera server on 127.0.0.1:{port} after the update installer failed to start."
                     ),
                 );
                 Ok(child)
@@ -1836,7 +1900,7 @@ fn register_profile_shortcut(
                     window_eval(
                         app,
                         &format!(
-                            "window.dispatchEvent(new CustomEvent('beast:audio-profile-applied', {{ detail: {} }}));",
+                            "window.dispatchEvent(new CustomEvent('hera:audio-profile-applied', {{ detail: {} }}));",
                             detail
                         ),
                     );
@@ -1851,7 +1915,7 @@ fn register_profile_shortcut(
                     window_eval(
                         app,
                         &format!(
-                            "window.dispatchEvent(new CustomEvent('beast:audio-profile-applied', {{ detail: {} }}));",
+                            "window.dispatchEvent(new CustomEvent('hera:audio-profile-applied', {{ detail: {} }}));",
                             detail
                         ),
                     );
@@ -1877,7 +1941,7 @@ fn apply_global_shortcuts(app: &tauri::AppHandle, palette: &str, quick: &str) ->
                     show_main_window(app, None, None);
                     window_eval(
                         app,
-                        "setTimeout(() => window.dispatchEvent(new CustomEvent('beast:open-palette')), 50);",
+                        "setTimeout(() => window.dispatchEvent(new CustomEvent('hera:open-palette')), 50);",
                     );
                 }
             }) {
@@ -1896,7 +1960,7 @@ fn apply_global_shortcuts(app: &tauri::AppHandle, palette: &str, quick: &str) ->
                     show_main_window(app, None, None);
                     window_eval(
                         app,
-                        "setTimeout(() => window.dispatchEvent(new CustomEvent('beast:quick-capture')), 60);",
+                        "setTimeout(() => window.dispatchEvent(new CustomEvent('hera:quick-capture')), 60);",
                     );
                 }
             }) {
@@ -1981,7 +2045,7 @@ fn set_audio_profile_shortcut(
     shortcut: String,
     profile_id: String,
 ) -> Result<Value, String> {
-    let data_dir = data_dir_for(&app).ok_or_else(|| "Could not find beast's data folder.".to_string())?;
+    let data_dir = data_dir_for(&app).ok_or_else(|| "Could not find hera's data folder.".to_string())?;
     let shortcut = shortcut.trim().to_string();
     let profile_id = profile_id.trim().to_string();
     let clearing = shortcut.is_empty();
@@ -2047,25 +2111,157 @@ fn is_app_navigation(target: &tauri::Url, port: u16) -> bool {
         && target.port() == Some(port)
 }
 
+fn copy_dir_recursive(source: &Path, target: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(target)?;
+    for entry in fs::read_dir(source)? {
+        let entry = entry?;
+        let file_type = entry.file_type()?;
+        let destination = target.join(entry.file_name());
+        if file_type.is_dir() {
+            copy_dir_recursive(&entry.path(), &destination)?;
+        } else if file_type.is_file() {
+            fs::copy(entry.path(), &destination)?;
+        }
+    }
+    Ok(())
+}
+
+fn legacy_copy_target_ready(data_dir: &Path) -> Result<bool, String> {
+    if !data_dir.exists() {
+        return Ok(true);
+    }
+    if !data_dir.is_dir() {
+        return Err(format!(
+            "Could not use the Hera data path {} because it is not a folder.",
+            data_dir.display()
+        ));
+    }
+    let mut entries = fs::read_dir(data_dir)
+        .map_err(|error| format!("Could not read the Hera data folder: {error}"))?;
+    Ok(entries.next().is_none())
+}
+
+/// Copy local data from the old app id on the first Hera launch.
+fn migrate_legacy_data_dir(data_dir: &Path) -> Result<bool, String> {
+    #[cfg(windows)]
+    {
+        if !legacy_copy_target_ready(data_dir)? {
+            return Ok(false);
+        }
+        let Some(local) = std::env::var_os("LOCALAPPDATA") else {
+            return Ok(false);
+        };
+        let legacy_dir = PathBuf::from(local).join("com.beast.desktop").join("data");
+        if !legacy_dir.is_dir() {
+            return Ok(false);
+        }
+        if let Err(error) = copy_dir_recursive(&legacy_dir, data_dir) {
+            let _ = fs::remove_dir_all(data_dir);
+            let message = format!(
+                "Could not copy local data from {}: {error}",
+                legacy_dir.display()
+            );
+            eprintln!("{message}");
+            return Err(message);
+        }
+        Ok(true)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = data_dir;
+        Ok(false)
+    }
+}
+
+fn migrate_legacy_library_settings(library_file: &Path) {
+    let Ok(raw) = fs::read_to_string(library_file) else {
+        return;
+    };
+    let Ok(mut value) = serde_json::from_str::<Value>(&raw) else {
+        return;
+    };
+    let Some(spotify) = value
+        .get_mut("settings")
+        .and_then(|settings| settings.get_mut("spotify"))
+        .and_then(Value::as_object_mut)
+    else {
+        return;
+    };
+    let mut changed = false;
+    for key in ["deviceName", "sdkDeviceName"] {
+        if spotify
+            .get(key)
+            .and_then(Value::as_str)
+            .is_some_and(|name| name.eq_ignore_ascii_case("beast"))
+        {
+            spotify.insert(key.to_string(), Value::String("hera".to_string()));
+            changed = true;
+        }
+    }
+    if changed {
+        if let Ok(text) = serde_json::to_string_pretty(&value) {
+            let temp = library_file.with_file_name("library.json.migrate.tmp");
+            let saved = fs::write(&temp, format!("{text}\n")).is_ok()
+                && fs::rename(&temp, library_file).is_ok();
+            if !saved {
+                let _ = fs::remove_file(&temp);
+            }
+        }
+    }
+}
+
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let config_dir = app
         .path()
         .app_local_data_dir()
         .or_else(|_| app.path().app_data_dir())?;
     let data_dir = config_dir.join("data");
-    fs::create_dir_all(&data_dir)?;
-    record_update_completion(&data_dir, &app.package_info().version.to_string());
-
+    let mut stopped_legacy_instance = false;
     let instance_guard = match TcpListener::bind(("127.0.0.1", INSTANCE_PORT)) {
         Ok(listener) => listener,
-        Err(_) => {
-            if notify_existing_instance() {
-                log_line(&data_dir, "Asked the running beast window to open.");
-            } else {
-                log_line(&data_dir, "Another beast desktop window is already running.");
+        Err(_) => match contact_existing_instance() {
+            ExistingInstance::Hera => {
+                log_line(&data_dir, "Asked the running hera window to open.");
+                std::process::exit(0);
             }
-            std::process::exit(0);
-        }
+            ExistingInstance::LegacyBeast(pid) => {
+                let _ = stop_legacy_beast(pid);
+                let deadline = Instant::now() + Duration::from_secs(5);
+                loop {
+                    match TcpListener::bind(("127.0.0.1", INSTANCE_PORT)) {
+                        Ok(listener) => {
+                            stopped_legacy_instance = true;
+                            break listener;
+                        }
+                        Err(error) => {
+                            match contact_existing_instance() {
+                                ExistingInstance::Hera => {
+                                    log_line(&data_dir, "Asked the running hera window to open.");
+                                    std::process::exit(0);
+                                }
+                                ExistingInstance::LegacyBeast(other_pid)
+                                    if other_pid != pid =>
+                                {
+                                    let _ = stop_legacy_beast(other_pid);
+                                }
+                                _ => {}
+                            }
+                            if Instant::now() >= deadline {
+                                return Err(format!(
+                                    "Could not close the old Beast window. Quit it from the tray, then open Hera again. ({error})"
+                                )
+                                .into());
+                            }
+                            thread::sleep(Duration::from_millis(100));
+                        }
+                    }
+                }
+            }
+            ExistingInstance::None => {
+                log_line(&data_dir, "Another hera desktop window is already running.");
+                std::process::exit(0);
+            }
+        },
     };
     let instance_listener = instance_guard
         .try_clone()
@@ -2075,14 +2271,29 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     });
     start_instance_listener(app.handle().clone(), instance_listener);
 
+    // Migrate only after Hera owns the instance lock, so a failed launch changes nothing.
+    let migrated_legacy_data = migrate_legacy_data_dir(&data_dir)?;
+    fs::create_dir_all(&data_dir)?;
+    if migrated_legacy_data {
+        migrate_legacy_library_settings(&data_dir.join("library.json"));
+        log_line(&data_dir, "Copied local data from the previous app folder.");
+    }
+    if stopped_legacy_instance {
+        log_line(&data_dir, "Closed the old Beast window and took over the app lock.");
+    }
+    if startup::migrate_legacy() {
+        log_line(&data_dir, "Moved Windows startup entry from the previous app name.");
+    }
+    record_update_completion(&data_dir, &app.package_info().version.to_string());
+
     match start_server(app.handle(), &data_dir, None) {
         Ok((port, child)) => {
-            log_line(&data_dir, &format!("Started beast server on 127.0.0.1:{port}"));
+            log_line(&data_dir, &format!("Started hera server on 127.0.0.1:{port}"));
             *app.state::<ServerProcess>().0.lock().unwrap() = Some(RunningServer { port, child });
             let url: tauri::Url = format!("http://127.0.0.1:{port}/").parse()?;
             let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/128x128.png"))?;
             let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
-                .title("beast")
+                .title("hera")
                 .icon(icon)?
                 // Tauri's native OLE drop handler blocks HTML5 drag-and-drop
                 // (capture reordering, dropzones) inside WebView2 on Windows.
@@ -2247,7 +2458,7 @@ fn main() {
         })
         .setup(setup)
         .build(tauri::generate_context!())
-        .expect("error while building beast");
+        .expect("error while building hera");
 
     app.run(|app_handle, event| {
         if let RunEvent::Exit = event {
@@ -2305,7 +2516,7 @@ mod tests {
             .expect("clock")
             .as_nanos();
         let data_dir = std::env::temp_dir().join(format!(
-            "beast-updater-{label}-test-{}-{stamp}",
+            "hera-updater-{label}-test-{}-{stamp}",
             std::process::id()
         ));
         fs::create_dir_all(&data_dir).expect("create test data folder");
@@ -2317,7 +2528,7 @@ mod tests {
 
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         let node = root.join("runtime").join("node.exe");
-        let server_js = root.join("runtime").join("beast").join("server.js");
+        let server_js = root.join("runtime").join("hera").join("server.js");
         assert!(node.is_file(), "missing bundled runtime: {}", node.display());
         assert!(server_js.is_file(), "missing bundled server: {}", server_js.display());
 
@@ -2326,9 +2537,9 @@ mod tests {
             .current_dir(server_js.parent().expect("server folder"))
             .env("HOST", "127.0.0.1")
             .env("PORT", port.to_string())
-            .env("BEAST_DATA_DIR", data_dir)
-            .env("BEAST_VERSION", "test")
-            .env("BEAST_PARENT_WATCH", "1")
+            .env("HERA_DATA_DIR", data_dir)
+            .env("HERA_VERSION", "test")
+            .env("HERA_PARENT_WATCH", "1")
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -2527,12 +2738,72 @@ mod tests {
     #[test]
     fn missed_summary_toast_uses_clear_count_and_opens_reminders() {
         let one = missed_summary_toast_xml(1);
-        assert!(one.contains("beast · Missed reminders"));
-        assert!(one.contains("1 reminder came due while Beast was closed."));
+        assert!(one.contains("hera · Missed reminders"));
+        assert!(one.contains("1 reminder came due while Hera was closed."));
         assert!(one.contains("content=\"Open Reminders\""));
         assert!(one.contains("arguments=\"open-missed\""));
         let many = missed_summary_toast_xml(3);
-        assert!(many.contains("3 reminders came due while Beast was closed."));
+        assert!(many.contains("3 reminders came due while Hera was closed."));
         assert!(missed_summary_text(0).contains("0 reminders"));
+    }
+
+    #[test]
+    fn legacy_copy_accepts_missing_or_empty_folder_only() {
+        let root = test_data_dir("legacy-target");
+        let missing = root.join("missing");
+        assert!(legacy_copy_target_ready(&missing).expect("missing folder is ready"));
+        fs::create_dir_all(&missing).expect("create empty folder");
+        assert!(legacy_copy_target_ready(&missing).expect("empty folder is ready"));
+        fs::write(missing.join("library.json"), "{}").expect("write file");
+        assert!(!legacy_copy_target_ready(&missing).expect("non-empty folder is not ready"));
+        let file = root.join("not-a-folder");
+        fs::write(&file, "x").expect("write file path");
+        assert!(legacy_copy_target_ready(&file).is_err());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn copies_legacy_data_tree() {
+        let root = test_data_dir("legacy-copy");
+        let source = root.join("old");
+        let target = root.join("new");
+        fs::create_dir_all(source.join("backups").join("snapshots")).expect("create legacy tree");
+        fs::write(source.join("library.json"), "{\"items\":[]}").expect("write library");
+        fs::write(
+            source.join("backups").join("snapshots").join("auto.beastbackup"),
+            b"archive",
+        )
+        .expect("write snapshot");
+        copy_dir_recursive(&source, &target).expect("copy legacy data");
+        assert_eq!(
+            fs::read_to_string(target.join("library.json")).expect("read library"),
+            "{\"items\":[]}"
+        );
+        assert_eq!(
+            fs::read(target.join("backups").join("snapshots").join("auto.beastbackup"))
+                .expect("read snapshot"),
+            b"archive"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn migrates_legacy_spotify_device_name_in_library() {
+        let root = test_data_dir("legacy-library");
+        let file = root.join("library.json");
+        fs::write(
+            &file,
+            r#"{"settings":{"spotify":{"deviceName":"beast","sdkDeviceName":"beast","clientId":"abc"}},"items":[]}"#,
+        )
+        .expect("write library");
+        migrate_legacy_library_settings(&file);
+        let value: Value = serde_json::from_str(
+            &fs::read_to_string(&file).expect("read library"),
+        )
+        .expect("parse library");
+        assert_eq!(value["settings"]["spotify"]["deviceName"], "hera");
+        assert_eq!(value["settings"]["spotify"]["sdkDeviceName"], "hera");
+        assert_eq!(value["settings"]["spotify"]["clientId"], "abc");
+        let _ = fs::remove_dir_all(&root);
     }
 }

@@ -1,6 +1,6 @@
 [[permission]]
 identifier = "allow-extras"
-description = "Allows beast's hub to read the clipboard, open folders and Windows settings pages, pick project files, use endpoint and per-app volume/mute, audio profile shortcuts, global shortcuts, and the Windows credential store."
+description = "Allows hera's hub to read the clipboard, open folders and Windows settings pages, pick project files, use endpoint and per-app volume/mute, audio profile shortcuts, global shortcuts, and the Windows credential store."
 commands.allow = [
   "clipboard_read",
   "pick_project_path",

@@ -29,7 +29,7 @@ import {
 const SOLOIST_KEY_URL = 'https://developer.spotify.com/dashboard/soloist';
 const SOLOIST_DOWNLOADS_URL = 'https://developer.spotify.com/personal/documentation/soloist/reference/downloads-and-updates';
 const DASHBOARD_URL = 'https://developer.spotify.com/dashboard';
-const SPOTIFY_GUIDE_URL = 'https://github.com/earlybird-debug/beast/blob/main/docs/SPOTIFY.md';
+const SPOTIFY_GUIDE_URL = 'https://github.com/earlybird-debug/hera/blob/main/docs/SPOTIFY.md';
 const EXTERNAL_LINKS = {
   key: SOLOIST_KEY_URL,
   downloads: SOLOIST_DOWNLOADS_URL,
@@ -47,7 +47,7 @@ async function patchSpotifySettings(patch, { dispatch = true } = {}) {
   const data = await api('/api/settings', { method: 'PATCH', body: { spotify: patch } });
   state.library.settings = normalizeAppSettings(data.settings);
   markSettingsWrite();
-  if (dispatch) window.dispatchEvent(new CustomEvent('beast:spotify-settings-changed'));
+  if (dispatch) window.dispatchEvent(new CustomEvent('hera:spotify-settings-changed'));
   return state.library.settings.spotify;
 }
 
@@ -81,13 +81,13 @@ export function spotifySettingsMarkup() {
       </div>
       <span class="fine">Off by default · unofficial</span>
     </div>
-    <p class="settings-lede">Play Spotify inside Beast, preview demo data, or use the Soloist fallback. Live playback needs the Windows desktop app, Spotify Premium, and your own Spotify Developer Client ID. Spotify has not reviewed or approved Beast; live features are unofficial.</p>
+    <p class="settings-lede">Play Spotify inside Hera, preview demo data, or use the Soloist fallback. Live playback needs the Windows desktop app, Spotify Premium, and your own Spotify Developer Client ID. Spotify has not reviewed or approved Hera; live features are unofficial.</p>
     <div class="settings-subsection spotify-settings">
       <label class="field" for="settings-spotify-mode">
         <span class="field-label">Mode</span>
         <select id="settings-spotify-mode">
           <option value="off">Off — no Listening features</option>
-          <option value="sdk">Spotify in Beast — in-app player (desktop, Premium, own Client ID)</option>
+          <option value="sdk">Spotify in Hera — in-app player (desktop, Premium, own Client ID)</option>
           <option value="mock">Demo data — synthetic preview, no account or audio</option>
           <option value="soloist">Soloist fallback — needs soloist.exe + Soloist API key</option>
         </select>
@@ -95,8 +95,8 @@ export function spotifySettingsMarkup() {
       <p class="field-help" id="settings-spotify-mode-status" role="status">Checking…</p>
 
       <div id="settings-spotify-sdk" class="spotify-setup" hidden>
-        <div class="settings-subhead"><h4>Spotify in Beast</h4><span class="fine">In-app player</span></div>
-        <p class="field-help">Spotify plays inside Beast with the Web Playback SDK. Beast uses OAuth PKCE; never enter a Spotify password or Client Secret here.</p>
+        <div class="settings-subhead"><h4>Spotify in Hera</h4><span class="fine">In-app player</span></div>
+        <p class="field-help">Spotify plays inside Hera with the Web Playback SDK. Hera uses OAuth PKCE; never enter a Spotify password or Client Secret here.</p>
         <ol class="spotify-setup-steps">
           <li><strong>Create a Spotify Developer app.</strong> Use the <button type="button" class="link-btn" data-spotify-external="dashboard">Spotify Developer Dashboard</button>.</li>
           <li><strong>Add this Redirect URI:</strong> <code class="listening-redirect">${esc(SPOTIFY_REDIRECT_URI)}</code> <span class="opt">Use 127.0.0.1, not localhost.</span></li>
@@ -107,14 +107,14 @@ export function spotifySettingsMarkup() {
           <label class="field" for="settings-spotify-client-id">
             <span class="field-label">Spotify Client ID <span class="opt">32 letters and numbers · not a secret</span></span>
             <input id="settings-spotify-client-id" type="text" maxlength="32" autocomplete="off" spellcheck="false" placeholder="Paste your 32-character Client ID" />
-            <span class="field-help">Saved in Beast's local settings as non-secret configuration. It identifies your Spotify Developer app.</span>
+            <span class="field-help">Saved in Hera's local settings as non-secret configuration. It identifies your Spotify Developer app.</span>
             <div class="spotify-setup-actions">
               <button type="button" class="btn btn-outline btn-small" id="settings-spotify-save-client">Save Client ID</button>
             </div>
           </label>
           <label class="field" for="settings-spotify-sdk-name">
             <span class="field-label">Player name <span class="opt">1–40 characters</span></span>
-            <input id="settings-spotify-sdk-name" type="text" maxlength="40" autocomplete="off" spellcheck="false" placeholder="beast" />
+            <input id="settings-spotify-sdk-name" type="text" maxlength="40" autocomplete="off" spellcheck="false" placeholder="hera" />
             <span class="field-help">Shown in Spotify's device list. Applies when the player restarts.</span>
             <div class="spotify-setup-actions">
               <button type="button" class="btn btn-outline btn-small" id="settings-spotify-save-sdk-name">Save player name</button>
@@ -135,10 +135,10 @@ export function spotifySettingsMarkup() {
 
         <details class="settings-privacy-details">
           <summary>Privacy and permissions</summary>
-          <p>The Client ID is non-secret configuration in <code>library.json</code>. The refresh token stays in Windows Credential Manager as <code>beast:spotify-auth</code>; Beast never shows it to the page, backups, or logs. Disconnect deletes the saved authorization.</p>
+          <p>The Client ID is non-secret configuration in <code>library.json</code>. The refresh token stays in Windows Credential Manager as <code>hera:spotify-auth</code>; Hera never shows it to the page, backups, or logs. Disconnect deletes the saved authorization.</p>
           <p>Premium is required for in-app playback. Search returns up to 10 items per type. Playlist edits and cover changes need owner access; adding or removing playlist tracks needs owner or collaborator access. Spotify's API allows adding to the queue but not removing or reordering queued items.</p>
-          <p>Spotify has not reviewed or approved Beast. Spotify's Personal access is for personal, non-commercial use. The five-user limit applies per Spotify Developer app Client ID, not to Beast overall: each app can be used by its owner plus up to five other Spotify users, and each person can create their own app. <button type="button" class="link-btn" data-spotify-external="guide">Open the Spotify guide</button>.</p>
-          <p>Permissions: <code>streaming</code>, <code>user-read-playback-state</code>, <code>user-modify-playback-state</code>, <code>user-read-email</code>, <code>user-read-private</code>, <code>playlist-read-private</code>, <code>playlist-read-collaborative</code>, <code>user-library-read</code>, <code>user-follow-read</code>, <code>user-library-modify</code>, <code>playlist-modify-public</code>, <code>playlist-modify-private</code>, <code>ugc-image-upload</code>. Beast does not show your email or request listening history.</p>
+          <p>Spotify has not reviewed or approved Hera. Spotify's Personal access is for personal, non-commercial use. The five-user limit applies per Spotify Developer app Client ID, not to Hera overall: each app can be used by its owner plus up to five other Spotify users, and each person can create their own app. <button type="button" class="link-btn" data-spotify-external="guide">Open the Spotify guide</button>.</p>
+          <p>Permissions: <code>streaming</code>, <code>user-read-playback-state</code>, <code>user-modify-playback-state</code>, <code>user-read-email</code>, <code>user-read-private</code>, <code>playlist-read-private</code>, <code>playlist-read-collaborative</code>, <code>user-library-read</code>, <code>user-follow-read</code>, <code>user-library-modify</code>, <code>playlist-modify-public</code>, <code>playlist-modify-private</code>, <code>ugc-image-upload</code>. Hera does not show your email or request listening history.</p>
         </details>
         <div class="spotify-setup-links">
           <button type="button" class="btn btn-outline btn-small" id="settings-spotify-open-sdk-page">${icon('music', 14)} Open Listening page</button>
@@ -148,7 +148,7 @@ export function spotifySettingsMarkup() {
 
       <div id="settings-spotify-soloist" class="spotify-setup" hidden>
         <div class="settings-subhead"><h4>Soloist fallback</h4><span class="fine">Not bundled</span></div>
-        <p class="field-help">Soloist is a separate player. It needs its own key and an extracted <code>soloist.exe</code>; Beast does not bundle it.</p>
+        <p class="field-help">Soloist is a separate player. It needs its own key and an extracted <code>soloist.exe</code>; Hera does not bundle it.</p>
         <ol class="spotify-setup-steps">
           <li><strong>Create a Soloist API key.</strong> Use <button type="button" class="link-btn" data-spotify-external="key">Spotify Soloist API keys</button>. Never share the key.</li>
           <li><strong>Get the official Windows x64 build.</strong> Use <button type="button" class="link-btn" data-spotify-external="downloads">Spotify's Downloads page</button> and keep <code>soloist.exe</code> in a folder you choose.</li>
@@ -157,8 +157,8 @@ export function spotifySettingsMarkup() {
         <div class="spotify-setup-grid">
           <label class="field" for="settings-spotify-name">
             <span class="field-label">Spotify Connect device name <span class="opt">1–40 characters</span></span>
-            <input id="settings-spotify-name" type="text" maxlength="40" autocomplete="off" spellcheck="false" placeholder="beast" />
-            <span class="field-help">Shown in Spotify's device picker. Beast never starts the player automatically.</span>
+            <input id="settings-spotify-name" type="text" maxlength="40" autocomplete="off" spellcheck="false" placeholder="hera" />
+            <span class="field-help">Shown in Spotify's device picker. Hera never starts the player automatically.</span>
           </label>
           <div class="field">
             <span class="field-label">soloist.exe path <span class="opt">Extracted official build</span></span>
@@ -187,7 +187,7 @@ export function spotifySettingsMarkup() {
         <p class="field-help" id="settings-spotify-result" role="status"></p>
         <details class="settings-privacy-details">
           <summary>Privacy and permissions</summary>
-          <p>Beast stores the Soloist key as <code>beast:spotify-soloist-key</code> in Windows Credential Manager and never writes it to <code>library.json</code>, backups, or logs. Soloist receives the key as a startup argument, so local processes can see it while it runs. Its WebSocket has no authentication or TLS; Beast binds it only to <code>127.0.0.1</code> on an OS-chosen port. Beast does not download, bundle, mirror, or redistribute Soloist binaries. Disconnect stops Soloist and clears its local session, cache, and saved key.</p>
+          <p>Hera stores the Soloist key as <code>hera:spotify-soloist-key</code> in Windows Credential Manager and never writes it to <code>library.json</code>, backups, or logs. Soloist receives the key as a startup argument, so local processes can see it while it runs. Its WebSocket has no authentication or TLS; Hera binds it only to <code>127.0.0.1</code> on an OS-chosen port. Hera does not download, bundle, mirror, or redistribute Soloist binaries. Disconnect stops Soloist and clears its local session, cache, and saved key.</p>
         </details>
         <div class="spotify-setup-links">
           <button type="button" class="btn btn-outline btn-small" id="settings-spotify-open-player">${icon('music', 14)} Open Listening page</button>
@@ -195,7 +195,7 @@ export function spotifySettingsMarkup() {
         </div>
       </div>
     </div>
-    <p class="field-help">Spotify and the Spotify logo are trademarks of Spotify AB. Beast links items back to Spotify.</p>
+    <p class="field-help">Spotify and the Spotify logo are trademarks of Spotify AB. Hera links items back to Spotify.</p>
   </section>`;
 }
 
@@ -259,10 +259,10 @@ export function bindSpotifySettings(layer, signal) {
       modeStatus.textContent = 'Demo data only: synthetic tracks and cover tones, no account, no audio, no Spotify requests.';
     } else if (settings.mode === 'sdk') {
       modeStatus.textContent = desktop
-        ? 'Spotify in Beast: the in-app Web Playback SDK player. No soloist.exe or Spotify Desktop window is used.'
-        : 'Spotify in Beast needs the Beast desktop app on Windows x64. This browser tab can use demo data; it never collects Spotify credentials.';
+        ? 'Spotify in Hera: the in-app Web Playback SDK player. No soloist.exe or Spotify Desktop window is used.'
+        : 'Spotify in Hera needs the Hera desktop app on Windows x64. This browser tab can use demo data; it never collects Spotify credentials.';
     } else if (!desktop) {
-      modeStatus.textContent = 'Soloist needs the Beast desktop app on Windows x64. This browser tab can use demo data; it never collects a Soloist key.';
+      modeStatus.textContent = 'Soloist needs the Hera desktop app on Windows x64. This browser tab can use demo data; it never collects a Soloist key.';
     } else if (soloistStatus && soloistStatus.supported === false) {
       modeStatus.textContent = `Soloist is not supported on this build (${soloistStatus.platform || 'unsupported platform'}). Use demo data or the in-app player instead.`;
     } else if (soloistStatus && soloistStatus.keyPresent) {
@@ -294,7 +294,7 @@ export function bindSpotifySettings(layer, signal) {
     const clientId = settings.clientId || '';
     const activeAuth = sdkState?.authPhase === 'waiting' || sdkState?.authPhase === 'exchanging';
     if (sdkClientInput && document.activeElement !== sdkClientInput) sdkClientInput.value = clientId;
-    if (sdkNameInput && document.activeElement !== sdkNameInput) sdkNameInput.value = settings.sdkDeviceName || 'beast';
+    if (sdkNameInput && document.activeElement !== sdkNameInput) sdkNameInput.value = settings.sdkDeviceName || 'hera';
     if (sdkClientInput) sdkClientInput.disabled = busy;
     if (sdkNameInput) sdkNameInput.disabled = busy;
     if (saveClientButton) saveClientButton.disabled = busy;
@@ -313,11 +313,11 @@ export function bindSpotifySettings(layer, signal) {
     }
     if (sdkStatusLine) {
       if (!desktop) {
-        sdkStatusLine.textContent = 'In-app playback and secure sign-in work in the Beast desktop app on Windows x64. Demo mode works in this browser tab.';
+        sdkStatusLine.textContent = 'In-app playback and secure sign-in work in the Hera desktop app on Windows x64. Demo mode works in this browser tab.';
       } else if (sdkStatusError) {
         sdkStatusLine.textContent = sdkStatusError;
       } else if (sdkState?.supported === false) {
-        sdkStatusLine.textContent = `Spotify in Beast is not supported on this build (${sdkState.platform || 'unsupported platform'}).`;
+        sdkStatusLine.textContent = `Spotify in Hera is not supported on this build (${sdkState.platform || 'unsupported platform'}).`;
       } else if (!clientId) {
         sdkStatusLine.textContent = 'Add your 32-character Spotify Client ID to continue. It is not a password or secret.';
       } else if (activeAuth) {
@@ -377,7 +377,7 @@ export function bindSpotifySettings(layer, signal) {
   const refreshSoloistStatus = async () => {
     if (!desktop) {
       soloistStatus = null;
-      if (keyStatus) keyStatus.textContent = 'Soloist setup and the secure store are available in the Beast desktop app on Windows x64. Demo mode works in this browser tab.';
+      if (keyStatus) keyStatus.textContent = 'Soloist setup and the secure store are available in the Hera desktop app on Windows x64. Demo mode works in this browser tab.';
       refreshModeStatus();
       return;
     }
@@ -408,14 +408,14 @@ export function bindSpotifySettings(layer, signal) {
     if (disconnectButton) disconnectButton.disabled = busy || !desktop;
     if (keyInput) {
       keyInput.disabled = !desktop;
-      if (!desktop) keyInput.placeholder = 'Soloist setup is available in the Beast desktop app';
+      if (!desktop) keyInput.placeholder = 'Soloist setup is available in the Hera desktop app';
     }
   };
 
   const initial = current();
-  if (nameInput) nameInput.value = initial.deviceName || 'beast';
+  if (nameInput) nameInput.value = initial.deviceName || 'hera';
   if (sdkClientInput) sdkClientInput.value = initial.clientId || '';
-  if (sdkNameInput) sdkNameInput.value = initial.sdkDeviceName || 'beast';
+  if (sdkNameInput) sdkNameInput.value = initial.sdkDeviceName || 'hera';
   syncVisibility();
   refreshSoloistStatus();
   if (desktop) refreshSdkStatus({ silent: true });
@@ -452,10 +452,10 @@ export function bindSpotifySettings(layer, signal) {
             : next === 'mock'
               ? 'Demo mode selected. No Spotify account is connected.'
               : next === 'sdk'
-                ? 'Spotify in Beast selected. Add your Client ID and connect your Spotify account.'
+                ? 'Spotify in Hera selected. Add your Client ID and connect your Spotify account.'
                 : 'Listening turned off.'
         );
-        showToast(next === 'mock' ? 'Spotify demo mode on.' : next === 'sdk' ? 'Spotify in Beast selected.' : next === 'soloist' ? 'Soloist fallback selected.' : 'Listening off.');
+        showToast(next === 'mock' ? 'Spotify demo mode on.' : next === 'sdk' ? 'Spotify in Hera selected.' : next === 'soloist' ? 'Soloist fallback selected.' : 'Listening off.');
       } catch (error) {
         if (modeSelect) modeSelect.value = current().mode;
         syncVisibility();
@@ -535,7 +535,7 @@ export function bindSpotifySettings(layer, signal) {
     async () => {
       if (busy) return;
       if (!desktop) {
-        setSdkResult('Spotify sign-in works in the Beast desktop app on Windows x64.');
+        setSdkResult('Spotify sign-in works in the Hera desktop app on Windows x64.');
         return;
       }
       const settings = current();
@@ -550,7 +550,7 @@ export function bindSpotifySettings(layer, signal) {
         const next = await sdkBeginAuth(settings.clientId);
         sdkState = next;
         if (next?.authPhase === 'waiting' || next?.authPhase === 'exchanging') {
-          setSdkResult('Opening Spotify sign-in in your system browser. Finish there, then return to Beast.');
+          setSdkResult('Opening Spotify sign-in in your system browser. Finish there, then return to Hera.');
           startSdkPolling();
         } else if (next?.authPhase === 'error') {
           setSdkResult(next.authMessage || 'Spotify sign-in could not start.');
@@ -595,14 +595,14 @@ export function bindSpotifySettings(layer, signal) {
     () => {
       if (busy) return;
       if (!desktop) {
-        setSdkResult('Disconnecting Spotify works in the Beast desktop app.');
+        setSdkResult('Disconnecting Spotify works in the Hera desktop app.');
         return;
       }
       openConfirm({
-        eyebrow: 'Spotify in Beast',
+        eyebrow: 'Spotify in Hera',
         title: 'Disconnect Spotify?',
         bodyHtml:
-          '<p>This stops the in-Beast player and deletes the saved Spotify authorization from Windows Credential Manager (<code>beast:spotify-auth</code>). Your Client ID and other Beast data stay saved. You can also remove Beast\'s access in your Spotify account settings.</p>',
+          '<p>This stops the in-Hera player and deletes the saved Spotify authorization from Windows Credential Manager (<code>hera:spotify-auth</code>). Your Client ID and other Hera data stay saved. You can also remove Hera\'s access in your Spotify account settings.</p>',
         confirmLabel: 'Disconnect Spotify',
         danger: true,
         onConfirm: async () => {
@@ -614,11 +614,11 @@ export function bindSpotifySettings(layer, signal) {
           setSdkResult('Disconnected. Saved authorization was removed from Windows Credential Manager.');
           showToast('Spotify disconnected.');
           window.dispatchEvent(
-            new CustomEvent('beast:spotify-auth-changed', {
-              detail: { authorized: false, authPhase: 'idle', authMessage: 'Spotify authorization removed from Beast.' },
+            new CustomEvent('hera:spotify-auth-changed', {
+              detail: { authorized: false, authPhase: 'idle', authMessage: 'Spotify authorization removed from Hera.' },
             })
           );
-          window.dispatchEvent(new CustomEvent('beast:spotify-settings-changed'));
+          window.dispatchEvent(new CustomEvent('hera:spotify-settings-changed'));
           if (removed && removed.authorized) throw new Error('The saved Spotify authorization is still reported as present.');
         },
       });
@@ -671,7 +671,7 @@ export function bindSpotifySettings(layer, signal) {
     async () => {
       if (busy) return;
       if (!desktop) {
-        setResult('Choosing soloist.exe works in the Beast desktop app.');
+        setResult('Choosing soloist.exe works in the Hera desktop app.');
         return;
       }
       busy = true;
@@ -726,7 +726,7 @@ export function bindSpotifySettings(layer, signal) {
     async () => {
       if (busy) return;
       if (!desktop) {
-        setResult('Soloist keys are stored only in the Beast desktop app. The browser never collects one.');
+        setResult('Soloist keys are stored only in the Hera desktop app. The browser never collects one.');
         return;
       }
       const value = keyInput?.value.trim() || '';
@@ -747,7 +747,7 @@ export function bindSpotifySettings(layer, signal) {
         await refreshSoloistStatus();
         setResult('Key saved in Windows Credential Manager. Start Soloist from the Listening page when you are ready.');
         showToast('Soloist key saved.');
-        window.dispatchEvent(new CustomEvent('beast:spotify-settings-changed'));
+        window.dispatchEvent(new CustomEvent('hera:spotify-settings-changed'));
       } catch (error) {
         setResult(error?.message || 'Could not save the Soloist key.');
         showToast(error?.message || 'Could not save the Soloist key.', { duration: 5500 });
@@ -764,14 +764,14 @@ export function bindSpotifySettings(layer, signal) {
     async () => {
       if (busy) return;
       if (!desktop) {
-        setResult('Disconnecting Soloist works in the Beast desktop app.');
+        setResult('Disconnecting Soloist works in the Hera desktop app.');
         return;
       }
       openConfirm({
         eyebrow: 'Spotify Soloist fallback',
         title: 'Disconnect Soloist?',
         bodyHtml:
-          '<p>This stops Soloist, deletes the saved Soloist API key from Windows Credential Manager, and removes Beast\'s local <code>spotify-soloist</code> session and cache folder. You can still revoke the key in Spotify\'s dashboard. The in-app Spotify connection and demo settings are kept.</p>',
+          '<p>This stops Soloist, deletes the saved Soloist API key from Windows Credential Manager, and removes Hera\'s local <code>spotify-soloist</code> session and cache folder. You can still revoke the key in Spotify\'s dashboard. The in-app Spotify connection and demo settings are kept.</p>',
         confirmLabel: 'Disconnect & clear',
         danger: true,
         onConfirm: async () => {
@@ -780,7 +780,7 @@ export function bindSpotifySettings(layer, signal) {
           await refreshSoloistStatus();
           setResult('Disconnected. Saved Soloist key and local session/cache were removed.');
           showToast('Spotify Soloist disconnected.');
-          window.dispatchEvent(new CustomEvent('beast:spotify-settings-changed'));
+          window.dispatchEvent(new CustomEvent('hera:spotify-settings-changed'));
           if (removed && removed.keyPresent) throw new Error('The saved Soloist key is still reported as present.');
         },
       });

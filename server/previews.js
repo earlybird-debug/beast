@@ -1,4 +1,4 @@
-/* Beast server module: previews. Split from server.js; behavior preserved. */
+/* Hera server module: previews. Split from server.js; behavior preserved. */
 import path from 'node:path';
 
 import { writeFile } from 'node:fs/promises';

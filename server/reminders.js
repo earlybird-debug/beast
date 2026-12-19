@@ -1,4 +1,4 @@
-/* Beast server module: reminders. Split from server.js; behavior preserved. */
+/* Hera server module: reminders. Split from server.js; behavior preserved. */
 
 import { once } from 'node:events';
 import { readFile, rename, writeFile } from 'node:fs/promises';
@@ -124,7 +124,7 @@ export function normalizeReminder(input, existing = null) {
   };
 }
 
-/** Mark reminders that became due while Beast was closed (once per server launch). */
+/** Mark reminders that became due while Hera was closed (once per server launch). */
 export async function markMissedRemindersAtLaunch() {
   const stamp = new Date(SERVER_STARTED_AT_MS).toISOString();
   let changed = false;

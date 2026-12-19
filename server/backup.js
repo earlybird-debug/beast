@@ -1,4 +1,4 @@
-/* Beast server module: backup. Split from server.js; behavior preserved. */
+/* Hera server module: backup. Split from server.js; behavior preserved. */
 import path from 'node:path';
 
 import { createWriteStream, existsSync } from 'node:fs';
@@ -10,6 +10,8 @@ import {
   BACKUP_ARCHIVE_FORMAT,
   BACKUP_ARCHIVE_VERSION,
   BACKUP_ARCHIVE_EXTENSION,
+  LEGACY_BACKUP_ARCHIVE_FORMAT,
+  LEGACY_BACKUP_ARCHIVE_EXTENSION,
   ARCHIVE_MANIFEST_NAME,
   ArchiveFormatError,
   ArchiveReader,
@@ -129,7 +131,7 @@ export async function collectBackupData({ includeMedia = true } = {}) {
   }
   const remindersStore = await readRemindersStore();
   const backup = {
-    app: 'beast',
+    app: 'hera',
     version: 1,
     exportedAt: new Date().toISOString(),
     library: {
@@ -259,10 +261,12 @@ export async function collectArchiveSource({ snapshot = null } = {}) {
 
 export function validateArchiveManifest(manifest) {
   if (!isValidBackupObject(manifest)) {
-    throw new ArchiveFormatError('That file is not a valid Beast backup archive.');
+    throw new ArchiveFormatError('That file is not a valid Hera backup archive.');
   }
-  if (manifest.archiveFormat !== BACKUP_ARCHIVE_FORMAT || manifest.archiveVersion !== BACKUP_ARCHIVE_VERSION) {
-    throw new ArchiveFormatError('That file is not a supported Beast backup archive.');
+  const supportedFormat =
+    manifest.archiveFormat === BACKUP_ARCHIVE_FORMAT || manifest.archiveFormat === LEGACY_BACKUP_ARCHIVE_FORMAT;
+  if (!supportedFormat || manifest.archiveVersion !== BACKUP_ARCHIVE_VERSION) {
+    throw new ArchiveFormatError('That file is not a supported Hera backup archive.');
   }
   const specs = [];
   const seenPaths = new Set();
@@ -422,7 +426,7 @@ export async function extractArchiveMedia(archivePath) {
     while ((entry = await reader.nextEntry())) {
       if (!seenManifest) {
         if (entry.name !== ARCHIVE_MANIFEST_NAME) {
-          throw new ArchiveFormatError('That file is not a Beast backup archive.');
+          throw new ArchiveFormatError('That file is not a Hera backup archive.');
         }
         if (entry.size > LIMITS.manifest) throw new ArchiveFormatError('That backup manifest is too large.');
         await reader.readEntryBuffer(LIMITS.manifest);
@@ -442,7 +446,7 @@ export async function extractArchiveMedia(archivePath) {
       mediaFiles[spec.kind][spec.key] = destination;
       seen.add(entry.name);
     }
-    if (!seenManifest) throw new ArchiveFormatError('That file is not a Beast backup archive.');
+    if (!seenManifest) throw new ArchiveFormatError('That file is not a Hera backup archive.');
     if (seen.size !== expected.size) throw new ArchiveFormatError('That backup archive is incomplete.');
     return { manifest, mediaFiles, extractDir };
   } catch (error) {
@@ -513,8 +517,13 @@ export function snapshotMeta(id, backup, sizeBytes, fallbackTime = Date.now()) {
 
 export function snapshotIdFromFileName(name) {
   if (name.endsWith(BACKUP_ARCHIVE_EXTENSION)) return name.slice(0, -BACKUP_ARCHIVE_EXTENSION.length);
+  if (name.endsWith(LEGACY_BACKUP_ARCHIVE_EXTENSION)) return name.slice(0, -LEGACY_BACKUP_ARCHIVE_EXTENSION.length);
   if (name.endsWith('.json')) return name.slice(0, -5);
   return '';
+}
+
+function isSnapshotArchiveName(name) {
+  return name.endsWith(BACKUP_ARCHIVE_EXTENSION) || name.endsWith(LEGACY_BACKUP_ARCHIVE_EXTENSION);
 }
 
 export function snapshotArchivePath(id) {
@@ -522,6 +531,13 @@ export function snapshotArchivePath(id) {
     throw new HttpError(404, 'That snapshot was not found.');
   }
   return path.join(SNAPSHOT_DIR, `${id}${BACKUP_ARCHIVE_EXTENSION}`);
+}
+
+export function legacySnapshotArchivePath(id) {
+  if (typeof id !== 'string' || !SNAPSHOT_ID_PATTERN.test(id)) {
+    throw new HttpError(404, 'That snapshot was not found.');
+  }
+  return path.join(SNAPSHOT_DIR, `${id}${LEGACY_BACKUP_ARCHIVE_EXTENSION}`);
 }
 
 export function legacySnapshotFilePath(id) {
@@ -537,6 +553,7 @@ export async function findSnapshotFile(id) {
   }
   for (const [kind, filePath] of [
     ['archive', snapshotArchivePath(id)],
+    ['archive', legacySnapshotArchivePath(id)],
     ['json', legacySnapshotFilePath(id)],
   ]) {
     try {
@@ -565,7 +582,7 @@ export async function listSnapshots() {
       const info = await stat(filePath);
       if (!info.isFile()) continue;
       let meta;
-      if (name.endsWith(BACKUP_ARCHIVE_EXTENSION)) {
+      if (isSnapshotArchiveName(name)) {
         const manifest = await readArchiveManifest(filePath);
         validateArchiveManifest(manifest);
         meta = snapshotMeta(id, manifest, info.size, info.mtimeMs);
@@ -574,7 +591,7 @@ export async function listSnapshots() {
         if (!isValidBackupObject(backup)) continue;
         meta = snapshotMeta(id, backup, info.size, info.mtimeMs);
       }
-      if (!snapshots.has(id) || name.endsWith(BACKUP_ARCHIVE_EXTENSION)) snapshots.set(id, meta);
+      if (!snapshots.has(id) || isSnapshotArchiveName(name)) snapshots.set(id, meta);
     } catch {
       /* Skip a damaged or partial snapshot instead of breaking the list. */
     }
@@ -615,7 +632,7 @@ export async function readSnapshot(id) {
     throw new HttpError(400, 'That snapshot file could not be read.');
   }
   if (!isValidBackupObject(backup)) {
-    throw new HttpError(400, 'That snapshot file is not a valid beast backup.');
+    throw new HttpError(400, 'That snapshot file is not a valid hera backup.');
   }
   return { backup, meta: snapshotMeta(id, backup, found.info.size, found.info.mtimeMs), archivePath: null };
 }

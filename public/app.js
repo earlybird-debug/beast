@@ -462,15 +462,15 @@ function bindStaticEvents() {
   bindContextMenus();
   bindCardOrganization();
   initNavigation();
-  window.addEventListener('beast:re-render', () => {
+  window.addEventListener('hera:re-render', () => {
     renderNavState();
     renderView();
   });
-  window.addEventListener('beast:steam-changed', () => {
+  window.addEventListener('hera:steam-changed', () => {
     if (state.route === 'games') renderView();
   });
-  window.addEventListener('beast:open-palette', () => openCommandPalette());
-  window.addEventListener('beast:quick-capture', () => openQuickCapture());
+  window.addEventListener('hera:open-palette', () => openCommandPalette());
+  window.addEventListener('hera:quick-capture', () => openQuickCapture());
 }
 
 async function init() {
@@ -500,7 +500,7 @@ async function showUpdateCompletion() {
   try {
     const version = await invoke('updater_take_completion');
     if (version) {
-      showToast(`beast updated to version ${version}.`, { duration: 8000 });
+      showToast(`hera updated to version ${version}.`, { duration: 8000 });
     }
   } catch {
     /* Completion confirmation is optional; never block startup. */

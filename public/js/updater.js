@@ -9,7 +9,7 @@ function isDesktop() {
 
 async function invokeTauri(command, args = {}) {
   const invoke = window.__TAURI_INTERNALS__?.invoke || window.__TAURI__?.core?.invoke;
-  if (typeof invoke !== 'function') throw new Error('Updates work in the beast desktop app.');
+  if (typeof invoke !== 'function') throw new Error('Updates work in the hera desktop app.');
   return invoke(command, args);
 }
 
@@ -81,7 +81,7 @@ export function updaterSettingsMarkup() {
       </div>
       <span class="fine">Current version <b id="updater-current">${esc(version)}</b> · Build <span id="updater-build" title="${esc(buildTitle(build))}">${esc(formatBuildLabel(build))}</span></span>
     </div>
-    <p class="settings-lede">beast checks for a newer stable release only when you ask. Updates are verified with a signing key before they are installed. You choose when to download and install.</p>
+    <p class="settings-lede">hera checks for a newer stable release only when you ask. Updates are verified with a signing key before they are installed. You choose when to download and install.</p>
     <div class="updater-panel" id="updater-panel">
       <div class="updater-row">
         <div class="updater-status-copy">
@@ -110,7 +110,7 @@ export function updaterSettingsMarkup() {
       </div>
       <div class="updater-done" id="updater-done" hidden>
         <p id="updater-done-text"></p>
-        <button type="button" class="btn btn-accent btn-small" id="updater-restart">${icon('refresh', 14)} Restart beast</button>
+        <button type="button" class="btn btn-accent btn-small" id="updater-restart">${icon('refresh', 14)} Restart hera</button>
       </div>
       <p class="form-error" id="updater-error" role="alert" hidden></p>
     </div>
@@ -211,7 +211,7 @@ export function bindUpdaterSettings(layer, signal, active) {
     }
     if (!isDesktop()) {
       configured = false;
-      setStatus('Updates work in the beast desktop app.', 'This browser tab shows the current version only.');
+      setStatus('Updates work in the hera desktop app.', 'This browser tab shows the current version only.');
       checkButton.disabled = true;
       return;
     }
@@ -259,7 +259,7 @@ export function bindUpdaterSettings(layer, signal, active) {
           available.hidden = false;
           installButton.focus({ preventScroll: true });
         } else {
-          setStatus('beast is up to date.', `You have version ${result?.currentVersion || current?.textContent || ''}.`);
+          setStatus('hera is up to date.', `You have version ${result?.currentVersion || current?.textContent || ''}.`);
         }
       } catch (error) {
         const message = typeof error === 'string' ? error : error?.message || 'Could not check for updates.';
@@ -282,7 +282,7 @@ export function bindUpdaterSettings(layer, signal, active) {
       progress.hidden = false;
       setProgress(0, 'Starting download…', '');
       setBusy(true);
-      setStatus('Downloading the update…', 'Keep beast open until the installer finishes.');
+      setStatus('Downloading the update…', 'Keep hera open until the installer finishes.');
       stopPolling();
       pollTimer = setInterval(async () => {
         try {
@@ -309,9 +309,9 @@ export function bindUpdaterSettings(layer, signal, active) {
         progress.hidden = true;
         done.hidden = false;
         doneText.textContent = result?.version
-          ? `Version ${result.version} is installed. Restart beast to use it.`
-          : 'The update is installed. Restart beast to use it.';
-        setStatus('Update installed.', 'Restart beast to finish.');
+          ? `Version ${result.version} is installed. Restart hera to use it.`
+          : 'The update is installed. Restart hera to use it.';
+        setStatus('Update installed.', 'Restart hera to finish.');
         restartButton.focus({ preventScroll: true });
       } catch (error) {
         stopPolling();
@@ -332,7 +332,7 @@ export function bindUpdaterSettings(layer, signal, active) {
       try {
         await invokeTauri('updater_restart');
       } catch (error) {
-        showToast(typeof error === 'string' ? error : error?.message || 'Could not restart beast.', { duration: 6000 });
+        showToast(typeof error === 'string' ? error : error?.message || 'Could not restart hera.', { duration: 6000 });
       }
     },
     { signal }

@@ -1,4 +1,4 @@
-/* Beast server module: core. Split from server.js; behavior preserved. */
+/* Hera server module: core. Split from server.js; behavior preserved. */
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
@@ -11,11 +11,13 @@ import { SHORTCUT_DEFAULTS, normalizeShortcuts, normalizeDisabledShortcuts } fro
 
 const __dirname = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const PUBLIC_DIR = path.join(__dirname, 'public');
-export const DATA_DIR = process.env.BEAST_DATA_DIR
-  ? path.resolve(process.env.BEAST_DATA_DIR)
-  : process.env.COMMONPLACE_DATA_DIR
-    ? path.resolve(process.env.COMMONPLACE_DATA_DIR)
-    : path.join(__dirname, 'data');
+export const DATA_DIR = process.env.HERA_DATA_DIR
+  ? path.resolve(process.env.HERA_DATA_DIR)
+  : process.env.BEAST_DATA_DIR
+    ? path.resolve(process.env.BEAST_DATA_DIR)
+    : process.env.COMMONPLACE_DATA_DIR
+      ? path.resolve(process.env.COMMONPLACE_DATA_DIR)
+      : path.join(__dirname, 'data');
 export const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
 export const BACKUP_DIR = path.join(DATA_DIR, 'backups');
 export const SNAPSHOT_DIR = path.join(BACKUP_DIR, 'snapshots');
@@ -41,7 +43,7 @@ export const HUB_FILE = path.join(DATA_DIR, 'hub.json');
 export const USER_CHANGELOG_FILE = path.join(__dirname, 'USER_CHANGELOG.md');
 export const DEVICE_SCAN_SCRIPT = path.join(__dirname, 'device-scan.ps1');
 export const APP_VERSION = (() => {
-  if (process.env.BEAST_VERSION) return process.env.BEAST_VERSION;
+  if (process.env.HERA_VERSION) return process.env.HERA_VERSION;
   try {
     return JSON.parse(readFileSync(path.join(__dirname, 'package.json'), 'utf8')).version || '0.0.0';
   } catch {
@@ -117,7 +119,7 @@ export const DEFAULT_SETTINGS = {
   seasonalEffect: 'falling',
   buttonStyle: 'current',
   steam: { steamId: '' },
-  spotify: { mode: 'off', clientId: '', sdkDeviceName: 'beast', deviceName: 'beast', soloistPath: '' },
+  spotify: { mode: 'off', clientId: '', sdkDeviceName: 'hera', deviceName: 'hera', soloistPath: '' },
   privacy: { allowLinkPreviews: true },
 };
 
@@ -221,17 +223,21 @@ export function normalizeSteamSettings(raw, fallback = { steamId: '' }) {
 
 export const SPOTIFY_CLIENT_ID_PATTERN = /^[a-fA-F0-9]{32}$/;
 
-export function normalizeSpotifySettings(raw, fallback = { mode: 'off', clientId: '', sdkDeviceName: 'beast', deviceName: 'beast', soloistPath: '' }) {
+export function normalizeSpotifySettings(raw, fallback = { mode: 'off', clientId: '', sdkDeviceName: 'hera', deviceName: 'hera', soloistPath: '' }) {
   const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
   const base = fallback && typeof fallback === 'object' && !Array.isArray(fallback) ? fallback : {};
   const requestedMode = source.mode ?? base.mode;
   const mode = SPOTIFY_MODES.includes(requestedMode) ? requestedMode : 'off';
-  const rawName = String(source.deviceName ?? base.deviceName ?? 'beast').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
-  const rawSdkName = String(source.sdkDeviceName ?? base.sdkDeviceName ?? 'beast').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+  const cleanName = (value) => {
+    const name = String(value ?? 'hera').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+    return name.toLowerCase() === 'beast' ? 'hera' : name;
+  };
+  const rawName = cleanName(source.deviceName ?? base.deviceName ?? 'hera');
+  const rawSdkName = cleanName(source.sdkDeviceName ?? base.sdkDeviceName ?? 'hera');
   const rawClientId = String(source.clientId ?? base.clientId ?? '').trim();
   const clientId = SPOTIFY_CLIENT_ID_PATTERN.test(rawClientId) ? rawClientId.toLowerCase() : '';
   const rawPath = String(source.soloistPath ?? base.soloistPath ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 1024);
-  return { mode, clientId, sdkDeviceName: rawSdkName || 'beast', deviceName: rawName || 'beast', soloistPath: rawPath };
+  return { mode, clientId, sdkDeviceName: rawSdkName || 'hera', deviceName: rawName || 'hera', soloistPath: rawPath };
 }
 
 export function normalizePrivacySettings(raw, fallback = { allowLinkPreviews: true }) {
@@ -252,7 +258,8 @@ export const SETTING_LIMITS = {
   shelfShare: { min: 15, max: 40, step: 1 },
   reminderSnoozeMinutes: { min: 1, max: 1440, step: 1 },
 };
-export const BACKUP_APPS = new Set(['beast', 'commonplace']);
+// Legacy app ids stay importable after the rename.
+export const BACKUP_APPS = new Set(['hera', 'beast', 'commonplace']);
 export const IMAGE_MIME_EXT = {
   'image/jpeg': 'jpg',
   'image/jpg': 'jpg',

@@ -13,12 +13,12 @@ export function pinterestSettingsMarkup() {
       </div>
       <span class="fine" id="settings-pinterest-status">Checking…</span>
     </div>
-    <p class="settings-lede">Pinterest suggests Pins through its official API. beast is read-only: it never scrapes Pinterest and never posts or saves Pins for you. The token stays on this device in beast’s server data and is never sent back to this screen.</p>
+    <p class="settings-lede">Pinterest suggests Pins through its official API. hera is read-only: it never scrapes Pinterest and never posts or saves Pins for you. The token stays on this device in hera’s server data and is never sent back to this screen.</p>
     <form class="pinterest-connect" id="settings-pinterest-form" novalidate hidden>
       <label class="field" for="settings-pinterest-token">
         <span class="field-label">Pinterest access token <span class="opt">pins:read and boards:read</span></span>
         <input id="settings-pinterest-token" type="password" maxlength="4096" autocomplete="off" spellcheck="false" placeholder="Paste a Pinterest access token" />
-        <span class="field-help">Create an app at developers.pinterest.com and generate a token with pins:read and boards:read scopes. Public Pin search needs Pinterest partner beta approval; without it, beast searches your own Pins. Tokens expire, so return here to replace one.</span>
+        <span class="field-help">Create an app at developers.pinterest.com and generate a token with pins:read and boards:read scopes. Public Pin search needs Pinterest partner beta approval; without it, hera searches your own Pins. Tokens expire, so return here to replace one.</span>
       </label>
       <div class="pinterest-connect-row">
         <label class="field" for="settings-pinterest-country">
@@ -97,7 +97,7 @@ export function bindPinterestSettings(layer, signal, { focusOnLoad = false, disc
     countrySelect.value = status?.country || 'US';
     if (envManaged) {
       const country = PINTEREST_COUNTRIES.find((entry) => entry.code === (status?.country || 'US'))?.name || 'United States';
-      envText.textContent = `Pinterest uses the PINTEREST_ACCESS_TOKEN environment variable on the server (public Pin search country: ${country}). Update that variable and restart beast to change it.`;
+      envText.textContent = `Pinterest uses the PINTEREST_ACCESS_TOKEN environment variable on the server (public Pin search country: ${country}). Update that variable and restart hera to change it.`;
     }
     if (!keepMessage) setMessage('');
     section.dataset.source = source;
@@ -175,7 +175,7 @@ export function bindPinterestSettings(layer, signal, { focusOnLoad = false, disc
     openConfirm({
       eyebrow: 'Pinterest',
       title: 'Remove Pinterest token?',
-      bodyHtml: '<p>Pinterest will be disconnected in beast until you add a token again. Your saved items and shelves stay in your library.</p>',
+      bodyHtml: '<p>Pinterest will be disconnected in hera until you add a token again. Your saved items and shelves stay in your library.</p>',
       confirmLabel: 'Remove token',
       danger: true,
       onConfirm: async () => {

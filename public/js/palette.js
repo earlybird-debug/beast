@@ -63,18 +63,18 @@ function buildEntries() {
       });
     },
   });
-  addEntry(list, { type: 'Action', title: 'Open Settings', subtitle: 'All beast settings', keywords: 'preferences options config', icon: 'settings', action: openSettings(null) });
+  addEntry(list, { type: 'Action', title: 'Open Settings', subtitle: 'All hera settings', keywords: 'preferences options config', icon: 'settings', action: openSettings(null) });
   addEntry(list, { type: 'Action', title: 'Settings: Modules & Home panels', subtitle: 'Hide modules and choose Home panels', keywords: 'home panels modular hide modules', icon: 'grid', action: openSettings('modules') });
   addEntry(list, { type: 'Action', title: 'Settings: Global shortcuts', subtitle: 'Command palette and quick capture shortcuts', keywords: 'shortcut keys hotkey global', icon: 'keyboard', action: openSettings('shortcuts') });
   addEntry(list, { type: 'Action', title: 'Settings: Integrations & Steam', subtitle: 'Steam, Pinterest, and Listening setup', keywords: 'steam api key integrations friends playtime pinterest spotify listening music', icon: 'gamepad', action: openSettings('integrations') });
-  addEntry(list, { type: 'Action', title: 'Settings: Listening', subtitle: 'Spotify in Beast Client ID, account connection, Soloist fallback, and mode', keywords: 'spotify listening music client id oauth soloist key device integrations', icon: 'music', action: openSettings('spotify') });
+  addEntry(list, { type: 'Action', title: 'Settings: Listening', subtitle: 'Spotify in Hera Client ID, account connection, Soloist fallback, and mode', keywords: 'spotify listening music client id oauth soloist key device integrations', icon: 'music', action: openSettings('spotify') });
   addEntry(list, { type: 'Action', title: 'Settings: Privacy', subtitle: 'Local-first data and external requests', keywords: 'privacy local data external requests', icon: 'shield', action: openSettings('privacy') });
-  addEntry(list, { type: 'Action', title: 'Settings: App icon', subtitle: 'Change the beast icon', keywords: 'icon logo branding crop', icon: 'image', action: openSettings('app-icon') });
+  addEntry(list, { type: 'Action', title: 'Settings: App icon', subtitle: 'Change the hera icon', keywords: 'icon logo branding crop', icon: 'image', action: openSettings('app-icon') });
   addEntry(list, { type: 'Action', title: 'Settings: Updates', subtitle: 'Check for updates and read update notes', keywords: 'update version release notes changelog', icon: 'download', action: openSettings('updates') });
   addEntry(list, { type: 'Action', title: 'Open Projects', subtitle: 'Project spaces and game workspaces', keywords: 'spaces workspace hub', icon: 'folder', action: () => navigateHash('#/projects') });
   addEntry(list, { type: 'Action', title: 'Open Workflows', subtitle: 'Named routines of safe launch actions', keywords: 'routines workspace launch sequence', icon: 'play', action: () => navigateHash('#/workflows') });
   addEntry(list, { type: 'Action', title: 'Open Devices & Peripherals', subtitle: 'Audio endpoints, connected devices, and profiles', keywords: 'audio volume razer logitech wooting aula hardware', icon: 'devices', action: () => navigateHash('#/devices') });
-  addEntry(list, { type: 'Action', title: 'Open Backup & storage', subtitle: 'Export or import a beast backup', keywords: 'data export import backup restore', icon: 'download', action: () => { const trigger = document.querySelector('.top-data-btn'); closeBaseModal({ restoreFocus: false, force: true }); import('./data.js').then((module) => module.openDataModal(trigger)); } });
+  addEntry(list, { type: 'Action', title: 'Open Backup & storage', subtitle: 'Export or import a hera backup', keywords: 'data export import backup restore', icon: 'download', action: () => { const trigger = document.querySelector('.top-data-btn'); closeBaseModal({ restoreFocus: false, force: true }); import('./data.js').then((module) => module.openDataModal(trigger)); } });
 
   const collections = new Map(state.library.collections.map((collection) => [collection.id, collection.name]));
   for (const item of state.library.items || []) {
@@ -146,7 +146,7 @@ function buildEntries() {
       icon: reminder.kind === 'timer' ? 'timer' : 'bell',
       action: () => {
         state.reminders.focusId = reminder.id;
-        navigateHash('#/reminders', () => window.dispatchEvent(new CustomEvent('beast:reminder-focus', { detail: reminder.id })));
+        navigateHash('#/reminders', () => window.dispatchEvent(new CustomEvent('hera:reminder-focus', { detail: reminder.id })));
       },
     });
   }
@@ -154,7 +154,7 @@ function buildEntries() {
     addEntry(list, { type: 'Action', title: 'Open Email', subtitle: 'Read and send mail from connected accounts', keywords: 'mail email inbox', icon: 'mail', action: () => navigateHash('#/email') });
   }
   if (settings.modules?.spotify !== false) {
-    addEntry(list, { type: 'Action', title: 'Open Listening', subtitle: 'Spotify in Beast: search, library, and in-app playback', keywords: 'music player spotify soloist playback listening songs albums playlists', icon: 'music', action: () => navigateHash('#/spotify') });
+    addEntry(list, { type: 'Action', title: 'Open Listening', subtitle: 'Spotify in Hera: search, library, and in-app playback', keywords: 'music player spotify soloist playback listening songs albums playlists', icon: 'music', action: () => navigateHash('#/spotify') });
   }
   entries = list;
 }

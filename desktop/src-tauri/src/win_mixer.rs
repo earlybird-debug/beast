@@ -1,9 +1,9 @@
-//! Labels Beast's WebView2 audio sessions for Windows mixers such as EarTrumpet.
+//! Labels Hera's WebView2 audio sessions for Windows mixers such as EarTrumpet.
 //!
-//! WebView2 plays Beast's audio in a child process, so Windows reports the
+//! WebView2 plays Hera's audio in a child process, so Windows reports the
 //! session as `msedgewebview2.exe`. Its icon and name are empty. EarTrumpet
 //! falls back to that process and shows a generic icon. Setting the display
-//! name and icon path on the Core Audio session gives it Beast's identity.
+//! name and icon path on the Core Audio session gives it Hera's identity.
 //!
 //! A new session must be labeled as soon as it appears: EarTrumpet reads the
 //! icon path once when it sees the session, so a slow poll can miss it.
@@ -32,8 +32,8 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
 
-pub const APP_USER_MODEL_ID: &str = "com.beast.desktop";
-const DISPLAY_NAME: &str = "Beast";
+pub const APP_USER_MODEL_ID: &str = "com.hera.desktop";
+const DISPLAY_NAME: &str = "Hera";
 // Tauri embeds the app icon group in the executable under this resource id.
 const DEFAULT_ICON_RESOURCE_ID: &str = "-32512";
 
@@ -79,7 +79,7 @@ fn process_table() -> HashMap<u32, (u32, String)> {
     processes
 }
 
-fn is_beast_webview2(
+fn is_hera_webview2(
     pid: u32,
     own_pid: u32,
     processes: &HashMap<u32, (u32, String)>,
@@ -118,7 +118,7 @@ fn icon_path(custom_icon: &Path) -> Option<String> {
     ))
 }
 
-/// Labels one session when it belongs to a WebView2 process owned by Beast.
+/// Labels one session when it belongs to a WebView2 process owned by Hera.
 fn label_session(
     control: &IAudioSessionControl,
     icon: &str,
@@ -129,7 +129,7 @@ fn label_session(
         return;
     };
     let pid = unsafe { control2.GetProcessId() }.unwrap_or(0);
-    if !is_beast_webview2(pid, own_pid, processes) {
+    if !is_hera_webview2(pid, own_pid, processes) {
         return;
     }
     if unsafe { control2.IsSystemSoundsSession() }.0 == 0 {
@@ -236,7 +236,7 @@ impl MixerState {
                     match device.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) {
                         Ok(manager) => {
                             if let Err(error) = manager.RegisterSessionNotification(watcher) {
-                                eprintln!("beast audio notification registration failed: {error}");
+                                eprintln!("hera audio notification registration failed: {error}");
                             }
                             self.managers.insert(device_id.clone(), manager.clone());
                             Some(manager)
@@ -255,10 +255,10 @@ impl MixerState {
     }
 }
 
-/// Starts the background thread that keeps Beast's WebView2 audio sessions branded.
+/// Starts the background thread that keeps Hera's WebView2 audio sessions branded.
 pub fn start(custom_icon: PathBuf, stop: Arc<AtomicBool>) {
     let _ = thread::Builder::new()
-        .name("beast-audio-branding".to_string())
+        .name("hera-audio-branding".to_string())
         .spawn(move || {
             let initialized = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).is_ok() };
             let own_pid = std::process::id();
@@ -292,24 +292,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn finds_only_webview2_descendants_of_beast() {
+    fn finds_only_webview2_descendants_of_hera() {
         let mut processes = HashMap::new();
-        processes.insert(100, (1, "beast-desktop.exe".to_string()));
+        processes.insert(100, (1, "hera-desktop.exe".to_string()));
         processes.insert(150, (100, "msedgewebview2.exe".to_string()));
         processes.insert(200, (150, "msedgewebview2.exe".to_string()));
         processes.insert(300, (2, "msedgewebview2.exe".to_string()));
         processes.insert(400, (100, "node.exe".to_string()));
         processes.insert(500, (500, "msedgewebview2.exe".to_string()));
-        assert!(is_beast_webview2(200, 100, &processes));
-        assert!(!is_beast_webview2(300, 100, &processes));
-        assert!(!is_beast_webview2(400, 100, &processes));
-        assert!(!is_beast_webview2(500, 100, &processes));
-        assert!(!is_beast_webview2(999, 100, &processes));
+        assert!(is_hera_webview2(200, 100, &processes));
+        assert!(!is_hera_webview2(300, 100, &processes));
+        assert!(!is_hera_webview2(400, 100, &processes));
+        assert!(!is_hera_webview2(500, 100, &processes));
+        assert!(!is_hera_webview2(999, 100, &processes));
     }
 
     #[test]
     fn uses_custom_ico_or_exe_resource_id() {
-        let dir = std::env::temp_dir().join(format!("beast-mixer-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("hera-mixer-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("create test folder");
         let custom = dir.join("app-icon.ico");
         assert!(icon_path(&custom)

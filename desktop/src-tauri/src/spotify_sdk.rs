@@ -1,6 +1,6 @@
-/* Spotify in Beast: Rust-owned OAuth (Authorization Code + PKCE) and allowlisted Web API proxy.
-   - The Client ID comes from non-secret Beast settings. No Client Secret is used or accepted.
-   - The refresh token lives only in Windows Credential Manager under beast:spotify-auth and is never
+/* Spotify in Hera: Rust-owned OAuth (Authorization Code + PKCE) and allowlisted Web API proxy.
+   - The Client ID comes from non-secret Hera settings. No Client Secret is used or accepted.
+   - The refresh token lives only in Windows Credential Manager under hera:spotify-auth and is never
      returned to the webview or logged. A short-lived access token is kept in memory and handed to the
      page only at runtime for the Web Playback SDK's getOAuthToken callback.
    - Sign-in opens Spotify's official page in the system browser and listens on loopback
@@ -176,7 +176,7 @@ impl SpotifySdkState {
             let _ = rustls::crypto::ring::default_provider().install_default();
         });
         let client = reqwest::Client::builder()
-            .user_agent(format!("Beast/{} (Windows; Tauri)", env!("CARGO_PKG_VERSION")))
+            .user_agent(format!("Hera/{} (Windows; Tauri)", env!("CARGO_PKG_VERSION")))
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(25))
             .redirect(Policy::none())
@@ -351,7 +351,7 @@ fn validate_device_id(raw: &str) -> Result<String, SdkError> {
     } else {
         Err(SdkError::new(
             "device_unavailable",
-            "Beast's Spotify player is not ready yet. Wait for it to reconnect, then try again.",
+            "Hera's Spotify player is not ready yet. Wait for it to reconnect, then try again.",
         ))
     }
 }
@@ -480,7 +480,7 @@ fn token_error(
     if code == 429 {
         return SdkError::with_retry(
             "rate_limited",
-            "Spotify asked Beast to slow down. Wait a moment, then try again.",
+            "Spotify asked Hera to slow down. Wait a moment, then try again.",
             retry_after,
         );
     }
@@ -502,7 +502,7 @@ fn token_error(
     if reason == "invalid_grant" {
         return SdkError::new(
             "auth_revoked",
-            "Spotify access expired or was revoked. Connect your Spotify account again in Beast.",
+            "Spotify access expired or was revoked. Connect your Spotify account again in Hera.",
         );
     }
     if reason == "invalid_client" || code == 400 || code == 401 {
@@ -591,7 +591,7 @@ async fn exchange_code(
     let refresh_token = grant.refresh_token.clone().ok_or_else(|| {
         SdkError::new(
             "auth_failed",
-            "Spotify did not return a refresh token. Remove Beast's app access in Spotify and connect again.",
+            "Spotify did not return a refresh token. Remove Hera's app access in Spotify and connect again.",
         )
     })?;
     let stored = StoredAuth {
@@ -606,7 +606,7 @@ async fn acquire_token(state: &SpotifySdkState, force: bool) -> Result<String, S
     if !platform_supported() {
         return Err(SdkError::new(
             "unsupported",
-            "Spotify in Beast is supported only in the Windows x64 desktop app.",
+            "Spotify in Hera is supported only in the Windows x64 desktop app.",
         ));
     }
     if !force {
@@ -640,7 +640,7 @@ async fn acquire_token(state: &SpotifySdkState, force: bool) -> Result<String, S
             }
             return Err(SdkError::new(
                 "auth_required",
-                "Connect your Spotify account in Beast to continue.",
+                "Connect your Spotify account in Hera to continue.",
             ));
         }
     };
@@ -742,7 +742,7 @@ fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
 
 fn callback_page(title: &str, text: &str) -> String {
     format!(
-        "<h1>{title}</h1><p>{text}</p><p class=\"fine\">Beast never asks for your Spotify password. You can close this tab.</p>"
+        "<h1>{title}</h1><p>{text}</p><p class=\"fine\">Hera never asks for your Spotify password. You can close this tab.</p>"
     )
 }
 
@@ -755,7 +755,7 @@ fn respond(stream: &mut TcpStream, status: u16, title: &str, body_html: &str) {
         _ => "OK",
     };
     let html = format!(
-        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{title}</title><style>body{{margin:0;background:#000505;color:#f2ecdf;font:16px/1.65 system-ui,sans-serif;display:grid;place-items:center;min-height:100vh}}main{{max-width:32rem;padding:2rem}}h1{{font-weight:400;font-size:2rem;line-height:1.15;margin:0 0 1rem}}.fine{{color:#8a9998;font-size:13px}}.mark{{display:inline-block;color:#aab7e3;font-size:1.4rem;margin-bottom:1.2rem}}</style></head><body><main><span class=\"mark\">b.</span>{body_html}</main></body></html>"
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{title}</title><style>body{{margin:0;background:#000505;color:#f2ecdf;font:16px/1.65 system-ui,sans-serif;display:grid;place-items:center;min-height:100vh}}main{{max-width:32rem;padding:2rem}}h1{{font-weight:400;font-size:2rem;line-height:1.15;margin:0 0 1rem}}.fine{{color:#8a9998;font-size:13px}}.mark{{display:inline-block;color:#aab7e3;font-size:1.4rem;margin-bottom:1.2rem}}</style></head><body><main><span class=\"mark\">h.</span>{body_html}</main></body></html>"
     );
     let header = format!(
         "HTTP/1.1 {status} {reason}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
@@ -805,7 +805,7 @@ fn wait_for_callback(
                         &mut stream,
                         405,
                         "Method not allowed",
-                        "<h1>Method not allowed</h1><p>Return to Beast and try connecting again.</p>",
+                        "<h1>Method not allowed</h1><p>Return to Hera and try connecting again.</p>",
                     );
                     continue;
                 }
@@ -818,7 +818,7 @@ fn wait_for_callback(
                         &mut stream,
                         404,
                         "Not found",
-                        "<h1>Not found</h1><p>This local page is only used for Beast's Spotify sign-in.</p>",
+                        "<h1>Not found</h1><p>This local page is only used for Hera's Spotify sign-in.</p>",
                     );
                     continue;
                 }
@@ -837,7 +837,7 @@ fn wait_for_callback(
                         "Invalid sign-in state",
                         &callback_page(
                             "Invalid sign-in state",
-                            "This callback did not start in Beast. Return to Beast and try connecting again.",
+                            "This callback did not start in Hera. Return to Hera and try connecting again.",
                         ),
                     );
                     continue;
@@ -849,7 +849,7 @@ fn wait_for_callback(
                         "Sign-in cancelled",
                         &callback_page(
                             "Sign-in was cancelled",
-                            "Spotify did not approve access. You can close this tab and return to Beast.",
+                            "Spotify did not approve access. You can close this tab and return to Hera.",
                         ),
                     );
                     return Err(SdkError::new(
@@ -870,7 +870,7 @@ fn wait_for_callback(
                             "Missing authorization code",
                             &callback_page(
                                 "Missing authorization code",
-                                "Spotify did not return a sign-in code. Return to Beast and try again.",
+                                "Spotify did not return a sign-in code. Return to Hera and try again.",
                             ),
                         );
                         return Err(SdkError::new(
@@ -882,10 +882,10 @@ fn wait_for_callback(
                 respond(
                     &mut stream,
                     200,
-                    "Beast connected to Spotify",
+                    "Hera connected to Spotify",
                     &callback_page(
-                        "Beast is connected to Spotify",
-                        "Your account is connected. Return to Beast; the in-app player will start automatically.",
+                        "Hera is connected to Spotify",
+                        "Your account is connected. Return to Hera; the in-app player will start automatically.",
                     ),
                 );
                 return Ok(code);
@@ -916,7 +916,7 @@ pub fn spotify_sdk_begin_auth(
     if !platform_supported() {
         return Err(SdkError::new(
             "unsupported",
-            "Spotify in Beast is supported only in the Windows x64 desktop app.",
+            "Spotify in Hera is supported only in the Windows x64 desktop app.",
         ));
     }
     let client_id = validate_client_id(&client_id)?;
@@ -1033,7 +1033,7 @@ pub fn spotify_sdk_begin_auth(
                     inner.has_refresh = Some(true);
                     inner.auth_phase = "authorized".to_string();
                     inner.auth_message =
-                        "Spotify is connected. Beast can start its in-app player.".to_string();
+                        "Spotify is connected. Hera can start its in-app player.".to_string();
                 }
             }
             Err(error) => {
@@ -1082,7 +1082,7 @@ pub fn spotify_sdk_disconnect(
         inner.access_expires_at_ms = 0;
         inner.has_refresh = Some(false);
         inner.auth_phase = "idle".to_string();
-        inner.auth_message = "Spotify authorization removed from Beast.".to_string();
+        inner.auth_message = "Spotify authorization removed from Hera.".to_string();
     }
     build_status(&state)
 }
@@ -1392,14 +1392,14 @@ fn map_api_error(
             .unwrap_or_default();
         return SdkError::with_retry(
             "rate_limited",
-            format!("Spotify asked Beast to slow down. Wait a moment, then try again.{wait}"),
+            format!("Spotify asked Hera to slow down. Wait a moment, then try again.{wait}"),
             retry_after,
         );
     }
     if code == 401 {
         return SdkError::new(
             "auth_revoked",
-            "Spotify access expired or was revoked. Connect your Spotify account again in Beast.",
+            "Spotify access expired or was revoked. Connect your Spotify account again in Hera.",
         );
     }
     if code == 403 {
@@ -1412,7 +1412,7 @@ fn map_api_error(
         if lower.contains("scope") {
             return SdkError::new(
                 "scope_missing",
-                "Spotify did not grant every permission Beast needs. Disconnect, connect again, and approve all requested permissions.",
+                "Spotify did not grant every permission Hera needs. Disconnect, connect again, and approve all requested permissions.",
             );
         }
         if matches!(context, ApiContext::Playlist) {
@@ -1438,7 +1438,7 @@ fn map_api_error(
         {
             return SdkError::new(
                 "no_active_device",
-                "Beast's player is not the active Spotify device yet. Wait for it to be ready, then try again.",
+                "Hera's player is not the active Spotify device yet. Wait for it to be ready, then try again.",
             );
         }
         return SdkError::new("forbidden", "Spotify refused that request for this account.");
@@ -1447,7 +1447,7 @@ fn map_api_error(
         if matches!(context, ApiContext::PlayerPlay | ApiContext::PlayerQueue) {
             return SdkError::new(
                 "device_not_found",
-                "Spotify could not find Beast's player. Wait for it to reconnect, then try again.",
+                "Spotify could not find Hera's player. Wait for it to reconnect, then try again.",
             );
         }
         return SdkError::new(
@@ -1513,7 +1513,7 @@ async fn api_call(
                 Err(_) if method != Method::GET && bodyless => Ok(json!({ "ok": true })),
                 Err(_) => Err(SdkError::new(
                     "spotify_response",
-                    "Spotify returned a response Beast could not read.",
+                    "Spotify returned a response Hera could not read.",
                 )),
             };
         }
@@ -1521,7 +1521,7 @@ async fn api_call(
     }
     Err(SdkError::new(
         "auth_revoked",
-        "Spotify access expired or was revoked. Connect your Spotify account again in Beast.",
+        "Spotify access expired or was revoked. Connect your Spotify account again in Hera.",
     ))
 }
 
@@ -1568,7 +1568,7 @@ async fn api_call_raw(
     }
     Err(SdkError::new(
         "auth_revoked",
-        "Spotify access expired or was revoked. Connect your Spotify account again in Beast.",
+        "Spotify access expired or was revoked. Connect your Spotify account again in Hera.",
     ))
 }
 
@@ -1866,7 +1866,7 @@ async fn api_play(state: &SpotifySdkState, params: &Value) -> Result<Value, SdkE
             if entries.len() > 100 {
                 return Err(SdkError::new(
                     "invalid_params",
-                    "Beast can start at most 100 tracks at once.",
+                    "Hera can start at most 100 tracks at once.",
                 ));
             }
             entries
@@ -2373,8 +2373,8 @@ mod tests {
 
     #[test]
     fn callback_page_has_no_external_resources() {
-        let page = callback_page("Beast is connected", "Return to Beast.");
-        assert!(page.contains("Return to Beast."));
+        let page = callback_page("Hera is connected", "Return to Hera.");
+        assert!(page.contains("Return to Hera."));
         assert!(!page.contains("<script"));
         assert!(!page.contains("http://"));
         assert!(!page.contains("https://"));

@@ -1,4 +1,4 @@
-/* Beast server module: static. Split from server.js; behavior preserved. */
+/* Hera server module: static. Split from server.js; behavior preserved. */
 import path from 'node:path';
 
 import { createReadStream } from 'node:fs';

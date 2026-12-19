@@ -83,7 +83,7 @@ function fileDetailMarkup(item) {
           : '<span class="file-detail-missing">File unavailable</span>'
       }
     </div>
-    <p class="field-help">Downloads as an attachment. beast never opens, previews, or runs stored files.</p>
+    <p class="field-help">Downloads as an attachment. hera never opens, previews, or runs stored files.</p>
     <p class="file-remove-hint" id="file-remove-hint" hidden>Changing the type and saving removes this stored file from this device.</p>
   </div>`;
 }

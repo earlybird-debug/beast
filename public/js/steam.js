@@ -73,7 +73,7 @@ export async function refreshSteamStats({ notify = true } = {}) {
     state.steamStats = data;
     state.steamStatus = 'loaded';
     if (notify) {
-      window.dispatchEvent(new CustomEvent('beast:steam-changed'));
+      window.dispatchEvent(new CustomEvent('hera:steam-changed'));
     }
     return data;
   } catch (error) {
@@ -91,19 +91,19 @@ export function steamSettingsMarkup() {
       </div>
       <span class="fine">Official Steam Web API</span>
     </div>
-    <p class="settings-lede">Steam stats are optional. Add your own Steam Web API key and SteamID64, then press <strong>Fetch Steam stats</strong> in this section or refresh from Games &amp; Apps. beast only asks Steam when you press Fetch; the key is never saved in library.json, backups, or logs.</p>
+    <p class="settings-lede">Steam stats are optional. Add your own Steam Web API key and SteamID64, then press <strong>Fetch Steam stats</strong> in this section or refresh from Games &amp; Apps. hera only asks Steam when you press Fetch; the key is never saved in library.json, backups, or logs.</p>
     <div class="settings-subsection steam-setup">
       <label class="field"><span class="field-label">SteamID64 <span class="opt">17 digits</span></span><input id="settings-steam-id" type="text" inputmode="numeric" maxlength="17" autocomplete="off" spellcheck="false" placeholder="e.g. 76561198000000000" /></label>
       <label class="field"><span class="field-label">Steam Web API key <span class="opt">Stored with Windows Credential Manager on desktop</span></span><input id="settings-steam-key" type="password" maxlength="200" autocomplete="off" spellcheck="false" placeholder="Paste your own key" /></label>
       <p class="field-help" id="settings-steam-key-status">Checking the secure store…</p>
-      <p class="field-help">Get a key from <button type="button" class="link-btn" data-steam-api-page>Steam Web API key page</button>, then make sure your Steam profile and friend list are public if you want friend activity. Private profiles hide friends; beast explains when Steam returns no friends.</p>
+      <p class="field-help">Get a key from <button type="button" class="link-btn" data-steam-api-page>Steam Web API key page</button>, then make sure your Steam profile and friend list are public if you want friend activity. Private profiles hide friends; hera explains when Steam returns no friends.</p>
       <div class="steam-setup-actions">
         <button type="button" class="btn btn-accent btn-small" id="settings-steam-save">Save Steam setup</button>
         <button type="button" class="btn btn-outline btn-small" id="settings-steam-fetch">${icon('refresh', 14)} Fetch Steam stats</button>
         <button type="button" class="btn btn-quiet btn-small" id="settings-steam-clear-key">Remove saved key</button>
       </div>
       <p class="field-help" id="settings-steam-result" role="status"></p>
-      <p class="field-help">What is sent: Steam Web API requests carry your key and SteamID64 when you press Fetch. Returned playtime and friend activity stay in memory for this session and are not written to ordinary app data. Beast-tracked playtime is always saved separately on this PC.</p>
+      <p class="field-help">What is sent: Steam Web API requests carry your key and SteamID64 when you press Fetch. Returned playtime and friend activity stay in memory for this session and are not written to ordinary app data. Hera-tracked playtime is always saved separately on this PC.</p>
     </div>
   </section>`;
 }

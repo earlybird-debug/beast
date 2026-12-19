@@ -18,12 +18,13 @@ mod win {
     use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, WIN32_ERROR};
     use windows::Win32::System::Registry::{
         RegCloseKey, RegCreateKeyW, RegDeleteValueW, RegGetValueW, RegOpenKeyExW,
-        RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE, REG_SZ, RRF_RT_REG_BINARY,
-        RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ,
+        RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE, REG_BINARY, REG_SZ,
+        RRF_RT_REG_BINARY, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ,
     };
 
     const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
-    const RUN_VALUE: &str = "Beast";
+    const RUN_VALUE: &str = "Hera";
+    const LEGACY_RUN_VALUE: &str = "Beast";
     const APPROVED_RUN_KEY: &str =
         r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
 
@@ -176,6 +177,131 @@ mod win {
         }
     }
 
+    fn write_run_value(command: &str) -> WIN32_ERROR {
+        let run_key_wide = wide(RUN_KEY);
+        let value_wide = wide(RUN_VALUE);
+        let mut key = HKEY::default();
+        let created = unsafe {
+            RegCreateKeyW(
+                HKEY_CURRENT_USER,
+                PCWSTR(run_key_wide.as_ptr()),
+                &mut key,
+            )
+        };
+        if created != WIN32_ERROR(0) {
+            return created;
+        }
+        let command_wide = wide(command);
+        let bytes = unsafe {
+            std::slice::from_raw_parts(
+                command_wide.as_ptr() as *const u8,
+                command_wide.len() * 2,
+            )
+        };
+        let written = unsafe {
+            RegSetValueExW(
+                key,
+                PCWSTR(value_wide.as_ptr()),
+                None,
+                REG_SZ,
+                Some(bytes),
+            )
+        };
+        unsafe {
+            let _ = RegCloseKey(key);
+        }
+        written
+    }
+
+    fn write_binary(subkey: &str, value: &str, bytes: &[u8]) -> WIN32_ERROR {
+        let subkey_wide = wide(subkey);
+        let value_wide = wide(value);
+        let mut key = HKEY::default();
+        let created = unsafe {
+            RegCreateKeyW(
+                HKEY_CURRENT_USER,
+                PCWSTR(subkey_wide.as_ptr()),
+                &mut key,
+            )
+        };
+        if created != WIN32_ERROR(0) {
+            return created;
+        }
+        let written = unsafe {
+            RegSetValueExW(
+                key,
+                PCWSTR(value_wide.as_ptr()),
+                None,
+                REG_BINARY,
+                Some(bytes),
+            )
+        };
+        unsafe {
+            let _ = RegCloseKey(key);
+        }
+        written
+    }
+
+    fn approval_disabled(bytes: Option<&Vec<u8>>) -> bool {
+        bytes.is_some_and(|value| !value.is_empty() && value[0] & 1 == 1)
+    }
+
+    fn migrate_run_entry(legacy_was_disabled: bool, legacy_approved: Option<&Vec<u8>>) -> bool {
+        if read_string(RUN_KEY, RUN_VALUE).is_some() {
+            return true;
+        }
+        let current = current_exe_path();
+        if current.is_empty() {
+            return false;
+        }
+        if legacy_was_disabled {
+            let Some(bytes) = legacy_approved else {
+                return false;
+            };
+            if write_binary(APPROVED_RUN_KEY, RUN_VALUE, bytes) != WIN32_ERROR(0) {
+                return false;
+            }
+            if write_run_value(&format!("\"{current}\"")) != WIN32_ERROR(0) {
+                let _ = delete_value(APPROVED_RUN_KEY, RUN_VALUE);
+                return false;
+            }
+            return true;
+        }
+        if delete_value(APPROVED_RUN_KEY, RUN_VALUE) != WIN32_ERROR(0) {
+            return false;
+        }
+        write_run_value(&format!("\"{current}\"")) == WIN32_ERROR(0)
+    }
+
+    pub fn migrate_legacy() -> bool {
+        let legacy = read_string(RUN_KEY, LEGACY_RUN_VALUE);
+        let legacy_approved = read_binary(APPROVED_RUN_KEY, LEGACY_RUN_VALUE);
+        if legacy.is_none() && legacy_approved.is_none() {
+            return false;
+        }
+        let legacy_was_disabled = approval_disabled(legacy_approved.as_ref());
+        if let Some(command) = legacy {
+            let path = command_path(&command);
+            let is_legacy = std::path::Path::new(&path)
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.eq_ignore_ascii_case("beast-desktop.exe"));
+            if is_legacy {
+                if !migrate_run_entry(legacy_was_disabled, legacy_approved.as_ref()) {
+                    return false;
+                }
+                let _ = delete_value(RUN_KEY, LEGACY_RUN_VALUE);
+                let _ = delete_value(APPROVED_RUN_KEY, LEGACY_RUN_VALUE);
+                return true;
+            }
+        }
+        if legacy_approved.is_some() && read_string(RUN_KEY, LEGACY_RUN_VALUE).is_none() {
+            let _ = delete_value(APPROVED_RUN_KEY, LEGACY_RUN_VALUE);
+            return true;
+        }
+        false
+    }
+
     pub fn status() -> StartupStatus {
         let current = current_exe_path();
         let registered = read_string(RUN_KEY, RUN_VALUE).unwrap_or_default();
@@ -198,44 +324,13 @@ mod win {
         if enabled {
             let current = current_exe_path();
             if current.is_empty() {
-                return Err("Could not find the beast executable path.".to_string());
+                return Err("Could not find the hera executable path.".to_string());
             }
-            let created = unsafe {
-                RegCreateKeyW(
-                    HKEY_CURRENT_USER,
-                    PCWSTR(run_key_wide.as_ptr()),
-                    &mut key,
-                )
-            };
-            if created != WIN32_ERROR(0) {
-                return Err(format!(
-                    "Could not open Windows startup settings (error {}).",
-                    created.0
-                ));
-            }
-            let command = format!("\"{}\"", current);
-            let command_wide = wide(&command);
-            let bytes = unsafe {
-                std::slice::from_raw_parts(
-                    command_wide.as_ptr() as *const u8,
-                    command_wide.len() * 2,
-                )
-            };
-            let written = unsafe {
-                RegSetValueExW(
-                    key,
-                    PCWSTR(value_wide.as_ptr()),
-                    None,
-                    REG_SZ,
-                    Some(bytes),
-                )
-            };
-            unsafe {
-                let _ = RegCloseKey(key);
-            }
+            let command = format!("\"{current}\"");
+            let written = write_run_value(&command);
             if written != WIN32_ERROR(0) {
                 return Err(format!(
-                    "Could not add beast to Windows startup apps (error {}).",
+                    "Could not add hera to Windows startup apps (error {}).",
                     written.0
                 ));
             }
@@ -264,7 +359,7 @@ mod win {
             }
             if removed != WIN32_ERROR(0) && removed != ERROR_FILE_NOT_FOUND {
                 return Err(format!(
-                    "Could not remove beast from Windows startup apps (error {}).",
+                    "Could not remove hera from Windows startup apps (error {}).",
                     removed.0
                 ));
             }
@@ -276,6 +371,18 @@ mod win {
         }
         let _ = delete_value(APPROVED_RUN_KEY, RUN_VALUE);
         Ok(status())
+    }
+}
+
+/// Move the pre-rename Windows startup entry to Hera on first launch.
+pub fn migrate_legacy() -> bool {
+    #[cfg(windows)]
+    {
+        win::migrate_legacy()
+    }
+    #[cfg(not(windows))]
+    {
+        false
     }
 }
 

@@ -18,7 +18,7 @@ export const SHORTCUT_ACTIONS = [
 export const SHELF_SHORTCUT_ACTIONS = Array.from({ length: 5 }, (_, slot) => ({
   id: `shelf:${slot}`,
   label: `Open shelf ${String(slot + 1).padStart(2, '0')}`,
-  description: 'Open this opening shelf inside Beast. Starts unset so you can choose your own key.',
+  description: 'Open this opening shelf inside Hera. Starts unset so you can choose your own key.',
   defaultKey: '',
   scope: 'anywhere',
   optional: true,
@@ -86,18 +86,18 @@ export function formatShortcut(combo) {
   return [...parts.map((part) => labels[part] || part), keyLabel].join(' + ');
 }
 
-const RESERVED_BEAST = new Map([
-  ['escape', 'Reserved by beast to close dialogs and leave a shelf.'],
-  ['tab', 'Reserved by beast to move focus inside dialogs.'],
-  ['enter', 'Reserved by beast to open the focused card.'],
-  ['arrowup', 'Reserved by beast to move between cards and resize shelves.'],
-  ['arrowdown', 'Reserved by beast to move between cards and resize shelves.'],
-  ['arrowleft', 'Reserved by beast to resize shelves.'],
-  ['arrowright', 'Reserved by beast to resize shelves.'],
-  ['home', 'Reserved by beast to jump a shelf handle to its minimum.'],
-  ['end', 'Reserved by beast to jump a shelf handle to its maximum.'],
-  ['shift+f10', 'Reserved by beast to open the context menu.'],
-  ['contextmenu', 'Reserved by beast to open the context menu.'],
+const RESERVED_HERA = new Map([
+  ['escape', 'Reserved by hera to close dialogs and leave a shelf.'],
+  ['tab', 'Reserved by hera to move focus inside dialogs.'],
+  ['enter', 'Reserved by hera to open the focused card.'],
+  ['arrowup', 'Reserved by hera to move between cards and resize shelves.'],
+  ['arrowdown', 'Reserved by hera to move between cards and resize shelves.'],
+  ['arrowleft', 'Reserved by hera to resize shelves.'],
+  ['arrowright', 'Reserved by hera to resize shelves.'],
+  ['home', 'Reserved by hera to jump a shelf handle to its minimum.'],
+  ['end', 'Reserved by hera to jump a shelf handle to its maximum.'],
+  ['shift+f10', 'Reserved by hera to open the context menu.'],
+  ['contextmenu', 'Reserved by hera to open the context menu.'],
 ]);
 
 const TEXT_EDITING = new Set([
@@ -126,8 +126,8 @@ export function shortcutConflict(combo, actionId, shortcuts = SHORTCUT_DEFAULTS,
   if (!normalized) {
     return { type: 'invalid', message: 'Use a letter, number, or punctuation key, with optional Ctrl, Alt, or Shift.' };
   }
-  if (RESERVED_BEAST.has(normalized)) {
-    return { type: 'beast', message: RESERVED_BEAST.get(normalized) };
+  if (RESERVED_HERA.has(normalized)) {
+    return { type: 'hera', message: RESERVED_HERA.get(normalized) };
   }
   if (TEXT_EDITING.has(normalized)) {
     return { type: 'text', message: 'Used for text editing in fields. Choose a different shortcut.' };
@@ -360,8 +360,8 @@ export function globalShortcutConflict(combo, key, otherGlobal = {}, inApp = {})
   if (TEXT_EDITING.has(parsed.normalized)) {
     return { type: 'text', message: 'Used for text editing in fields. A Windows-wide shortcut would block it in other apps too. Choose a different combination.' };
   }
-  if (RESERVED_BEAST.has(parsed.normalized)) {
-    return { type: 'beast', message: 'Reserved by beast. Choose a different global shortcut.' };
+  if (RESERVED_HERA.has(parsed.normalized)) {
+    return { type: 'hera', message: 'Reserved by hera. Choose a different global shortcut.' };
   }
   const globalLabels = { commandPalette: 'Command palette', quickCapture: 'Quick capture' };
   for (const [otherKey, otherCombo] of Object.entries(otherGlobal || {})) {
@@ -377,14 +377,14 @@ export function globalShortcutConflict(combo, key, otherGlobal = {}, inApp = {})
       const action = ALL_SHORTCUT_ACTIONS.find((entry) => entry.id === actionId);
       return {
         type: 'conflict',
-        message: `Already used by the inside-Beast shortcut for “${shortcutLabel(action || actionId)}”. Choose a different combination for Windows.`,
+        message: `Already used by the inside-Hera shortcut for “${shortcutLabel(action || actionId)}”. Choose a different combination for Windows.`,
       };
     }
   }
   return null;
 }
 
-/** Explain why an inside-Beast shortcut collides with an active Windows global shortcut, or return null. */
+/** Explain why an inside-Hera shortcut collides with an active Windows global shortcut, or return null. */
 export function inAppGlobalShortcutConflict(combo, actionId, globalShortcuts = {}) {
   const normalized = normalizeShortcutKey(combo);
   if (!normalized) return null;

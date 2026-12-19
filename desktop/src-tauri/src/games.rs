@@ -608,7 +608,7 @@ fn scan_start_menu(
             "diagnostic",
             "setup",
             "install ",
-            "beast",
+            "hera",
         ]
         .iter()
         .any(|part| name_lower.contains(part));
