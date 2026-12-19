@@ -6,6 +6,8 @@
 
 **(!!) VERY UNPOLISHED AND UNFINISHED PROJECT, POSSIBLE COMPLETE OVERHAULS IN THE FUTURE. IF YOU HAVE ANY ISSUES FEEL FREE TO MESSAGE ME ON DISCORD @EQUIVALENTEXCHANGE. OR AT MY EMAIL eyeswidecreativity@gmail.com (!!)**
 
+*also down to see how you guys customize your hera, feel free to send screenshots*
+
 [**Download latest stable build**](https://github.com/earlybird-debug/beast/releases/download/v0.3.7/beast_0.3.7_x64-setup.exe) · [Getting started](#getting-started) · [Screenshots](#screenshots) · [All releases](https://github.com/earlybird-debug/beast/releases)
 
 ![Windows 10/11 x64](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-29335c) ![MIT license](https://img.shields.io/badge/license-MIT-29335c) ![Latest release v0.3.7](https://img.shields.io/badge/release-v0.3.7-29335c)
