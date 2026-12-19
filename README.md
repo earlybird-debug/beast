@@ -6,7 +6,7 @@
 
 **(!!) VERY UNPOLISHED AND UNFINISHED PROJECT, POSSIBLE COMPLETE OVERHAULS IN THE FUTURE. IF YOU HAVE ANY ISSUES FEEL FREE TO MESSAGE ME ON DISCORD @EQUIVALENTEXCHANGE. OR AT MY EMAIL eyeswidecreativity@gmail.com (!!)**
 
-*also down to see how you guys customize your hera, feel free to send screenshots*
+*also down to see how you guys customize your __hera__, feel free to send screenshots*
 
 [**Download latest stable build**](https://github.com/earlybird-debug/beast/releases/download/v0.3.7/beast_0.3.7_x64-setup.exe) · [Getting started](#getting-started) · [Screenshots](#screenshots) · [All releases](https://github.com/earlybird-debug/beast/releases)
 
