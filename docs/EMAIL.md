@@ -140,7 +140,7 @@ You can remove Beast's access from those pages at any time, even when Beast is c
 
 1. Public client model (decided for 0.3.7): public builds keep bring-your-own public OAuth client IDs. Never ship a shared Google client secret or any provider secret in the app, repository, logs, or backups; the optional Google Desktop client secret is for local testing only and stays in Windows Credential Manager.
 2. Keep the published [privacy policy](https://beast-privacy-policy-9md25j.freebuff.site/privacy) and [terms of service](https://beast-privacy-policy-9md25j.freebuff.site/terms) current. They cover Gmail and Outlook data, local token storage, drafts and cache, retention, deletion, and contact details. The owner or counsel must still review the terms, add governing-law wording if needed, and confirm the contact email is monitored.
-3. Complete Google brand verification, restricted-scope verification, and CASA security assessment, and Microsoft publisher/app registration checks. Keep the Google app in Testing only after all preceding steps pass.
+3. Complete Google brand verification, restricted-scope verification, and CASA security assessment, and Microsoft publisher/app registration checks. Keep the Google app in Testing until all preceding steps pass; move it out of Testing only after those checks pass.
 4. Re-test sign-in, reading, search, attachments, local drafts, token refresh, revocation, disconnect, enabling send, and sending a self-test message on a clean Windows install with real test accounts. Keep mock-only checks clearly labeled as mocks.
 5. Keep UI and README copy honest: Email is local/development until the Google and Microsoft provider reviews are complete.
 
